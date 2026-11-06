@@ -1,0 +1,166 @@
+using Microsoft.Win32;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Poise.Windows;
+
+namespace Poise;
+public sealed class SettingsWindow : Window
+{
+    readonly DesktopApp app;
+    readonly StackPanel content = new();
+    readonly TextBlock heading = Ui.Text("", 25);
+    string page = "General";
+    public SettingsWindow(DesktopApp app)
+    {
+        this.app = app; Title = "Poise Settings"; Width = 840; Height = 700; MinWidth = 680; MinHeight = 500;
+        SetResourceReference(BackgroundProperty, "Background"); SetResourceReference(ForegroundProperty, "Text");
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        var grid = new Grid(); grid.ColumnDefinitions.Add(new() { Width = new GridLength(190) }); grid.ColumnDefinitions.Add(new());
+        var nav = new StackPanel { Margin = new Thickness(16, 25, 12, 16) }; var brand = Ui.Text("P  Poise", 23); brand.Margin = new Thickness(8, 0, 0, 24); nav.Children.Add(brand);
+        foreach (string name in new[] { "General", "Shortcuts", "Switches", "Taskbar & Tray", "Recording Mode", "About" }) nav.Children.Add(Ui.Button(name, () => ShowPage(name)));
+        var side = new Border { Child = nav }; side.SetResourceReference(Border.BackgroundProperty, "Surface"); grid.Children.Add(side);
+        var area = new DockPanel { Margin = new Thickness(28, 26, 28, 20) }; heading.Margin = new Thickness(0, 0, 0, 20); heading.FontWeight = FontWeights.SemiBold; DockPanel.SetDock(heading, Dock.Top); area.Children.Add(heading); area.Children.Add(new ScrollViewer { Content = content }); Grid.SetColumn(area, 1); grid.Children.Add(area); Content = grid;
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+    }
+    public void Capture(string path) => Ui.Capture(this, path);
+    void Text(string value, bool muted = true) { var t = Ui.Text(value, 13, muted); t.Margin = new Thickness(2, 4, 2, 12); content.Children.Add(t); }
+    void Check(string title, bool value, Action<bool> changed) { var check = new CheckBox { Content = title, IsChecked = value }; check.Click += (_, _) => { changed(check.IsChecked == true); app.SavePreferences(); }; content.Children.Add(check); }
+    public void ShowPage(string name)
+    {
+        page = name; heading.Text = name; content.Children.Clear();
+        switch (name)
+        {
+            case "Welcome": Welcome(); break;
+            case "General": General(); break;
+            case "Recording Mode": Recording(); break;
+            case "Switches": Switches(); break;
+            case "Shortcuts": Shortcuts(); break;
+            case "Taskbar & Tray": TaskbarAndTray(); break;
+            default: About(); break;
+        }
+    }
+    void Welcome()
+    {
+        Text("A clean screen. One click back.", false);
+        Text("Poise lives in your Windows notification area. Click the icon to open it. Alt-click it to start or stop Recording Mode.");
+        content.Children.Add(Ui.Card(Ui.Text("Desktop cleanup, a backdrop, focus tools, microphone mute and timers — with a record of what to restore.", 17)));
+        Text("Start Recording Mode from the panel or with a shortcut. When you're finished, stop it to restore your previous settings.");
+        Text("No account required. Your settings stay on this PC.");
+        content.Children.Add(Ui.Button("Get started", () => { app.Preferences.WelcomeDone = true; app.SavePreferences(); Close(); app.Panel.ShowAtTray(); }, true));
+    }
+    void General()
+    {
+        Text("Appearance", false); content.Children.Add(Ui.Choice(["System", "Light", "Dark"], app.Preferences.Theme, v => { app.Preferences.Theme = v; app.SavePreferences(); }));
+        Text("The dropdown", false); content.Children.Add(Ui.Choice(["List", "Compact", "Tiles"], app.Preferences.Layout, v => { app.Preferences.Layout = v; app.SavePreferences(); app.Panel.ShowHome(); }));
+        Check("Order by what you reach for", app.Preferences.UsageOrder, v => { app.Preferences.UsageOrder = v; app.Panel.ShowHome(); });
+        using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+        {
+            bool installed = key?.GetValue("Poise") is string;
+            Check("Open Poise at login", installed, enabled =>
+            {
+                const string runPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+                using var run = Registry.CurrentUser.CreateSubKey(runPath);
+                if (!File.Exists(Path.Combine(app.Store.Root, "startup-backup.json"))) app.Store.Save("startup-backup.json", new { Previous = run.GetValue("Poise") as string });
+                if (enabled) run.SetValue("Poise", $"\"{Environment.ProcessPath}\" --background"); else run.DeleteValue("Poise", false);
+            });
+        }
+        Text("Point to the tray icon to see Recording Mode status and remaining time.");
+        content.Children.Add(Ui.Button("Restore Everything", () => { app.Notice = app.Coordinator.RestoreAll() ?? "Everything restored."; MessageBox.Show(app.Notice, "Poise"); }));
+        content.Children.Add(Ui.Button("Start Learning Again", () => { app.Preferences.Uses.Clear(); app.SavePreferences(); app.Panel.ShowHome(); }));
+    }
+    void Recording()
+    {
+        Text("What Recording Mode does", false);
+        Text("Changes are written down before they are applied, then restored in reverse. Existing settings and later changes you make are respected.");
+        foreach (var d in Catalog.All)
+        {
+            var state = app.Coordinator.Read(d.Id);
+            var check = new CheckBox { Content = d.Name + (state.Ok ? "" : "  ·  unavailable"), IsChecked = app.Preferences.Recording.Contains(d.Id), ToolTip = state.Error?.Message };
+            check.Click += (_, _) => { if (check.IsChecked == true) { if (!app.Preferences.Recording.Contains(d.Id)) app.Preferences.Recording.Add(d.Id); } else app.Preferences.Recording.Remove(d.Id); app.SavePreferences(); }; content.Children.Add(check);
+        }
+        Check("Count down 3 · 2 · 1", app.Preferences.Countdown, v => app.Preferences.Countdown = v);
+        Text("Turn off after (minutes, 0 for no end)"); var duration = new TextBox { Text = app.Preferences.RecordingMinutes.ToString(), Width = 160, HorizontalAlignment = HorizontalAlignment.Left }; content.Children.Add(duration);
+        content.Children.Add(Ui.Button("Set time limit", () => { if (int.TryParse(duration.Text, out int n) && n >= 0 && n <= 10080) { app.Preferences.RecordingMinutes = n; app.SavePreferences(); } else MessageBox.Show("Enter 0 through 10080 minutes."); }));
+        var actions = new WrapPanel(); actions.Children.Add(Ui.Button("Start / Stop", app.ToggleRecording, true)); actions.Children.Add(Ui.Button("Fifteen more minutes", () => app.Coordinator.ExtendRecording(15))); content.Children.Add(actions);
+        Text("Automatic start when other apps capture the screen is unavailable. A running call or recorder is not reliable evidence of active sharing. Use Alt-click, the global shortcut or the dropdown.");
+        Text("Recording resolution (primary monitor)", false);
+        var resolution = Ui.Choice(ResolutionAdapter.Modes(), app.Preferences.RecordingResolution, value => { if (app.Coordinator.Journal.Recording || app.Coordinator.Owns("recordingResolution")) { MessageBox.Show("Stop Recording Mode and restore its display change before choosing a different resolution."); ShowPage(page); return; } app.Preferences.RecordingResolution = value; app.SavePreferences(); });
+        resolution.IsEnabled = !app.Coordinator.Journal.Recording && !app.Coordinator.Owns("recordingResolution"); content.Children.Add(resolution);
+        Text("Only modes offered by the primary display are listed. The previous mode is restored when Recording Mode stops. Use As it is to leave your display unchanged.");
+        Text("Apps to keep (process names, one per line). The foreground app and Poise are always kept.", false);
+        var kept = new TextBox { Text = string.Join(Environment.NewLine, app.Preferences.KeptApps), AcceptsReturn = true, Height = 110 }; content.Children.Add(kept);
+        content.Children.Add(Ui.Button("Save kept apps", () => { app.Preferences.KeptApps = kept.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); app.SavePreferences(); }));
+    }
+    void Switches()
+    {
+        Text("Choose what appears in the dropdown. Move switches with the arrows or drag one row onto another.");
+        string? dragging = null;
+        foreach (string id in app.Preferences.Order.Concat(Catalog.All.Select(d => d.Id)).Distinct().ToArray())
+        {
+            if (!Catalog.All.Any(d => d.Id == id)) continue;
+            var d = Catalog.Get(id); var row = new DockPanel { AllowDrop = true, Margin = new Thickness(0, 4, 0, 4) };
+            row.Children.Add(Ui.Icon(d, 28)); var label = Ui.Text(d.Name); label.Width = 145; label.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(label);
+            row.Children.Add(Ui.Choice(["Shown", "Under Show all", "Hidden"], app.Preferences.Shelves.GetValueOrDefault(id, "Shown"), v => { app.Preferences.Shelves[id] = v; app.SavePreferences(); app.Panel.ShowHome(); }));
+            row.Children.Add(Ui.Button("↑", () => Move(id, -1))); row.Children.Add(Ui.Button("↓", () => Move(id, 1)));
+            label.PreviewMouseMove += (_, e) => { if (e.LeftButton == MouseButtonState.Pressed) { dragging = id; DragDrop.DoDragDrop(label, id, DragDropEffects.Move); } };
+            row.Drop += (_, e) => { string? from = e.Data.GetData(typeof(string)) as string; if (from == null || from == id || !app.Preferences.Order.Contains(from)) return; app.Preferences.Order.Remove(from); int target = app.Preferences.Order.IndexOf(id); app.Preferences.Order.Insert(Math.Max(0, target), from); app.SavePreferences(); ShowPage(page); app.Panel.ShowHome(); };
+            content.Children.Add(row);
+        }
+    }
+    void Move(string id, int delta)
+    {
+        int index = app.Preferences.Order.IndexOf(id), other = index + delta; if (index < 0 || other < 0 || other >= app.Preferences.Order.Count) return;
+        (app.Preferences.Order[index], app.Preferences.Order[other]) = (app.Preferences.Order[other], app.Preferences.Order[index]); app.SavePreferences(); ShowPage(page); app.Panel.ShowHome();
+    }
+    void Shortcuts()
+    {
+        Text("Global shortcuts work while Poise is running. Use combinations such as Ctrl+Alt+R. A conflict is reported when you save.");
+        var edits = new Dictionary<string, TextBox>();
+        foreach (var item in new[] { ("recording", "Recording Mode"), ("panel", "Open dropdown") }.Concat(Catalog.All.Select(d => (d.Id, d.Name))))
+        {
+            var row = new DockPanel(); var label = Ui.Text(item.Item2); label.Width = 200; label.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(label);
+            var box = new TextBox { Text = app.Preferences.Hotkeys.GetValueOrDefault(item.Item1, ""), Width = 220 }; edits[item.Item1] = box;
+            box.GotKeyboardFocus += (_, _) => app.SuspendHotkeys();
+            box.LostKeyboardFocus += (_, _) => app.RegisterHotkeys();
+            box.PreviewKeyDown += (_, e) =>
+            {
+                var key = e.Key == Key.System ? e.SystemKey : e.Key;
+                if (key == Key.Back || key == Key.Delete) { box.Text = ""; e.Handled = true; return; }
+                if (key is >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9)
+                { var mod = Keyboard.Modifiers; string prefix = (mod.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "") + (mod.HasFlag(ModifierKeys.Alt) ? "Alt+" : "") + (mod.HasFlag(ModifierKeys.Shift) ? "Shift+" : "") + (mod.HasFlag(ModifierKeys.Windows) ? "Win+" : ""); box.Text = prefix + (key is >= Key.D0 and <= Key.D9 ? ((int)(key - Key.D0)).ToString() : key.ToString()); e.Handled = true; }
+            }; row.Children.Add(box); content.Children.Add(row);
+        }
+        content.Children.Add(Ui.Button("Save shortcuts", () =>
+        {
+            foreach (var pair in edits) if (!string.IsNullOrWhiteSpace(pair.Value.Text) && !DesktopApp.TryHotkey(pair.Value.Text, out _, out _)) { MessageBox.Show("Invalid shortcut for " + pair.Key); return; }
+            app.Preferences.Hotkeys = edits.ToDictionary(p => p.Key, p => p.Value.Text); app.SavePreferences(); var errors = app.RegisterHotkeys(); MessageBox.Show(errors.Count == 0 ? "Shortcuts saved." : string.Join("\n", errors), "Poise shortcuts");
+        }, true));
+        Text("Automation commands", false); Text("Poise.exe --command on keepAwake --minutes 60 --output result.json\nCommands: list, status, on, off, toggle, recording-start, recording-stop, restore.\nInstaller registers poise://on/keepAwake and matching actions.");
+    }
+    void TaskbarAndTray()
+    {
+        Text("The Windows notification area", false);
+        content.Children.Add(Ui.Card(Ui.Text("Choose which icons appear on the taskbar in Windows Settings. Turn on Hide Taskbar to keep the taskbar tucked away until you move to its edge.", 15)));
+        Text("Your notification-area preferences are managed by Windows. Individual tray icons cannot be hidden from this app.");
+        content.Children.Add(Ui.Button("Open taskbar settings", () => Process.Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true })));
+        content.Children.Add(Ui.Button("Hide Taskbar options", () => { app.Panel.ShowDetail("dock"); app.Panel.ShowAtTray(); }));
+    }
+    void About()
+    {
+        Text("Poise 0.1.2", false);
+        Text("Desktop tools for a quieter workspace and cleaner recordings.");
+        Text("Windows 11 · 64-bit. Everything needed to run is included.");
+        Text("Privacy", false);
+        Text("Your settings and restoration history are stored locally on this PC. No account required. No analytics or background network requests.");
+        content.Children.Add(Ui.Button("Copy diagnostic report", () =>
+        {
+            string report = JsonSerializer.Serialize(new { application = "Poise 0.1.2", os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.Recording, pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.Coordinator.Read(d.Id).Ok }) }, FileStore.Json); Clipboard.SetText(report); MessageBox.Show("Diagnostic report copied. It contains no app names or file paths.");
+        }));
+        content.Children.Add(Ui.Button("Open data folder", () => Process.Start(new ProcessStartInfo(app.Store.Root) { UseShellExecute = true })));
+    }
+}

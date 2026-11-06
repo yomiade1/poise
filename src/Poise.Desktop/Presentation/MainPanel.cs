@@ -1,0 +1,205 @@
+using System.ComponentModel;
+using System.IO;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Poise.Windows;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+
+namespace Poise;
+public sealed class MainPanel : Window
+{
+    readonly DesktopApp app;
+    readonly StackPanel body = new();
+    readonly TextBlock notice = Ui.Text("", 12, true);
+    readonly TextBlock counts = Ui.Text("", 11, true);
+    readonly TextBlock recordCaption = Ui.Text("", 12, true);
+    readonly Button recordButton;
+    readonly Dictionary<string, (CheckBox Toggle, TextBlock Caption)> rows = [];
+    bool refreshing;
+    bool all;
+    string? detail;
+    readonly ScrollViewer scroll;
+    public MainPanel(DesktopApp app)
+    {
+        this.app = app; Title = "Poise"; Width = 430; Height = 700; MinHeight = 320; MaxHeight = 900;
+        WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
+        var shell = new DockPanel { Margin = new Thickness(18) };
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var title = Ui.Text("P  Poise", 19); title.FontWeight = FontWeights.SemiBold; title.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(title); var close = Ui.Button("×", Hide); close.HorizontalAlignment = HorizontalAlignment.Right; header.Children.Add(close); DockPanel.SetDock(header, Dock.Top); shell.Children.Add(header);
+        var footer = new DockPanel { Margin = new Thickness(0, 9, 0, 0) };
+        footer.Children.Add(Ui.Button("↶ Restore", () => { app.Notice = app.Coordinator.RestoreAll() ?? "Everything restored."; Refresh(); }));
+        footer.Children.Add(Ui.Button("Settings…", () => app.OpenSettings()));
+        footer.Children.Add(Ui.Button("Quit", app.Quit)); DockPanel.SetDock(footer, Dock.Bottom); shell.Children.Add(footer);
+        var center = new StackPanel(); notice.Margin = new Thickness(2, 0, 2, 8); center.Children.Add(notice); center.Children.Add(body);
+        scroll = new ScrollViewer { Content = center }; shell.Children.Add(scroll);
+        Content = new Border { Child = shell, Background = (Brush)app.Resources["Background"], CornerRadius = new CornerRadius(18), BorderBrush = Ui.Brush("#42434F"), BorderThickness = new Thickness(1) };
+        ((Border)Content).SetResourceReference(Border.BackgroundProperty, "Background");
+        recordButton = Ui.Button("Start", app.ToggleRecording, true);
+        app.Updated += Refresh;
+        Deactivated += (_, _) => { if (!OwnedWindows.Cast<Window>().Any(w => w.IsVisible)) Hide(); };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { if (detail != null) ShowHome(); else Hide(); e.Handled = true; } };
+        Closing += (_, e) => { if (Application.Current.ShutdownMode != ShutdownMode.OnLastWindowClose) { e.Cancel = true; Hide(); } };
+        ShowHome();
+    }
+    public void Capture(string path) => Ui.Capture(this, path);
+    public void ShowAtTray()
+    {
+        var screen = Forms.Screen.FromPoint(Forms.Cursor.Position); var area = screen.WorkingArea;
+        Height = Math.Min(730, area.Height * 0.88); Show();
+        var source = PresentationSource.FromVisual(this); var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+        var topLeft = transform.Transform(new System.Windows.Point(area.Left, area.Top)); var bottomRight = transform.Transform(new System.Windows.Point(area.Right, area.Bottom));
+        Height = Math.Min(730, bottomRight.Y - topLeft.Y - 24); Left = bottomRight.X - Width - 12; Top = bottomRight.Y - Height - 12; Activate(); Refresh();
+    }
+    public void ShowHome()
+    {
+        detail = null; body.Children.Clear(); rows.Clear();
+        var hero = new DockPanel();
+        var texts = new StackPanel(); var h = Ui.Text("●  Recording Mode", 16); h.FontWeight = FontWeights.SemiBold; texts.Children.Add(h); texts.Children.Add(recordCaption);
+        DockPanel.SetDock(recordButton, Dock.Right); hero.Children.Add(recordButton);
+        var opts = Ui.Button("›", () => app.OpenSettings("Recording Mode")); DockPanel.SetDock(opts, Dock.Right); hero.Children.Add(opts); hero.Children.Add(texts);
+        body.Children.Add(Ui.Card(hero));
+        var sections = new DockPanel { Margin = new Thickness(3, 14, 3, 7) }; sections.Children.Add(Ui.Text("SWITCHES", 11, true)); counts.HorizontalAlignment = HorizontalAlignment.Right; sections.Children.Add(counts); body.Children.Add(sections);
+        var ids = app.Preferences.Order.Concat(Catalog.All.Select(d => d.Id)).Distinct().Where(id => Catalog.All.Any(d => d.Id == id));
+        if (app.Preferences.UsageOrder) ids = ids.OrderByDescending(id => app.Preferences.Uses.GetValueOrDefault(id));
+        ids = ids.Where(id => app.Preferences.Shelves.GetValueOrDefault(id, "Shown") != "Hidden" && (all || app.Preferences.Shelves.GetValueOrDefault(id, "Shown") == "Shown"));
+        if (app.Preferences.Layout == "Tiles")
+        {
+            var grid = new WrapPanel();
+            foreach (string id in ids)
+            {
+                var d = Catalog.Get(id); var stack = new StackPanel(); stack.Children.Add(Ui.Icon(d));
+                var label = Ui.Text(d.Name, 12); label.Margin = new Thickness(0, 9, 0, 5); stack.Children.Add(label);
+                var toggle = MakeToggle(id); var caption = Ui.Text("", 10, true); stack.Children.Add(toggle); stack.Children.Add(caption);
+                stack.Children.Add(Ui.Button("Options…", () => ShowDetail(id)));
+                var card = Ui.Card(stack, new Thickness(3)); card.Width = 177; grid.Children.Add(card); rows[id] = (toggle, caption);
+            }
+            body.Children.Add(grid);
+        }
+        else
+        {
+            var list = new StackPanel(); foreach (string id in ids) list.Children.Add(SwitchRow(id)); body.Children.Add(Ui.Card(list));
+        }
+        body.Children.Add(Ui.Button(all ? "Show less" : "Show all switches", () => { all = !all; ShowHome(); }));
+        Refresh();
+    }
+    FrameworkElement SwitchRow(string id)
+    {
+        var d = Catalog.Get(id); bool compact = app.Preferences.Layout == "Compact";
+        var grid = new Grid { Margin = new Thickness(0, compact ? 4 : 8, 0, compact ? 4 : 8) };
+        grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new()); grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        var icon = Ui.Icon(d, compact ? 26 : 31); grid.Children.Add(icon);
+        var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; labels.Children.Add(Ui.Text(d.Name, compact ? 12 : 13)); var caption = Ui.Text("", 10, true); labels.Children.Add(caption); Grid.SetColumn(labels, 1); grid.Children.Add(labels);
+        var toggle = MakeToggle(id); Grid.SetColumn(toggle, 2); grid.Children.Add(toggle);
+        var options = Ui.Button("›", () => ShowDetail(id)); options.Padding = new Thickness(7, 3, 7, 3); AutomationProperties.SetName(options, d.Name + " options"); Grid.SetColumn(options, 3); grid.Children.Add(options);
+        var context = new ContextMenu(); foreach (var shelf in new[] { "Shown", "Under Show all", "Hidden" }) { var item = new MenuItem { Header = shelf }; item.Click += (_, _) => { app.Preferences.Shelves[id] = shelf; app.SavePreferences(); ShowHome(); }; context.Items.Add(item); } grid.ContextMenu = context;
+        rows[id] = (toggle, caption); return grid;
+    }
+    CheckBox MakeToggle(string id)
+    {
+        var c = new CheckBox { Style = (Style)app.FindResource("Switch") }; AutomationProperties.SetName(c, Catalog.Get(id).Name);
+        c.Click += (_, _) => { if (!refreshing) app.Toggle(id); }; return c;
+    }
+    public void Refresh()
+    {
+        if (app.Coordinator == null || !IsVisible) return;
+        refreshing = true;
+        try
+        {
+            notice.Text = app.Notice; notice.Visibility = string.IsNullOrWhiteSpace(app.Notice) ? Visibility.Collapsed : Visibility.Visible;
+            int on = 0, available = 0;
+            foreach (var d in Catalog.All)
+            {
+                var state = app.Coordinator.Read(d.Id); if (state.Ok) { available++; if (state.Value!.On) on++; }
+                if (rows.TryGetValue(d.Id, out var row))
+                {
+                    row.Toggle.IsChecked = state.Value?.On == true; row.Toggle.IsEnabled = state.Ok; row.Toggle.ToolTip = state.Error?.Message;
+                    var pending = app.Coordinator.Journal.Entries.LastOrDefault(e => e.Switch == d.Id);
+                    row.Caption.Text = state.Error != null ? "Options & availability" : pending?.Error != null ? "Needs restoration" : pending?.Deadline is DateTimeOffset end ? $"Off in {Math.Max(0, (end - DateTimeOffset.UtcNow).TotalMinutes):0} min" : state.Value!.On ? "On" : "";
+                }
+            }
+            counts.Text = $"{on} on  ·  {available - on} off";
+            var journal = app.Coordinator.Journal; recordButton.Content = journal.Recording ? "Stop" : "Start";
+            recordButton.Background = journal.Recording ? Ui.Brush("#FF7DA7") : Ui.Brush("#BBE96A");
+            recordCaption.Text = journal.Recording ? journal.RecordingEnd is DateTimeOffset recordingEnd ? $"{Math.Max(0, (recordingEnd - DateTimeOffset.UtcNow).TotalMinutes):0} min left" : "On until you stop it" : $"{app.Preferences.Recording.Count} things, one click";
+        }
+        finally { refreshing = false; }
+    }
+    public void ShowDetail(string id)
+    {
+        detail = id; body.Children.Clear(); rows.Clear();
+        body.Children.Add(Ui.Button("‹  Poise", ShowHome));
+        var d = Catalog.Get(id); var heading = new DockPanel { Margin = new Thickness(0, 18, 0, 8) }; heading.Children.Add(Ui.Icon(d, 44));
+        var toggle = MakeToggle(id); DockPanel.SetDock(toggle, Dock.Right); heading.Children.Add(toggle); var title = Ui.Text(d.Name, 22); title.FontWeight = FontWeights.SemiBold; heading.Children.Add(title); body.Children.Add(heading);
+        body.Children.Add(Ui.Text(d.Description, 13, true));
+        var caption = Ui.Text("", 11, true); body.Children.Add(caption); rows[id] = (toggle, caption);
+        var state = app.Coordinator.Read(id);
+        if (!state.Ok)
+        {
+            body.Children.Add(Ui.Card(Ui.Text(state.Error!.Message, 13, true)));
+            string? setting = id switch { "menuBar" => "ms-settings:taskbar", "nightShift" or "trueTone" => "ms-settings:display", "doNotDisturb" => "ms-settings:notifications", "airPods" => "ms-settings:bluetooth", "microphone" or "alertSounds" => "ms-settings:sound", _ => null };
+            if (setting != null) body.Children.Add(Ui.Button("Open Windows Settings", () => Process.Start(new ProcessStartInfo(setting) { UseShellExecute = true })));
+        }
+        if (id == "screenSaver") body.Children.Add(Ui.Button("Start screen saver", () => { Hide(); Native.SendMessageTimeout(Native.GetForegroundWindow(), 0x112, 0xF140, null, 2, 1500, out _); }));
+        if (id == "backdrop") AddLooks();
+        if (id == "keepAwake")
+        {
+            var tabs = new WrapPanel();
+            tabs.Children.Add(Ui.Button("Timer", () => { app.Preferences.Minutes[id] = 120; app.SavePreferences(); ShowDetail(id); }));
+            tabs.Children.Add(Ui.Button("Until", () => SetUntil(id, DateTime.Today.AddDays(1).AddHours(9))));
+            tabs.Children.Add(Ui.Button("No end", () => { app.Preferences.Minutes[id] = 0; app.SavePreferences(); ShowDetail(id); })); body.Children.Add(Ui.Card(tabs));
+            int selected = app.Preferences.Minutes.GetValueOrDefault(id);
+            var clock = Ui.Text(selected == 0 ? "No end" : $"{selected / 60:00} : {selected % 60:00}", 40); clock.HorizontalAlignment = HorizontalAlignment.Center; clock.Margin = new Thickness(0, 12, 0, 18); body.Children.Add(clock);
+        }
+        if (id == "spotlight")
+        {
+            body.Children.Add(Ui.Choice(["Circle", "Square", "Rectangle", "Band"], app.Preferences.SpotlightShape, value => { app.Preferences.SpotlightShape = value; app.SavePreferences(); }));
+            AddSlider("Size", 50, 500, app.Preferences.SpotlightSize, v => app.Preferences.SpotlightSize = v);
+            AddSlider("Dim", 0.1, 0.95, app.Preferences.Dim, v => app.Preferences.Dim = v);
+        }
+        if (state.Ok)
+        {
+            var timers = new StackPanel(); timers.Children.Add(Ui.Text("Turn off after", 12, true));
+            var presets = new WrapPanel(); foreach (int minutes in new[] { 0, 5, 15, 30, 60, 120, 240 }) { int m = minutes; presets.Children.Add(Ui.Button(m == 0 ? "No end" : m < 60 ? m + "m" : m / 60 + "h", () => { app.Preferences.Minutes[id] = m; app.SavePreferences(); if (app.Coordinator.Owns(id)) { app.Coordinator.Set(id, true, minutes: m); } app.Notice = m == 0 ? "No end selected." : $"Timer set to {m} minutes."; Refresh(); })); } timers.Children.Add(presets);
+            var untilRow = new WrapPanel(); untilRow.Children.Add(Ui.Button("Until midnight", () => SetUntil(id, DateTime.Today.AddDays(1)))); untilRow.Children.Add(Ui.Button("Tomorrow morning", () => SetUntil(id, DateTime.Today.AddDays(1).AddHours(9)))); timers.Children.Add(untilRow);
+            var extend = new WrapPanel(); foreach (int m in new[] { 15, 60, 240 }) extend.Children.Add(Ui.Button("+" + m + "m", () => app.Coordinator.Extend(id, m))); timers.Children.Add(extend); body.Children.Add(Ui.Card(timers));
+        }
+        var include = new CheckBox { Content = "In Recording Mode", IsChecked = app.Preferences.Recording.Contains(id) };
+        include.Click += (_, _) => { if (include.IsChecked == true) { if (!app.Preferences.Recording.Contains(id)) app.Preferences.Recording.Add(id); } else app.Preferences.Recording.Remove(id); app.SavePreferences(); };
+        body.Children.Add(Ui.Card(include)); Refresh(); scroll.ScrollToTop();
+    }
+    void SetUntil(string id, DateTime end)
+    {
+        int minutes = Math.Max(1, (int)Math.Ceiling((end - DateTime.Now).TotalMinutes)); app.Preferences.Minutes[id] = minutes; app.SavePreferences(); if (app.Coordinator.Owns(id)) app.Coordinator.Set(id, true, minutes: minutes); app.Notice = "Until " + end.ToString("g"); Refresh();
+    }
+    void AddSlider(string title, double min, double max, double initial, Action<double> set)
+    {
+        body.Children.Add(Ui.Text(title, 12, true)); var slider = new Slider { Minimum = min, Maximum = max, Value = initial, Margin = new Thickness(3, 10, 3, 15) }; slider.ValueChanged += (_, _) => set(slider.Value);
+        void Save() { app.SavePreferences(); app.RefreshOverlays(); }
+        slider.LostMouseCapture += (_, _) => Save(); slider.KeyUp += (_, _) => Save(); body.Children.Add(slider);
+    }
+    void AddLooks()
+    {
+        body.Children.Add(Ui.Choice(["Color", "Gradient", "Mesh", "Picture", "Wallpaper"], app.Preferences.Look, value => { app.Preferences.Look = value; app.SavePreferences(); RefreshBackdrop(); }));
+        var swatches = new WrapPanel { Margin = new Thickness(0, 10, 0, 10) };
+        string[] colors = ["#5145AC", "#264C7E", "#258474", "#294B3F", "#A5545B", "#8E5AA7", "#E58C76", "#202229", "#D9CFB4", "#5F7794", "#B58A41", "#833F62", "#477B89", "#41723F"];
+        foreach (string color in colors) { var b = Ui.Button("", () => { app.Preferences.Color = color; app.SavePreferences(); RefreshBackdrop(); }); b.Width = 43; b.Height = 32; b.Background = Ui.Brush(color); AutomationProperties.SetName(b, "Backdrop color " + color); swatches.Children.Add(b); }
+        body.Children.Add(swatches);
+        var edits = new WrapPanel(); var first = new TextBox { Text = app.Preferences.Color, Width = 120 }; var second = new TextBox { Text = app.Preferences.Color2, Width = 120 }; edits.Children.Add(first); edits.Children.Add(second);
+        edits.Children.Add(Ui.Button("Set", () => { try { ColorConverter.ConvertFromString(first.Text); ColorConverter.ConvertFromString(second.Text); app.Preferences.Color = first.Text; app.Preferences.Color2 = second.Text; app.SavePreferences(); RefreshBackdrop(); } catch { app.Notice = "Enter colors such as #5145AC."; Refresh(); } })); body.Children.Add(edits);
+        body.Children.Add(Ui.Button("Choose picture…", () => { var dialog = new OpenFileDialog { Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*" }; if (dialog.ShowDialog(this) == true) { app.Preferences.Picture = dialog.FileName; app.Preferences.Look = "Picture"; app.SavePreferences(); RefreshBackdrop(); } }));
+        AddSlider("Direction", 0, 360, app.Preferences.Angle, v => app.Preferences.Angle = v);
+        AddSlider("Picture blur", 0, 50, app.Preferences.Blur, v => app.Preferences.Blur = v);
+    }
+    void RefreshBackdrop()
+    {
+        if (app.Coordinator.Read("backdrop").Value?.On != true) return;
+        app.RefreshOverlays();
+    }
+}

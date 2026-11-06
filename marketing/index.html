@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Prepare your Windows screen for a recording, presentation or focused work. Poise brings your desktop controls together and helps restore your settings afterward.">
+  <meta name="theme-color" content="#493348">
+  <title>Poise — A screen you’re ready to share.</title>
+  <link rel="icon" href="assets/poise.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="#" aria-label="Poise home"><span class="mark">P</span> Poise <span class="brand-detail">A little room to focus.</span></a>
+  <nav aria-label="Main navigation"><a href="#overview">Overview</a><a href="#closer-look">A closer look</a><a href="#questions">FAQs</a><a class="nav-price" href="#pricing">Pricing ↗</a></nav>
+</header>
+<div class="layout">
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="product-line"><h1 id="hero-title">Poise</h1><span class="version">FOR WINDOWS</span></div>
+    <h2>A screen you’re ready to share.<br>A desktop you can come back to.</h2>
+    <p class="lead">Hide the clutter. Set a backdrop. Keep your screen awake. Poise puts the controls you need in one place, then helps you put things back when you’re done.</p>
+    <a class="text-link" href="#try-it">See how it feels <span aria-hidden="true">↓</span></a>
+  </section>
+
+  <figure class="hero-figure" id="try-it">
+    <div class="desktop-demo" data-ready="false" aria-label="Interactive illustration of preparing a desktop">
+      <div class="desktop-top"><span class="demo-label">YOUR NEXT PRESENTATION</span><span class="demo-state" aria-live="polite">Before Poise</span></div>
+      <div class="desktop-files" aria-hidden="true"><span>▤<small>Notes</small></span><span>▧<small>Screenshot</small></span><span>▰<small>Projects</small></span></div>
+      <div class="sample-window" aria-hidden="true"><div class="sample-bar"><i></i><i></i><i></i><span>Things to come back to</span></div><div class="sample-lines"><b></b><b></b><b></b><b></b></div></div>
+      <div class="desktop-message"><span>Room for</span><strong>your next idea.</strong></div>
+      <div class="mini-panel"><div class="mini-title"><span class="mini-mark">P</span> Poise <span class="mini-dot"></span></div><div class="mini-mode"><span><b>Recording Mode</b><small>Ready when you are.</small></span><button type="button" id="demo-toggle" aria-pressed="false">Try it <span aria-hidden="true">↗</span></button></div><div class="mini-row"><span>Hide desktop icons</span><i class="toggle"></i></div><div class="mini-row"><span>Backdrop</span><i class="toggle"></i></div><div class="mini-row"><span>Keep awake</span><i class="toggle"></i></div><div class="mini-footer">Your settings. Remembered.</div></div>
+      <div class="desktop-taskbar" aria-hidden="true"><span>⊞</span><span>⌕</span><span>▰</span><span>▣</span></div>
+    </div>
+    <figcaption>Try the before and after. This illustration changes only this page, not your computer.</figcaption>
+  </figure>
+
+  <section id="overview" class="prose">
+    <h2>What is Poise?</h2>
+    <p>Poise is a small Windows app for the moments when your screen needs a little attention. It lives in your notification area, ready for your next call, recording or stretch of focused work.</p>
+    <p>Open one panel to manage your desktop, microphone, backdrop and more. Use a control on its own, or bring your chosen controls together in Recording Mode.</p>
+    <h2>Less setting up. More getting on with it.</h2>
+    <p>You’re about to share your screen. There are files on the desktop, windows you don’t need and a microphone you meant to mute.</p>
+    <p>Poise brings those jobs together. Choose what you want to change before you start. When you finish, use Restore Everything to return the settings Poise changed. If something needs attention, Poise keeps a record so you can try again.</p>
+  </section>
+
+  <section id="closer-look">
+    <div class="prose"><h2>A little closer</h2><p>The controls are close at hand. The rest of your screen is yours.</p></div>
+    <figure class="app-figure"><div class="app-stage"><div class="stage-copy"><span class="eyebrow">ONE SMALL PANEL</span><h3>Make room.<br>Stay ready.<br>Go back.</h3><p>Individual controls.<br>Timers when you need them.<br>A way to restore your changes.</p><span class="stage-note">Poise 0.1.2 preview</span></div><button type="button" class="screenshot-button" data-image="assets/poise-panel.png" aria-label="Enlarge Poise control panel screenshot"><img src="assets/poise-panel.png" alt="Poise’s dark control panel with Recording Mode, individual switches and a Restore button" width="430" height="730" loading="lazy"></button></div><figcaption>The actual Poise panel. Select the image to enlarge it.</figcaption></figure>
+    <div class="prose"><h3>Set it up for the way you work.</h3><p>Choose your Recording Mode controls ahead of time. Add a countdown if you need a moment to get ready, and use a keyboard shortcut to start or stop.</p></div>
+    <figure class="settings-figure"><button type="button" class="screenshot-button" data-image="assets/poise-settings.png" aria-label="Enlarge Recording Mode settings screenshot"><img src="assets/poise-settings.png" alt="Poise Recording Mode settings" loading="lazy" width="1100" height="760"></button><figcaption>Recording Mode settings in the current Windows preview.</figcaption></figure>
+  </section>
+
+  <section class="prose" id="uses"><h2>For the moments you want a clearer screen</h2>
+    <ul class="use-list"><li><strong>Before you present.</strong> Hide desktop icons, minimize other windows and give your screen a clean backdrop.</li><li><strong>When you’re recording.</strong> Start your chosen controls together and use the pointer spotlight to help people follow along.</li><li><strong>While you concentrate.</strong> Keep your computer awake for a task, switch to dark appearance or set a timer on a control.</li><li><strong>When you’re finished.</strong> Restore the changes Poise owns, without retracing every setting yourself.</li></ul>
+  </section>
+
+  <section class="prose" id="requirements"><h2>Made for your Windows PC</h2><p>Download the installer, open it and follow the steps. Poise installs for your Windows user. You don’t need administrator access or a separate .NET installation.</p>
+    <dl class="requirements"><div><dt>System</dt><dd>Windows 11, x64</dd></div><div><dt>Current build</dt><dd>0.1.2 preview · unsigned</dd></div><div><dt>Your data</dt><dd>Settings stored on your PC</dd></div><div><dt>Updates</dt><dd>Installed manually</dd></div></dl>
+    <p class="small-copy">The current preview is still being tested across displays and hardware. Windows may show an unknown-publisher warning for this unsigned build. ARM and older Windows versions aren’t verified.</p>
+  </section>
+
+  <section class="prose faq" id="questions"><h2>A few things you might want to know</h2>
+    <details open><summary>Does Poise record my screen?</summary><p>No. Recording Mode prepares your desktop using the controls you choose. Use your usual recording or meeting app to capture it. Start and stop Poise’s Recording Mode yourself.</p></details>
+    <details open><summary>What happens when I finish?</summary><p>Stop Recording Mode or choose Restore Everything. Poise uses a local record of its changes to restore the settings it owns. Changes it can’t resolve stay recorded for another attempt.</p></details>
+    <details open><summary>Will it hide everything I don’t want to share?</summary><p>Poise can tidy your desktop, but you should always check your screen before sharing. It doesn’t inspect your content or automatically hide sensitive information. Backdrops and pointer effects can appear in full-monitor captures; individual-window captures may leave them out.</p></details>
+    <details><summary>Can it manage every Windows setting?</summary><p>Some settings, including notification-area icons, Night light, adaptive color, Do Not Disturb and headphone connections, are managed in Windows Settings. Poise links to those settings and shows when a control is unavailable. Microphone mute affects the default recording device.</p></details>
+    <details><summary>Does it work offline?</summary><p>The current app’s desktop controls work locally. It makes no background network requests and uses no analytics. Your settings and restoration record stay in your Windows user profile.</p></details>
+    <details><summary>How much will it cost?</summary><p>Poise will be a paid app. The price shown here is a placeholder, and purchasing isn’t available yet. Final pricing, licence terms and update coverage will be confirmed before sales open.</p></details>
+    <details><summary>Do I get the source code?</summary><p>Poise is proprietary software. A purchase will provide a licence to use the app, not access to its source code.</p></details>
+  </section>
+
+  <section class="prose closing"><span class="eyebrow">A LITTLE LESS TO THINK ABOUT</span><h2>Ready for what’s next.</h2><p>Your desktop has a lot going on.<br>Give the next thing a little room.</p><a class="text-link" href="#pricing">See the pricing preview <span aria-hidden="true">↗</span></a></section>
+  <footer><a class="footer-brand" href="#">P&nbsp; Poise</a><p>A desktop utility for Windows.<br>© <span id="year">2026</span> Poise. All rights reserved.</p><span>Preview website · purchases are not available yet.</span></footer>
+</main>
+
+<aside class="purchase-column" aria-label="Poise pricing"><div class="purchase-card" id="pricing"><div class="purchase-title"><span><span class="card-mark">P</span> Poise</span><span class="price">$XX<small>USD · placeholder</small></span></div><div class="purchase-body"><h2>A calmer screen starts here.</h2><ul><li>Desktop and focus controls</li><li>Your own Recording Mode setup</li><li>Timers, shortcuts and restoration</li><li>A native Windows app</li></ul><a href="#purchase-status" class="buy-button" id="price-button">Get Poise <span aria-hidden="true">↗</span></a><p class="purchase-note">Paid software. Price to be confirmed.</p><p id="purchase-status" class="purchase-status" hidden role="status">Purchasing isn’t available yet. This is a pricing preview; no payment will be taken.</p></div></div><p class="aside-note">Windows 11 x64<br><a href="#requirements">Check requirements</a> · <a href="#questions">Read the FAQs</a></p></aside>
+</div>
+<dialog id="image-dialog" aria-label="Enlarged app screenshot"><button type="button" class="close-dialog" autofocus>Close <span aria-hidden="true">×</span></button><img src="assets/poise-panel.png" alt=""></dialog>
+</body>
+</html>

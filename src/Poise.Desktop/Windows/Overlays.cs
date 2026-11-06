@@ -1,0 +1,115 @@
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+
+namespace Poise.Windows;
+internal sealed class OverlayAdapter(string id, Preferences preferences, Func<nint> foreground) : Adapter(id), IDisposable
+{
+    readonly List<OverlayWindow> windows = [];
+    DispatcherTimer? timer;
+    protected override Snapshot Observe() => new("owned-overlay-" + Id, windows.Count > 0 ? "1" : "0", windows.Count > 0);
+    public void Refresh() { if (windows.Count > 0) Apply(new("owned-overlay-" + Id, "1", true)); }
+    protected override void Apply(Snapshot target)
+    {
+        Dispose(); if (!target.On) return;
+        try
+        {
+            foreach (var screen in Forms.Screen.AllScreens)
+            {
+                var w = new OverlayWindow(Id == "spotlight", preferences, screen.Bounds);
+                windows.Add(w); w.Show(); w.Position(foreground());
+            }
+            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Id == "spotlight" ? 20 : 150) };
+            timer.Tick += (_, _) => { foreach (var w in windows) { w.Position(foreground()); w.InvalidateVisual(); } };
+            timer.Start();
+        }
+        catch { Dispose(); throw; }
+    }
+    public void Dispose() { timer?.Stop(); timer = null; foreach (var w in windows) w.Close(); windows.Clear(); }
+}
+internal sealed class OverlayWindow : Window
+{
+    readonly bool spotlight;
+    readonly Preferences preferences;
+    readonly System.Drawing.Rectangle bounds;
+    readonly OverlayCanvas canvas;
+    public OverlayWindow(bool spotlight, Preferences preferences, System.Drawing.Rectangle bounds)
+    {
+        this.spotlight = spotlight; this.preferences = preferences; this.bounds = bounds;
+        Title = spotlight ? "Poise pointer spotlight" : "Poise backdrop";
+        WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true; Background = Brushes.Transparent;
+        ShowInTaskbar = false; ShowActivated = false; Topmost = spotlight; IsHitTestVisible = false;
+        Width = bounds.Width; Height = bounds.Height; Left = bounds.X; Top = bounds.Y;
+        canvas = new OverlayCanvas(spotlight, preferences, bounds); Content = canvas;
+        if (!spotlight && preferences.Look is "Picture" or "Wallpaper") canvas.Effect = new BlurEffect { Radius = Math.Clamp(preferences.Blur, 0, 60) };
+        SourceInitialized += (_, _) =>
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            Native.SetWindowLongPtr(handle, -20, Native.GetWindowLongPtr(handle, -20) | 0x08000000 | 0x20 | 0x80);
+        };
+    }
+    public void Position(nint foreground)
+    {
+        nint handle = new WindowInteropHelper(this).Handle;
+        if (handle == 0) return;
+        Native.SetWindowPos(handle, spotlight ? (nint)(-1) : foreground != 0 ? foreground : (nint)1, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x10);
+        canvas.InvalidateVisual();
+    }
+}
+internal sealed class OverlayCanvas(bool spotlight, Preferences p, System.Drawing.Rectangle bounds) : FrameworkElement
+{
+    string? imagePath;
+    ImageBrush? image;
+    static Color Parse(string value, string fallback) { try { return (Color)ColorConverter.ConvertFromString(value); } catch { return (Color)ColorConverter.ConvertFromString(fallback); } }
+    protected override void OnRender(DrawingContext dc)
+    {
+        double width = ActualWidth, height = ActualHeight;
+        if (width <= 0 || height <= 0) return;
+        var rect = new System.Windows.Rect(0, 0, width, height);
+        if (spotlight)
+        {
+            Native.GetCursorPos(out var pos);
+            double x = (pos.X - bounds.X) * width / bounds.Width, y = (pos.Y - bounds.Y) * height / bounds.Height;
+            double size = Math.Clamp(p.SpotlightSize, 40, 700), r = size / 2;
+            Geometry hole = p.SpotlightShape switch
+            {
+                "Square" => new RectangleGeometry(new(x - r, y - r, size, size), 18, 18),
+                "Rectangle" => new RectangleGeometry(new(x - size, y - r, size * 2, size), 18, 18),
+                "Band" => new RectangleGeometry(new(0, y - r / 2, width, r)),
+                _ => new EllipseGeometry(new System.Windows.Point(x, y), r, r)
+            };
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb((byte)(Math.Clamp(p.Dim, 0.1, 0.95) * 255), 0, 0, 0)), null, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(rect), hole));
+            return;
+        }
+        Color a = Parse(p.Color, "#5145AC"), b = Parse(p.Color2, "#1CB8A8");
+        if (p.Look is "Picture" or "Wallpaper")
+        {
+            string path = p.Picture;
+            if (p.Look == "Wallpaper")
+            { using var key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop"); path = key?.GetValue("WallPaper") as string ?? ""; }
+            try
+            {
+                if (imagePath != path || image == null)
+                {
+                    var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.DecodePixelWidth = Math.Min(bounds.Width, 3840); bitmap.UriSource = new Uri(path, UriKind.Absolute); bitmap.EndInit(); bitmap.Freeze();
+                    image = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill }; image.Freeze(); imagePath = path;
+                }
+                dc.DrawRectangle(image, null, rect); return;
+            }
+            catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or NotSupportedException or UriFormatException) { }
+        }
+        if (p.Look == "Color") { dc.DrawRectangle(new SolidColorBrush(a), null, rect); return; }
+        dc.DrawRectangle(new LinearGradientBrush(a, b, p.Angle), null, rect);
+        if (p.Look == "Mesh")
+        {
+            var glow = new RadialGradientBrush(Color.FromArgb(200, 162, 100, 255), Colors.Transparent) { GradientOrigin = new(0.25, 0.2), Center = new(0.25, 0.2), RadiusX = 0.8, RadiusY = 1 };
+            dc.DrawRectangle(glow, null, rect);
+            dc.DrawRectangle(new RadialGradientBrush(Color.FromArgb(100, 20, 245, 193), Colors.Transparent) { Center = new(0.85, 0.8), GradientOrigin = new(0.85, 0.8) }, null, rect);
+        }
+    }
+}
