@@ -21,3 +21,7 @@ The visual direction follows the supplied Campfire reference's long reading colu
 ## Asset provenance
 
 `assets/poise-panel.png` and `assets/poise-settings.png` are unmodified app screenshots copied from `../artifacts/validation/run-20261106-083140/screenshots/main.png` and `settings.png`. The small page icon is a local SVG. The desktop demonstration is HTML/CSS, explicitly labeled as an illustration.
+
+## Typography
+
+Inter is served locally from `assets/InterVariable.woff2` under the SIL Open Font License; see `assets/Inter-LICENSE.txt`. All page text uses Inter with system sans-serif fallbacks. App screenshots retain their original typography. No external font requests are made.
