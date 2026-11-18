@@ -20,31 +20,74 @@ public static class Audio
         void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context);
         void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
-    public static Snapshot Microphone(bool? set = null, string? expectedId = null)
+    const int Render = 0, Capture = 1, Console = 0, Communications = 2;
+    const uint Active = 1;
+    // The microphone target is every distinct default capture device (the console default most apps use and the
+    // communications default that call apps use), identified by endpoint ID and joined with '|'. Value holds one
+    // mute bit per device in the same order. A single ID is the format earlier versions wrote.
+    public static Snapshot Microphone() => Microphones(DefaultCaptureIds(), null);
+    public static Snapshot Microphone(string identity, string? values = null)
     {
-        IDevices? e = null; IDevice? device = null; IEndpointVolume? volume = null;
-        try
-        {
-            e = (IDevices)new Enumerator(); e.GetDefaultAudioEndpoint(1, 1, out device); device.GetId(out string id);
-            if (expectedId != null && id != expectedId) throw new InvalidOperationException("The default microphone changed. No other input was modified.");
-            var iid = typeof(IEndpointVolume).GUID; device.Activate(ref iid, 23, IntPtr.Zero, out object obj); volume = (IEndpointVolume)obj;
-            if (set.HasValue) { var context = Guid.Empty; volume.SetMute(set.Value, ref context); }
-            volume.GetMute(out bool mute); return new(id, mute ? "1" : "0", mute);
-        }
-        finally { if (volume != null) Marshal.ReleaseComObject(volume); if (device != null) Marshal.ReleaseComObject(device); if (e != null) Marshal.ReleaseComObject(e); }
+        string[] ids = identity.Split('|');
+        if (values != null && (values.Length != ids.Length || values.Any(c => c is not ('0' or '1')))) throw new InvalidOperationException("The recorded microphone state is not in a recognized format. It was preserved.");
+        return Microphones(ids, values);
     }
-    public static Snapshot Alerts(bool? set = null, string? expectedId = null)
+    static string[] DefaultCaptureIds()
+    {
+        var ids = new List<string>();
+        WithEnumerator(e =>
+        {
+            foreach (int role in new[] { Console, Communications })
+            {
+                IDevice? device = null;
+                try { e.GetDefaultAudioEndpoint(Capture, role, out device); device.GetId(out string id); if (!ids.Contains(id)) ids.Add(id); }
+                catch (COMException) { }
+                finally { if (device != null) Marshal.ReleaseComObject(device); }
+            }
+        });
+        if (ids.Count == 0) throw new InvalidOperationException("No microphone is connected.");
+        ids.Sort(StringComparer.Ordinal); return [.. ids];
+    }
+    static Snapshot Microphones(string[] ids, string? values)
+    {
+        var bits = new char[ids.Length];
+        WithEnumerator(e =>
+        {
+            for (int i = 0; i < ids.Length; i++)
+            {
+                IDevice? device = null; IEndpointVolume? volume = null;
+                try
+                {
+                    try { e.GetDevice(ids[i], out device); } catch (COMException) { throw new InvalidOperationException("A microphone Poise muted is no longer known to Windows. Check it in Sound settings, then Forget this change."); }
+                    device.GetState(out uint state);
+                    if (state != Active) throw new InvalidOperationException("A microphone Poise muted is disconnected. Reconnect it to restore it, or Forget this change.");
+                    var iid = typeof(IEndpointVolume).GUID; device.Activate(ref iid, 23, IntPtr.Zero, out object obj); volume = (IEndpointVolume)obj;
+                    if (values != null) { var context = Guid.Empty; volume.SetMute(values[i] == '1', ref context); }
+                    volume.GetMute(out bool muted); bits[i] = muted ? '1' : '0';
+                }
+                finally { if (volume != null) Marshal.ReleaseComObject(volume); if (device != null) Marshal.ReleaseComObject(device); }
+            }
+        });
+        string value = new(bits); return new(string.Join('|', ids), value, value.All(c => c == '1'));
+    }
+    // The System Sounds target is the session on one output device, identified by that device's endpoint ID.
+    public static Snapshot Alerts() => Alerts(null, null);
+    public static Snapshot Alerts(string? endpointId, bool? set)
     {
         Snapshot? found = null;
-        Visit((control, volume) =>
+        Visit(endpointId, (id, control, volume) =>
         {
-            if (control.IsSystemSoundsSession() != 0) return;
-            control.GetSessionInstanceIdentifier(out string id);
-            if (expectedId != null && id != expectedId) throw new InvalidOperationException("The Windows System Sounds session changed. Refresh before retrying.");
+            if (found != null || control.IsSystemSoundsSession() != 0) return;
             if (set.HasValue) { var context = Guid.Empty; volume.SetMute(set.Value, ref context); }
             volume.GetMute(out bool mute); found = new(id, mute ? "1" : "0", mute);
         });
-        return found ?? throw new InvalidOperationException("No Windows System Sounds session exists yet. Play a system sound and try again.");
+        return found ?? throw new InvalidOperationException(endpointId == null ? "No Windows System Sounds session exists yet. Play a system sound and try again." : "The output device Poise changed has no System Sounds session right now. Reconnect it to restore, or Forget this change.");
+    }
+    static void WithEnumerator(Action<IDevices> action)
+    {
+        IDevices? e = null;
+        try { e = (IDevices)new Enumerator(); action(e); }
+        finally { if (e != null) Marshal.ReleaseComObject(e); }
     }
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
     class Enumerator
@@ -128,7 +171,7 @@ public static class Audio
         void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
 
-    static void Visit(Action<IControl2, IVolume> action)
+    static void Visit(string? endpointId, Action<string, IControl2, IVolume> action)
     {
         IDevices? enumerator = null;
         IDevice? endpoint = null;
@@ -137,7 +180,14 @@ public static class Audio
         try
         {
             enumerator = (IDevices)new Enumerator();
-            enumerator.GetDefaultAudioEndpoint(0, 1, out endpoint);
+            if (endpointId == null) enumerator.GetDefaultAudioEndpoint(Render, Console, out endpoint);
+            else
+            {
+                try { enumerator.GetDevice(endpointId, out endpoint); } catch (COMException) { throw new InvalidOperationException("The output device Poise changed is no longer known to Windows. Check it in Sound settings, then Forget this change."); }
+                endpoint.GetState(out uint state);
+                if (state != Active) throw new InvalidOperationException("The output device Poise changed is disconnected. Reconnect it to restore, or Forget this change.");
+            }
+            endpoint.GetId(out string id);
             var iid = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
             endpoint.Activate(ref iid, 23, IntPtr.Zero, out var obj);
             manager = (IManager)obj;
@@ -149,7 +199,7 @@ public static class Audio
                 try
                 {
                     sessions.GetSession(i, out control);
-                    action((IControl2)control, (IVolume)control);
+                    action(id, (IControl2)control, (IVolume)control);
                 }
                 finally
                 {
@@ -170,5 +220,4 @@ public static class Audio
                 Marshal.ReleaseComObject(enumerator);
         }
     }
-
 }

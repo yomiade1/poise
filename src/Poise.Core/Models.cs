@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace Poise;
 
-public enum FailureKind { Unavailable, NeedsSetup, Permission, Identity, Conflict, Io, Native, Invalid }
+// Gone: the exact target that was changed no longer exists, and nothing remains to restore on it.
+public enum FailureKind { Unavailable, NeedsSetup, Permission, Identity, Conflict, Io, Native, Invalid, Gone }
 public sealed record Failure(FailureKind Kind, string Message);
 public sealed record Result<T>(T? Value, Failure? Error)
 {
@@ -22,6 +23,13 @@ public interface ISwitchAdapter
 public interface ICompositeRestore
 {
     Result<bool> Restore(Change change);
+}
+// Adapters whose current target can differ from the one originally changed (a device, a window)
+// read the original target by its recorded identity instead of whatever is current now.
+public interface ITargetedRead
+{
+    // Returns FailureKind.Gone only when the original target provably no longer exists and needs no restoration.
+    Result<Snapshot> ReadTarget(Snapshot before);
 }
 public sealed record SwitchDefinition(string Id, string Name, string Description, string Glyph, string Color);
 public static class Catalog
@@ -72,6 +80,15 @@ public sealed class Preferences
     public double Dim { get; set; } = 0.65;
     public bool WelcomeDone { get; set; }
     public string RecordingResolution { get; set; } = "As it is";
+    // Replace members a hand-edited or older file left null, so the rest of the app never sees them.
+    public Preferences Normalize()
+    {
+        var d = new Preferences();
+        Layout ??= d.Layout; Theme ??= d.Theme; Recording ??= d.Recording; Order ??= d.Order; Shelves ??= d.Shelves; Uses ??= d.Uses; Minutes ??= d.Minutes;
+        Hotkeys ??= d.Hotkeys; KeptApps ??= d.KeptApps; Look ??= d.Look; Color ??= d.Color; Color2 ??= d.Color2; Picture ??= d.Picture; SpotlightShape ??= d.SpotlightShape; RecordingResolution ??= d.RecordingResolution;
+        Recording.RemoveAll(string.IsNullOrEmpty); Order.RemoveAll(string.IsNullOrEmpty); KeptApps.RemoveAll(string.IsNullOrEmpty);
+        return this;
+    }
 }
 public sealed class JournalEntry
 {
@@ -82,6 +99,7 @@ public sealed class JournalEntry
     public Snapshot After { get; set; } = new("", "", true);
     public string Phase { get; set; } = "prepared";
     public DateTimeOffset? Deadline { get; set; }
+    public DateTimeOffset? Created { get; set; } = DateTimeOffset.UtcNow;
     public string? Error { get; set; }
 }
 public sealed class Journal
@@ -103,6 +121,23 @@ public sealed class FileStore
         if (!File.Exists(path)) return empty();
         return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) ?? throw new InvalidDataException($"{name} is empty.");
     }
+    // For data that is not safety-critical: a malformed file falls back to its backup, then to defaults.
+    // The unreadable file is kept beside it (never deleted) so the user can recover it by hand.
+    public T LoadOrRecover<T>(string name, Func<T> empty, out string? notice)
+    {
+        notice = null;
+        try { return Load(name, empty); }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException or NotSupportedException)
+        {
+            string path = Path.Combine(Root, name), kept = path + ".unreadable-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N")[..6];
+            File.Copy(path, kept);
+            T value;
+            try { value = File.Exists(path + ".bak") ? JsonSerializer.Deserialize<T>(File.ReadAllText(path + ".bak"), Json) ?? empty() : empty(); notice = $"{name} could not be read, so its last backup was used."; }
+            catch (Exception inner) when (inner is JsonException or NotSupportedException) { value = empty(); notice = $"{name} could not be read, so defaults were used."; }
+            notice += $" The unreadable copy was kept as {Path.GetFileName(kept)}.";
+            Save(name, value); return value;
+        }
+    }
     public void Save<T>(string name, T value)
     {
         string path = Path.Combine(Root, name), temp = path + ".new";
@@ -110,5 +145,29 @@ public sealed class FileStore
         { JsonSerializer.Serialize(stream, value, Json); stream.Flush(true); }
         if (File.Exists(path)) File.Replace(temp, path, path + ".bak", true);
         else File.Move(temp, path);
+    }
+}
+public static class ProductInfo
+{
+    public static string Version { get; } = typeof(ProductInfo).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
+}
+// A bounded local log. It never leaves this PC.
+public static class Log
+{
+    static string? path;
+    static readonly object gate = new();
+    public static void Open(string root) { string dir = Path.Combine(root, "logs"); Directory.CreateDirectory(dir); path = Path.Combine(dir, "poise.log"); }
+    public static void Write(string message)
+    {
+        if (path is null) return;
+        try
+        {
+            lock (gate)
+            {
+                if (File.Exists(path) && new FileInfo(path).Length > 512 * 1024) File.Move(path, path + ".1", true);
+                File.AppendAllText(path, $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

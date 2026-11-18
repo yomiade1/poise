@@ -32,14 +32,29 @@ public sealed class DesktopApp : Application
     HwndSource? hotkeyWindow;
     readonly Dictionary<int, string> hotkeys = [];
     bool quitting;
+    // Set while Quit or sign-out restores everything. Commands and timers must not add changes behind it.
+    bool closing;
+    int exitCode;
     bool counting;
     CancellationTokenSource? countdown;
     public event Action? Updated;
     [STAThread]
     public static int Main(string[] args)
     {
+        bool automation = args.Contains("--command");
+        if (Commands.IsUriLaunch(args, out string? refused))
+        {
+            if (refused != null) return 1; // Never act on, or write anywhere because of, a malformed link launch.
+            automation = false;
+        }
         try { return new DesktopApp().Start(args); }
-        catch (Exception ex) { MessageBox.Show(ex.Message + "\nExisting settings and restoration records have been preserved.", "Poise", MessageBoxButton.OK, MessageBoxImage.Error); return 1; }
+        catch (Exception ex)
+        {
+            Log.Write("startup failed: " + ex);
+            string message = ex.Message + "\nExisting settings and restoration records have been preserved.";
+            if (automation) { Output(args, JsonSerializer.Serialize(new { ok = false, error = message })); return 1; }
+            MessageBox.Show(message, "Poise", MessageBoxButton.OK, MessageBoxImage.Error); return 1;
+        }
     }
     int Start(string[] args)
     {
@@ -47,7 +62,8 @@ public sealed class DesktopApp : Application
         if (Arg(args, "--data-dir") == null)
         {
             string previous = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LeversWindows");
-            if (Directory.Exists(previous))
+            // Only an import needs the previous app stopped. Once settings exist here, it may keep running.
+            if (Directory.Exists(previous) && !Directory.Exists(data))
             {
                 var running = Process.GetProcessesByName("Levers.Windows");
                 bool active = running.Length > 0; foreach (var process in running) process.Dispose();
@@ -57,24 +73,26 @@ public sealed class DesktopApp : Application
             }
         }
         Store = new(data);
+        Log.Open(Store.Root);
         string identity = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Store.Root.ToUpperInvariant())))[..20];
         pipeName = "Poise-" + identity;
         mutex = new Mutex(true, "Local\\" + pipeName, out bool created);
         if (!created)
         {
             if (args.Contains("--background")) return 0;
-            Forward(args); return 0;
+            return Forward(args);
         }
         if ((args.Contains("--command") || args.Contains("--uri")) && !args.Contains("--once"))
         {
             mutex.ReleaseMutex(); mutex.Dispose(); mutex = null;
             var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden };
             start.ArgumentList.Add("--background"); start.ArgumentList.Add("--data-dir"); start.ArgumentList.Add(Store.Root);
-            Process.Start(start)?.Dispose(); Forward(args); return 0;
+            Process.Start(start)?.Dispose(); return Forward(args);
         }
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Poise;component/Presentation/Theme.xaml", UriKind.Relative) });
-        Preferences = Store.Load("preferences.json", () => new Preferences());
+        Preferences = Store.LoadOrRecover("preferences.json", () => new Preferences(), out string? recovered).Normalize();
+        if (recovered != null) { Notice = recovered; Log.Write(recovered); }
         ApplyTheme();
         LastForeground = Native.GetForegroundWindow();
         var keyboard = new KeyboardLockAdapter(Dispatcher);
@@ -87,9 +105,15 @@ public sealed class DesktopApp : Application
             new Unavailable("doNotDisturb", "Use Windows notification settings to turn Do Not Disturb on. Automated control is unavailable in this build."),
             new Unavailable("airPods", "Connect headphones in Windows Bluetooth Settings. Battery information depends on the device and its driver."),
             new Unavailable("screenSaver", "Screen Saver is a one-time action. Choose Start screen saver in its options.")];
-        Coordinator = new(Store, Preferences, adapters);
+        try { Coordinator = new(Store, Preferences, adapters); }
+        catch (JsonException ex)
+        {
+            // The journal is what lets Poise undo its changes, so it is never replaced or guessed at.
+            throw new InvalidDataException($"The restoration journal could not be read ({ex.Message}). Nothing was changed. It is kept at {Path.Combine(Store.Root, "journal.json")}; the previous version is journal.json.bak in the same folder.", ex);
+        }
         bool interrupted = Coordinator.Journal.Recording || Coordinator.Journal.Entries.Count > 0;
         if (interrupted) Notice = Coordinator.RestoreAll() is string err ? "Recovery needs attention: " + err : "The interrupted session was restored.";
+        if (Notice.Length > 0) Log.Write("startup: " + Notice);
         keyboard.Unlocked += () => { string? err = Coordinator.Set("keyboardLock", false); if (err != null) Notice = err; Updated?.Invoke(); };
         Coordinator.Changed += () => { Updated?.Invoke(); UpdateTray(); };
         Panel = new MainPanel(this);
@@ -97,6 +121,7 @@ public sealed class DesktopApp : Application
         CreateTray(); RegisterHotkeys();
         timer.Tick += (_, _) =>
         {
+            if (closing) return;
             var w = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(w, out uint pid);
             if (w != 0 && pid != Environment.ProcessId && Native.Class(w) is not "Shell_TrayWnd" and not "Shell_SecondaryTrayWnd") LastForeground = w;
             string? err = Coordinator.Tick(DateTimeOffset.UtcNow); if (err != null) Notice = err;
@@ -105,7 +130,10 @@ public sealed class DesktopApp : Application
         timer.Start();
         _ = Serve();
         if (Arg(args, "--ready-file") is string readyFile) File.WriteAllText(readyFile, Environment.ProcessId.ToString());
-        DispatcherUnhandledException += (_, e) => { Notice = e.Exception.Message; e.Handled = true; Updated?.Invoke(); };
+        DispatcherUnhandledException += (_, e) => { Log.Write("unhandled: " + e.Exception); Notice = e.Exception.Message; e.Handled = true; Updated?.Invoke(); };
+        // Taskbar, theme and mute changes outlive the process. Undo them before Windows signs the user out.
+        // If the sign-out is then cancelled, Poise keeps running with everything already restored.
+        SessionEnding += (_, _) => { closing = true; try { if (Coordinator.RestoreAll() is string error) Log.Write("sign-out restore: " + error); } catch (Exception ex) { Log.Write("sign-out restore failed: " + ex); } finally { closing = false; } };
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
         SystemEvents.UserPreferenceChanged += UserPreferenceChanged;
         if (args.Contains("--smoke"))
@@ -124,16 +152,18 @@ public sealed class DesktopApp : Application
                 Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length }); Quit();
             });
         }
-        else if (args.Contains("--command") || args.Contains("--uri")) Dispatcher.BeginInvoke(() => { Output(args, Execute(args)); if (args.Contains("--once")) Quit(); });
+        else if (args.Contains("--command") || args.Contains("--uri")) Dispatcher.BeginInvoke(() => { string response = Execute(args); Output(args, response); if (args.Contains("--once")) { exitCode = ExitCode(response); Quit(); } });
         else if (!args.Contains("--background")) Dispatcher.BeginInvoke(() => { Panel.ShowAtTray(); if (!Preferences.WelcomeDone) OpenSettings("Welcome"); });
-        Run(); return 0;
+        return Run();
     }
-    void Forward(string[] args)
+    int Forward(string[] args)
     {
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
         pipe.Connect(15000); WriteFrame(pipe, args.Length == 0 ? ["--command", "show"] : args);
-        var response = ReadFrame(pipe); Output(args, response);
+        var response = ReadFrame(pipe); Output(args, response); return ExitCode(response);
     }
+    // 0: the command succeeded. 2: it ran and reported an error (see the JSON "error").
+    static int ExitCode(string response) { try { using var doc = JsonDocument.Parse(response); return doc.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean() ? 0 : 2; } catch (JsonException) { return 2; } }
     void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => { RefreshOverlays(); Notice = "Display configuration changed. Screen overlays were refreshed."; Updated?.Invoke(); });
     void UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(() => { if (Preferences.Theme == "System") ApplyTheme(); });
     public static string? Arg(string[] args, string key) { int i = Array.IndexOf(args, key); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
@@ -147,6 +177,7 @@ public sealed class DesktopApp : Application
     public void RefreshOverlays() { foreach (var overlay in resources.OfType<OverlayAdapter>()) overlay.Refresh(); }
     public void Toggle(string id)
     {
+        if (closing) return;
         var read = Coordinator.Read(id);
         if (!read.Ok) { Panel.ShowDetail(id); return; }
         Notice = Coordinator.Set(id, !read.Value!.On, minutes: Preferences.Minutes.GetValueOrDefault(id)) ?? "";
@@ -154,13 +185,14 @@ public sealed class DesktopApp : Application
     }
     public async void ToggleRecording()
     {
+        if (closing) return;
         if (counting) { countdown?.Cancel(); return; }
         if (Coordinator.Journal.Recording) { Notice = Coordinator.StopRecording() ?? ""; Updated?.Invoke(); return; }
         counting = true; countdown = new();
         try
         {
             if (Preferences.Countdown) for (int i = 3; i > 0; i--) { Notice = $"Get ready… {i}   ·   Click Start again to cancel"; Updated?.Invoke(); await Task.Delay(1000, countdown.Token); }
-            Notice = Coordinator.StartRecording() ?? "";
+            Notice = closing ? "" : Coordinator.StartRecording() ?? "";
         }
         catch (OperationCanceledException) { Notice = "Recording Mode cancelled. Nothing was changed."; }
         catch (Exception ex) { Notice = ex.Message; }
@@ -199,7 +231,7 @@ public sealed class DesktopApp : Application
         foreach (var pair in Preferences.Hotkeys)
         {
             if (string.IsNullOrWhiteSpace(pair.Value)) continue;
-            if (!TryHotkey(pair.Value, out uint modifiers, out uint key)) { errors.Add($"{pair.Key}: use Ctrl+Alt+R or another letter/digit combination."); continue; }
+            if (!Commands.TryHotkey(pair.Value, out uint modifiers, out uint key)) { errors.Add($"{pair.Key}: use Ctrl+Alt+R or another letter/digit combination."); continue; }
             if (!Native.RegisterHotKey(hotkeyWindow.Handle, next, modifiers | 0x4000, key)) errors.Add($"{pair.Value} is already in use.");
             else hotkeys[next] = pair.Key;
             next++;
@@ -211,36 +243,30 @@ public sealed class DesktopApp : Application
         if (hotkeyWindow != null) foreach (int id in hotkeys.Keys) Native.UnregisterHotKey(hotkeyWindow.Handle, id);
         hotkeys.Clear();
     }
-    public static bool TryHotkey(string text, out uint modifiers, out uint key)
-    {
-        modifiers = 0; key = 0;
-        var parts = text.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        foreach (string part in parts)
-        {
-            switch (part.ToUpperInvariant()) { case "CTRL": modifiers |= 2; break; case "ALT": modifiers |= 1; break; case "SHIFT": modifiers |= 4; break; case "WIN": modifiers |= 8; break; default: if (part.Length != 1 || !char.IsAsciiLetterOrDigit(part[0]) || key != 0) return false; key = char.ToUpperInvariant(part[0]); break; }
-        }
-        return modifiers != 0 && key != 0;
-    }
     nint HotkeyMessage(nint hwnd, int msg, nint w, nint l, ref bool handled)
     {
         if (msg == 0x312 && hotkeys.TryGetValue((int)w, out string? id)) { handled = true; if (id == "recording") ToggleRecording(); else if (id == "panel") Panel.ShowAtTray(); else Toggle(id); } return 0;
     }
     public string Execute(string[] args)
     {
+        bool fromLink = false;
         try
         {
-            string? uriText = Arg(args, "--uri");
-            if (uriText != null)
+            if (closing) throw new InvalidOperationException("Poise is restoring changes and quitting. Try again after it restarts.");
+            if (Commands.IsUriLaunch(args, out string? refused))
             {
-                var uri = new Uri(uriText); if (uri.Scheme != "poise") throw new ArgumentException("Unknown URI scheme.");
-                args = ["--command", uri.Host, Uri.UnescapeDataString(uri.AbsolutePath.Trim('/'))];
+                fromLink = true;
+                if (refused != null) throw new ArgumentException(refused);
+                var parsed = Commands.FromUri(args[1]);
+                if (!parsed.Ok) throw new ArgumentException(parsed.Error!.Message);
+                args = parsed.Value!;
             }
-            string command = Arg(args, "--command") ?? "show"; int i = Array.IndexOf(args, "--command"); string? id = i + 2 < args.Length ? args[i + 2] : null;
+            string command = Arg(args, "--command") ?? "show"; int i = Array.IndexOf(args, "--command"); string? id = Commands.ResolveSwitch(i >= 0 && i + 2 < args.Length ? args[i + 2] : null);
             string? error = null;
             if (command is "on" or "off" or "toggle")
             {
-                if (!Catalog.All.Any(d => d.Id == id)) throw new ArgumentException("Unknown switch identifier.");
-                int minutes = 0; if (Arg(args, "--minutes") is string value && (!int.TryParse(value, out minutes) || minutes < 0 || minutes > 10080)) throw new ArgumentException("Minutes must be 0 through 10080.");
+                if (id is null) throw new ArgumentException("Unknown switch identifier.");
+                int minutes = 0; if (Arg(args, "--minutes") is string value && (!int.TryParse(value, out minutes) || minutes < 0 || minutes > Commands.MaxMinutes)) throw new ArgumentException($"Minutes must be 0 through {Commands.MaxMinutes}.");
                 var state = Coordinator.Read(id!); if (!state.Ok) error = state.Error!.Message;
                 else error = Coordinator.Set(id!, command == "toggle" ? !state.Value!.On : command == "on", minutes: minutes);
             }
@@ -250,17 +276,25 @@ public sealed class DesktopApp : Application
                 case "settings": OpenSettings(); break;
                 case "recording-start":
                     int? limit = null;
-                    if (Arg(args, "--minutes") is string duration) { if (!int.TryParse(duration, out int n) || n < 0 || n > 10080) throw new ArgumentException("Minutes must be 0 through 10080."); limit = n; }
+                    if (Arg(args, "--minutes") is string duration) { if (!int.TryParse(duration, out int n) || n < 0 || n > Commands.MaxMinutes) throw new ArgumentException($"Minutes must be 0 through {Commands.MaxMinutes}."); limit = n; }
                     error = Coordinator.StartRecording(limit); break;
                 case "recording-stop": error = Coordinator.StopRecording(); break;
                 case "restore": error = Coordinator.RestoreAll(); break;
+                case "forget":
+                    if (id is null) throw new ArgumentException("Name the switch whose pending change Poise should forget.");
+                    error = Coordinator.Forget(id); break;
                 case "status": case "list": case "recording-status": break;
                 case "quit": Dispatcher.BeginInvoke(Quit); break;
-                default: throw new ArgumentException("Commands: show, settings, list, status, on, off, toggle, recording-start, recording-stop, restore, quit.");
+                default: throw new ArgumentException("Commands: show, settings, list, status, on, off, toggle, recording-start, recording-stop, restore, forget, quit.");
             }
+            if (fromLink && error != null) { Notice = "A poise:// link: " + error; Updated?.Invoke(); }
             return JsonSerializer.Serialize(new { ok = error == null, error, recording = Coordinator.Journal.Recording, end = Coordinator.Journal.RecordingEnd, switches = Catalog.All.Select(d => new { d.Id, d.Name, state = Coordinator.Read(d.Id) }), pending = Coordinator.Journal.Entries.Count }, FileStore.Json);
         }
-        catch (Exception ex) { return JsonSerializer.Serialize(new { ok = false, error = ex.Message }); }
+        catch (Exception ex)
+        {
+            if (fromLink) { Notice = "A poise:// link was refused: " + ex.Message; Log.Write(Notice); Updated?.Invoke(); }
+            return JsonSerializer.Serialize(new { ok = false, error = ex.Message });
+        }
     }
     async Task Serve()
     {
@@ -280,22 +314,36 @@ public sealed class DesktopApp : Application
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) when (ex is IOException or JsonException) { }
+            // Any other failure must not end the loop, or every later command would hang until restart.
+            catch (Exception ex) { Log.Write("command pipe: " + ex); try { await Task.Delay(250, stopping.Token).ConfigureAwait(false); } catch (OperationCanceledException) { } }
         }
     }
     static void WriteFrame(Stream stream, string[] args) { byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(args); if (bytes.Length > 8192) throw new ArgumentException("Command too long."); stream.Write(BitConverter.GetBytes(bytes.Length)); stream.Write(bytes); }
     static string ReadFrame(Stream stream) { byte[] header = new byte[4]; stream.ReadExactly(header); int size = BitConverter.ToInt32(header); if (size < 0 || size > 1024 * 1024) throw new InvalidDataException("Invalid response."); byte[] bytes = new byte[size]; stream.ReadExactly(bytes); return Encoding.UTF8.GetString(bytes); }
-    static void Output(string[] args, string response) { if (Arg(args, "--output") is string file) File.WriteAllText(Path.GetFullPath(file), response); }
+    static void Output(string[] args, string response)
+    {
+        if (Commands.IsUriLaunch(args, out _)) return; // A link never writes files or a console.
+        if (Arg(args, "--output") is string file) File.WriteAllText(Path.GetFullPath(file), response);
+        if (!args.Contains("--command")) return;
+        // Also print to the calling terminal or pipe. Poise is a Windows app, so attach to the parent console first.
+        try { Native.AttachConsole(-1); var stdout = Console.OpenStandardOutput(); if (stdout != Stream.Null) { using var writer = new StreamWriter(stdout); writer.WriteLine(response); } }
+        catch (IOException) { }
+    }
     public void Quit()
     {
-        if (quitting) return;
+        if (quitting || closing) return;
+        // The dialog below runs a nested message loop. Until the user answers, pipe commands, hotkeys and timers
+        // must not add changes that this RestoreAll has already passed.
+        closing = true; countdown?.Cancel();
         try
         {
             string? error = Coordinator.RestoreAll();
-            if (error != null && MessageBox.Show("Some changes could not be restored:\n\n" + error + "\n\nQuit and retry restoration next time?", "Restoration needs attention", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            if (error != null && MessageBox.Show("Some changes could not be restored:\n\n" + error + "\n\nQuit and retry restoration next time?", "Restoration needs attention", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { closing = false; return; }
         }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "Cannot save restoration state"); return; }
-        quitting = true; countdown?.Cancel(); stopping.Cancel(); timer.Stop(); SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= UserPreferenceChanged;
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Cannot save restoration state"); closing = false; return; }
+        quitting = true; stopping.Cancel(); timer.Stop(); SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= UserPreferenceChanged;
         if (hotkeyWindow != null) { foreach (int key in hotkeys.Keys) Native.UnregisterHotKey(hotkeyWindow.Handle, key); hotkeyWindow.Dispose(); }
-        foreach (var r in resources) r.Dispose(); tray?.Dispose(); mutex?.ReleaseMutex(); mutex?.Dispose(); Shutdown();
+        foreach (var r in resources) { try { r.Dispose(); } catch (Exception ex) { Log.Write("dispose: " + ex); } }
+        tray?.Dispose(); mutex?.ReleaseMutex(); mutex?.Dispose(); Shutdown(exitCode);
     }
 }

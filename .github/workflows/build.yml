@@ -1,0 +1,25 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build, test and publish
+        shell: pwsh
+        run: ./Build.ps1 -Test -Publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: poise-windows-x64
+          path: |
+            artifacts/Poise-Windows-x64.zip
+            artifacts/Poise-installer/Poise-Setup.exe
+          if-no-files-found: error

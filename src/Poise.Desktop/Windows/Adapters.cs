@@ -17,12 +17,14 @@ internal abstract class Adapter(string id) : ISwitchAdapter
     {
         var before = Observe(); return new Change(before, before.On == on ? before : new(before.Identity, on ? "1" : "0", on));
     });
-    public Result<Snapshot> Write(Snapshot target) => Guard(() => { Apply(target); return Observe(); });
+    public Result<Snapshot> Write(Snapshot target) => Guard(() => { Apply(target); return Reread(target); });
+    // Reads back the target that was just written. Adapters that address a recorded target override this.
+    protected virtual Snapshot Reread(Snapshot target) => Observe();
     protected static Result<T> Guard<T>(Func<T> call)
     {
         try { return Result<T>.Success(call()); }
         catch (UnauthorizedAccessException ex) { return Result<T>.Fail(FailureKind.Permission, ex.Message); }
-        catch (Exception ex) when (ex is Win32Exception or COMException or InvalidOperationException or IOException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is Win32Exception or COMException or InvalidOperationException or IOException or ArgumentException or NotSupportedException or JsonException)
         { return Result<T>.Fail(FailureKind.Native, ex.Message); }
     }
 }
@@ -63,7 +65,7 @@ internal sealed class TaskbarAdapter() : Adapter("dock")
     public override Result<Change> Prepare(bool on) => Guard(() => { var b = Observe(); long value = long.Parse(b.Value); var a = new Snapshot(b.Identity, (on ? value | 1 : value & ~1L).ToString(), on); return new Change(b, a); });
     protected override void Apply(Snapshot target) { var b = Native.Bar(); b.Param = (nint)long.Parse(target.Value); Native.SHAppBarMessage(10, ref b); }
 }
-internal sealed class DesktopIconsAdapter() : Adapter("desktopIcons")
+internal sealed class DesktopIconsAdapter() : Adapter("desktopIcons"), ITargetedRead
 {
     static nint View()
     {
@@ -73,6 +75,15 @@ internal sealed class DesktopIconsAdapter() : Adapter("desktopIcons")
         return view;
     }
     protected override Snapshot Observe() { nint w = View(); bool hidden = !Native.IsWindowVisible(w); return new(Native.Identity(w), hidden ? "1" : "0", hidden); }
+    // Poise only hides the icon window itself. When Explorer restarts, that window is destroyed and the new one
+    // follows the user's own "Show desktop icons" setting, so a change to a destroyed window needs no restoration.
+    public Result<Snapshot> ReadTarget(Snapshot before)
+    {
+        string[] parts = before.Identity.Split(':');
+        if (parts.Length == 3 && long.TryParse(parts[0], out long handle) && Native.Matches((nint)handle, before.Identity) == false)
+            return Result<Snapshot>.Fail(FailureKind.Gone, "The desktop icon window Poise hid no longer exists.");
+        return Read();
+    }
     protected override void Apply(Snapshot target)
     {
         nint w = View(); if (Native.Identity(w) != target.Identity) throw new InvalidOperationException("Explorer desktop identity changed. No new window was modified.");
@@ -95,7 +106,8 @@ internal sealed class ThemeAdapter() : Adapter("darkMode")
         var values = JsonSerializer.Deserialize<int?[]>(state.Value)!;
         using var key = Registry.CurrentUser.CreateSubKey(Key);
         for (int i = 0; i < Names.Length; i++) if (values[i] is int value) key.SetValue(Names[i], value, RegistryValueKind.DWord); else key.DeleteValue(Names[i], false);
-        Native.SendMessageTimeout((nint)0xffff, 0x1a, 0, "ImmersiveColorSet", 2, 1000, out _);
+        // Broadcasting waits on each top-level window in turn, so a hung app could freeze the panel. Notify in the background.
+        _ = Task.Run(() => Native.SendMessageTimeout((nint)0xffff, 0x1a, 0, "ImmersiveColorSet", 2, 1000, out _));
     }
 }
 internal sealed record WindowState(long Handle, string Identity, bool Minimized);
@@ -103,11 +115,20 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
 {
     List<WindowState> targets = [];
     bool applied;
-    static bool Matches(WindowState t) { try { return Native.Identity((nint)t.Handle) == t.Identity; } catch { return false; } }
+    // true: the recorded window; false: provably a different window or none; null: identity cannot be read now.
+    static bool? Matches(WindowState t) => Native.Matches((nint)t.Handle, t.Identity);
     protected override Snapshot Observe()
     {
-        var states = targets.Select(t => t with { Minimized = Matches(t) && Native.IsIconic((nint)t.Handle) }).ToArray();
+        var states = targets.Select(t => t with { Minimized = Matches(t) == true && Native.IsIconic((nint)t.Handle) }).ToArray();
         return new("owned-window-set", JsonSerializer.Serialize(states), applied && states.Any(t => t.Minimized));
+    }
+    // Skip windows a user would not think of as an app window: other virtual desktops and suspended Store apps
+    // (cloaked), tool palettes, and windows that never take focus.
+    static bool Candidate(nint w)
+    {
+        if (!Native.IsWindowVisible(w) || Native.IsIconic(w) || Native.GetWindow(w, 4) != 0 || Native.Cloaked(w)) return false;
+        long ex = Native.GetWindowLongPtr(w, -20);
+        return (ex & 0x80) == 0 && (ex & 0x08000000) == 0;
     }
     public override Result<Change> Prepare(bool on) => Guard(() =>
     {
@@ -116,7 +137,7 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
         var found = new List<WindowState>();
         Native.EnumWindows((w, _) =>
         {
-            if (!Native.IsWindowVisible(w) || Native.IsIconic(w) || Native.GetWindow(w, 4) != 0) return true;
+            if (!Candidate(w)) return true;
             Native.GetWindowThreadProcessId(w, out uint pid);
             if (pid == Environment.ProcessId || pid == keepPid) return true;
             if (Native.Class(w) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return true;
@@ -127,27 +148,42 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
         var before = Observe();
         return new Change(before, new(before.Identity, JsonSerializer.Serialize(found.Select(t => t with { Minimized = true }).ToArray()), found.Count > 0));
     });
+    // ShowWindowAsync never blocks on a hung app. The window state is then polled briefly so the readback
+    // reflects what actually happened; a window that did not respond in time is reported, not assumed.
+    static void Settle(IEnumerable<WindowState> rows)
+    {
+        var pending = rows.ToList();
+        for (int i = 0; i < 40 && pending.Count > 0; i++)
+        {
+            pending.RemoveAll(r => Matches(r) != true || Native.IsIconic((nint)r.Handle) == r.Minimized);
+            if (pending.Count > 0) Thread.Sleep(25);
+        }
+    }
     protected override void Apply(Snapshot state)
     {
         var rows = JsonSerializer.Deserialize<List<WindowState>>(state.Value)!;
-        foreach (var row in rows)
-        {
-            if (!Matches(row)) throw new InvalidOperationException("An app window changed identity; unchanged targets are retained for restoration.");
-            Native.ShowWindow((nint)row.Handle, row.Minimized ? 6 : 4);
-        }
+        if (rows.Any(r => Matches(r) == null)) throw new InvalidOperationException("An app window's identity could not be read. No windows were changed.");
+        var live = rows.Where(r => Matches(r) == true).ToList();
+        // SW_SHOWMINNOACTIVE leaves focus where it is; SW_SHOWNOACTIVATE brings a window back at its last size.
+        foreach (var row in live) Native.ShowWindowAsync((nint)row.Handle, row.Minimized ? 7 : 4);
+        Settle(live);
         targets = rows; applied = state.On;
     }
     public Result<bool> Restore(Change change) => Guard(() =>
     {
         var before = JsonSerializer.Deserialize<List<WindowState>>(change.Before.Value)!;
+        var restore = new List<WindowState>();
         foreach (var row in before)
         {
-            // Exited windows need no restore; an existing window with unresolved identity remains pending.
-            if (!Native.IsWindow((nint)row.Handle)) continue;
-            if (!Matches(row)) throw new InvalidOperationException("A window handle was reused. Restoration remains pending for identity review.");
-            if (Native.IsIconic((nint)row.Handle) && !row.Minimized) Native.ShowWindow((nint)row.Handle, 4);
-            if (Native.IsIconic((nint)row.Handle)) throw new InvalidOperationException("A window did not restore. Retry Restore Everything.");
+            // A closed window, or a handle now used by a different process, needs no restoration.
+            // A window whose identity cannot be checked right now stays pending.
+            bool? same = Matches(row);
+            if (same == false) continue;
+            if (same == null) throw new InvalidOperationException("A window's identity could not be checked. Restoration remains pending.");
+            if (Native.IsIconic((nint)row.Handle) && !row.Minimized) { Native.ShowWindowAsync((nint)row.Handle, 4); restore.Add(row); }
         }
+        Settle(restore);
+        if (restore.Any(r => Matches(r) == true && Native.IsIconic((nint)r.Handle))) throw new InvalidOperationException("A window did not restore. It may be busy; retry Restore Everything.");
         targets = []; applied = false; return true;
     });
 }

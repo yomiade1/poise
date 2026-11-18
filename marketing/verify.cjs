@@ -1,10 +1,12 @@
-// Local QA using the workspace's existing browser tooling; not a site dependency.
-const { chromium } = require('../../../.rea-runtime/node_modules/playwright-core');
+// Local QA, not a site dependency. Needs playwright-core and a Chromium-based browser:
+//   PLAYWRIGHT_CORE=<path to playwright-core>  (default: resolve 'playwright-core' normally)
+//   BROWSER_PATH=<browser executable>          (default: Microsoft Edge's standard install path)
+const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const fs = require('node:fs');
 (async () => {
-  const browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true });
+  const browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true });
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

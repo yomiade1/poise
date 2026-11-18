@@ -58,19 +58,31 @@ public sealed class SettingsWindow : Window
         Text("Appearance", false); content.Children.Add(Ui.Choice(["System", "Light", "Dark"], app.Preferences.Theme, v => { app.Preferences.Theme = v; app.SavePreferences(); }));
         Text("The dropdown", false); content.Children.Add(Ui.Choice(["List", "Compact", "Tiles"], app.Preferences.Layout, v => { app.Preferences.Layout = v; app.SavePreferences(); app.Panel.ShowHome(); }));
         Check("Order by what you reach for", app.Preferences.UsageOrder, v => { app.Preferences.UsageOrder = v; app.Panel.ShowHome(); });
-        using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run"))
+        const string runPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        string command = $"\"{Environment.ProcessPath}\" --background";
+        using (var key = Registry.CurrentUser.OpenSubKey(runPath))
         {
-            bool installed = key?.GetValue("Poise") is string;
-            Check("Open Poise at login", installed, enabled =>
+            string? current = key?.GetValue("Poise") as string;
+            Check("Open Poise at login", current == command, enabled =>
             {
-                const string runPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
                 using var run = Registry.CurrentUser.CreateSubKey(runPath);
-                if (!File.Exists(Path.Combine(app.Store.Root, "startup-backup.json"))) app.Store.Save("startup-backup.json", new { Previous = run.GetValue("Poise") as string });
-                if (enabled) run.SetValue("Poise", $"\"{Environment.ProcessPath}\" --background"); else run.DeleteValue("Poise", false);
+                if (enabled) run.SetValue("Poise", command); else if (run.GetValue("Poise") as string == command) run.DeleteValue("Poise", false);
             });
+            // The entry stores this copy's path. Say so when it points at another copy, such as a moved or ZIP copy.
+            if (current != null && current != command) Text("Login currently opens a different copy of Poise: " + current + ". Turn this on to use this copy instead.");
         }
         Text("Point to the tray icon to see Recording Mode status and remaining time.");
-        content.Children.Add(Ui.Button("Restore Everything", () => { app.Notice = app.Coordinator.RestoreAll() ?? "Everything restored."; MessageBox.Show(app.Notice, "Poise"); }));
+        var pending = app.Coordinator.Journal.Entries;
+        Text(pending.Count == 0 ? "No changes are waiting to be restored." : $"Changes waiting to be restored: {pending.Count}", false);
+        foreach (var entry in pending.ToArray())
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 6) };
+            string name = Catalog.All.FirstOrDefault(d => d.Id == entry.Switch)?.Name ?? entry.Switch;
+            var options = Ui.Button("Options", () => { app.Panel.ShowDetail(entry.Switch); app.Panel.ShowAtTray(); }); DockPanel.SetDock(options, Dock.Right); row.Children.Add(options);
+            row.Children.Add(Ui.Text($"{name} · {(entry.Owner == "recording" ? "Recording Mode" : "manual")}{(entry.Deadline is DateTimeOffset end ? " · ends " + end.ToLocalTime().ToString("t") : "")}{(entry.Error != null ? " · needs attention" : "")}", 13, entry.Error == null));
+            content.Children.Add(row);
+        }
+        content.Children.Add(Ui.Button("Restore Everything", () => { app.Notice = app.Coordinator.RestoreAll() ?? "Everything restored."; MessageBox.Show(app.Notice, "Poise"); ShowPage(page); }));
         content.Children.Add(Ui.Button("Start Learning Again", () => { app.Preferences.Uses.Clear(); app.SavePreferences(); app.Panel.ShowHome(); }));
     }
     void Recording()
@@ -85,7 +97,7 @@ public sealed class SettingsWindow : Window
         }
         Check("Count down 3 · 2 · 1", app.Preferences.Countdown, v => app.Preferences.Countdown = v);
         Text("Turn off after (minutes, 0 for no end)"); var duration = new TextBox { Text = app.Preferences.RecordingMinutes.ToString(), Width = 160, HorizontalAlignment = HorizontalAlignment.Left }; content.Children.Add(duration);
-        content.Children.Add(Ui.Button("Set time limit", () => { if (int.TryParse(duration.Text, out int n) && n >= 0 && n <= 10080) { app.Preferences.RecordingMinutes = n; app.SavePreferences(); } else MessageBox.Show("Enter 0 through 10080 minutes."); }));
+        content.Children.Add(Ui.Button("Set time limit", () => { if (int.TryParse(duration.Text, out int n) && n >= 0 && n <= Commands.MaxMinutes) { app.Preferences.RecordingMinutes = n; app.SavePreferences(); } else MessageBox.Show("Enter 0 through 10080 minutes."); }));
         var actions = new WrapPanel(); actions.Children.Add(Ui.Button("Start / Stop", app.ToggleRecording, true)); actions.Children.Add(Ui.Button("Fifteen more minutes", () => app.Coordinator.ExtendRecording(15))); content.Children.Add(actions);
         Text("Automatic start when other apps capture the screen is unavailable. A running call or recorder is not reliable evidence of active sharing. Use Alt-click, the global shortcut or the dropdown.");
         Text("Recording resolution (primary monitor)", false);
@@ -137,10 +149,10 @@ public sealed class SettingsWindow : Window
         }
         content.Children.Add(Ui.Button("Save shortcuts", () =>
         {
-            foreach (var pair in edits) if (!string.IsNullOrWhiteSpace(pair.Value.Text) && !DesktopApp.TryHotkey(pair.Value.Text, out _, out _)) { MessageBox.Show("Invalid shortcut for " + pair.Key); return; }
+            foreach (var pair in edits) if (!string.IsNullOrWhiteSpace(pair.Value.Text) && !Commands.TryHotkey(pair.Value.Text, out _, out _)) { MessageBox.Show("Invalid shortcut for " + pair.Key); return; }
             app.Preferences.Hotkeys = edits.ToDictionary(p => p.Key, p => p.Value.Text); app.SavePreferences(); var errors = app.RegisterHotkeys(); MessageBox.Show(errors.Count == 0 ? "Shortcuts saved." : string.Join("\n", errors), "Poise shortcuts");
         }, true));
-        Text("Automation commands", false); Text("Poise.exe --command on keepAwake --minutes 60 --output result.json\nCommands: list, status, on, off, toggle, recording-start, recording-stop, restore.\nInstaller registers poise://on/keepAwake and matching actions.");
+        Text("Automation commands", false); Text("Poise.exe --command on keepAwake --minutes 60 --output result.json\nCommands: list, status, on, off, toggle, recording-start, recording-stop, restore, forget, quit. The result is printed as JSON; the exit code is 0 on success and 2 when the command reported an error.\nLinks such as poise://on/keepAwake?minutes=60 also work. For your safety, links cannot unmute the microphone, lock the keyboard, forget changes or quit.");
     }
     void TaskbarAndTray()
     {
@@ -152,15 +164,16 @@ public sealed class SettingsWindow : Window
     }
     void About()
     {
-        Text("Poise 0.1.2", false);
+        Text("Poise " + ProductInfo.Version, false);
         Text("Desktop tools for a quieter workspace and cleaner recordings.");
         Text("Windows 11 · 64-bit. Everything needed to run is included.");
         Text("Privacy", false);
         Text("Your settings and restoration history are stored locally on this PC. No account required. No analytics or background network requests.");
         content.Children.Add(Ui.Button("Copy diagnostic report", () =>
         {
-            string report = JsonSerializer.Serialize(new { application = "Poise 0.1.2", os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.Recording, pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.Coordinator.Read(d.Id).Ok }) }, FileStore.Json); Clipboard.SetText(report); MessageBox.Show("Diagnostic report copied. It contains no app names or file paths.");
+            string report = JsonSerializer.Serialize(new { application = "Poise " + ProductInfo.Version, os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.Recording, pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.Coordinator.Read(d.Id).Ok }) }, FileStore.Json); Clipboard.SetText(report); MessageBox.Show("Diagnostic report copied. It lists switch availability and pending changes, including any error messages, which can mention device or file names. Review it before sharing.");
         }));
         content.Children.Add(Ui.Button("Open data folder", () => Process.Start(new ProcessStartInfo(app.Store.Root) { UseShellExecute = true })));
+        Text("Problems are recorded in the logs folder inside the data folder. The log never leaves this PC.");
     }
 }

@@ -3,7 +3,7 @@ using System.Text.Json;
 
 int passed = 0;
 void Check(bool value, string message) { if (!value) throw new Exception(message); passed++; }
-string root = Path.Combine(Path.GetTempPath(), "levers-tests-" + Guid.NewGuid().ToString("N"));
+string root = Path.Combine(Path.GetTempPath(), "poise-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 try
 {
@@ -56,7 +56,60 @@ try
     Check(!DataMigration.ImportIfMissing(previous, blocked).Ok && !Directory.Exists(blocked), "pending changes must be restored before migration");
     File.WriteAllText(Path.Combine(previous, "journal.json"), "{malformed}");
     Check(!DataMigration.ImportIfMissing(previous, blocked).Ok && File.ReadAllText(Path.Combine(previous, "journal.json")) == "{malformed}", "malformed previous journal is preserved and import refused");
-    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart and storage failures.");
+
+    // A target that provably no longer exists (Explorer restarted, a window closed) needs no restoration,
+    // while a target whose identity merely differs stays pending until the user forgets it.
+    var (gone, ga, gs) = Create("gone"); var icons = new TargetFake(); var goneCoordinator = new Coordinator(gs, gone.Preferences, [ga, icons]);
+    Check(goneCoordinator.Set("desktopIcons", true) == null && goneCoordinator.Journal.Entries.Count == 1, "targeted change applied");
+    icons.Gone = true; icons.State = icons.State with { Identity = "new-explorer" };
+    Check(goneCoordinator.RestoreAll() == null && goneCoordinator.Journal.Entries.Count == 0, "provably gone target resolves instead of sticking");
+    icons.Gone = false; icons.State = new("explorer-1", "0", false); goneCoordinator.Set("desktopIcons", true); icons.State = icons.State with { Identity = "explorer-2" };
+    Check(goneCoordinator.RestoreAll() != null && goneCoordinator.Journal.Entries.Count == 1, "unexplained identity change stays pending");
+    Check(goneCoordinator.Set("desktopIcons", true) != null && goneCoordinator.Journal.Entries.Count == 1, "stuck change blocks new changes to that switch");
+    Check(goneCoordinator.Forget("desktopIcons") == null && goneCoordinator.Journal.Entries.Count == 0 && icons.State.On, "forget drops only the record and changes nothing");
+    Check(goneCoordinator.Forget("desktopIcons") != null, "forget reports when nothing is pending");
+    // A journal written by another version names a switch this build does not have.
+    var (unknown, _, us) = Create("unknown-switch"); unknown.Journal.Entries.Add(new JournalEntry { Switch = "retiredSwitch", Phase = "applied" });
+    Check(unknown.RestoreAll() != null && unknown.Journal.Entries.Single().Error != null, "unknown switch is retained without crashing");
+    Check(unknown.Forget("retiredSwitch") == null && unknown.Journal.Entries.Count == 0, "unknown switch can be forgotten");
+    // Failed timer restorations are retried, but not on every tick.
+    var (retry, rta, _) = Create("retry"); var start = DateTimeOffset.UtcNow;
+    retry.Set("keepAwake", true, minutes: 1); rta.FailWrite = true;
+    Check(retry.Tick(start.AddMinutes(2)) != null && retry.Journal.Entries.Single().Error != null, "failed expiry recorded");
+    rta.FailWrite = false;
+    Check(retry.Tick(start.AddMinutes(2).AddSeconds(10)) == null && retry.Journal.Entries.Count == 1, "failed expiry is not retried immediately");
+    Check(retry.Tick(start.AddMinutes(4)) == null && retry.Journal.Entries.Count == 0 && !rta.State.On, "failed expiry is retried later");
+    // Timers change only when a change ends, never its direction, and an open-ended change stays open-ended.
+    var (timing, ta, _) = Create("timing"); ta.State = new("fake", "1", true);
+    timing.Set("keepAwake", false);
+    Check(timing.SetDeadline("keepAwake", 5) == null && !ta.State.On && timing.Journal.Entries.Single().Deadline != null, "choosing a timer keeps an owned off change off");
+    timing.SetDeadline("keepAwake", 0);
+    Check(timing.Extend("keepAwake", 15) != null && timing.Journal.Entries.Single().Deadline == null, "extending a change with no end does not add one");
+    timing.SetDeadline("keepAwake", 5); var before = timing.Journal.Entries.Single().Deadline!.Value;
+    Check(timing.Extend("keepAwake", 15) == null && timing.Journal.Entries.Single().Deadline == before.AddMinutes(15), "extend adds to a running timer");
+    timing.RestoreAll(); Check(ta.State.On, "off change restores the original on state");
+    // Preferences are not safety-critical: a malformed file falls back to its backup, then defaults, and is kept.
+    var prefsStore = new FileStore(Path.Combine(root, "prefs"));
+    prefsStore.Save("preferences.json", new Preferences { Layout = "Tiles" }); prefsStore.Save("preferences.json", new Preferences { Layout = "Compact" });
+    File.WriteAllText(Path.Combine(prefsStore.Root, "preferences.json"), "{bad");
+    var loaded = prefsStore.LoadOrRecover("preferences.json", () => new Preferences(), out string? notice);
+    Check(loaded.Layout == "Tiles" && notice != null && Directory.GetFiles(prefsStore.Root, "preferences.json.unreadable-*").Length == 1, "malformed preferences recover from backup and keep the bad copy");
+    File.WriteAllText(Path.Combine(prefsStore.Root, "preferences.json"), "{bad"); File.WriteAllText(Path.Combine(prefsStore.Root, "preferences.json.bak"), "{worse");
+    Check(prefsStore.LoadOrRecover("preferences.json", () => new Preferences(), out _).Layout == "List", "unrecoverable preferences fall back to defaults");
+    var nulls = JsonSerializer.Deserialize<Preferences>("{\"Recording\":null,\"Hotkeys\":null,\"Order\":[null,\"darkMode\"]}", FileStore.Json)!.Normalize();
+    Check(nulls.Recording.Count > 0 && nulls.Hotkeys.Count > 0 && nulls.Order.SequenceEqual(["darkMode"]), "null preference members are normalized");
+    // poise:// links can be opened by any web page, so they are limited to safe, visible actions.
+    Check(Commands.FromUri("poise://on/keepAwake?minutes=30").Value!.SequenceEqual(["--command", "on", "keepAwake", "--minutes", "30"]), "link with timer parses");
+    Check(Commands.FromUri("poise://on/microphone").Ok, "link can mute the microphone");
+    Check(!Commands.FromUri("poise://off/microphone").Ok && !Commands.FromUri("poise://toggle/microphone").Ok, "link cannot unmute the microphone");
+    Check(!Commands.FromUri("poise://on/keyboardLock").Ok, "link cannot lock the keyboard");
+    Check(!Commands.FromUri("poise://quit").Ok && !Commands.FromUri("poise://forget/dock").Ok, "link cannot quit or forget changes");
+    Check(!Commands.FromUri("https://on/keepAwake").Ok && !Commands.FromUri("poise://on/unknown").Ok && !Commands.FromUri("poise://on/keepAwake?minutes=99999").Ok, "invalid links are refused");
+    Check(Commands.FromUri("poise://on/taskbar").Value![2] == "dock" && Commands.ResolveSwitch("DARKMODE") == "darkMode", "plain-name aliases resolve to stored identifiers");
+    Check(Commands.IsUriLaunch(["--uri", "poise://show"], out var ok) && ok == null, "plain link launch accepted");
+    Check(Commands.IsUriLaunch(["--uri", "poise://show", "--output", "C:\\x"], out var injected) && injected != null, "link launch with smuggled options refused");
+    Check(Commands.TryHotkey("Ctrl+Alt+R", out uint mods, out uint key) && mods == 3 && key == 'R' && !Commands.TryHotkey("R", out _, out _) && !Commands.TryHotkey("Ctrl+F1", out _, out _), "hotkey parsing");
+    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery and link safety.");
 }
 finally { Directory.Delete(root, true); }
 
@@ -75,4 +128,15 @@ sealed class Fake(FileStore store) : ISwitchAdapter
         if (MutateThenFail) return Result<Snapshot>.Fail(FailureKind.Native, "ambiguous outcome");
         return Read();
     }
+}
+
+sealed class TargetFake : ISwitchAdapter, ITargetedRead
+{
+    public string Id => "desktopIcons";
+    public Snapshot State = new("explorer-1", "0", false);
+    public bool Gone;
+    public Result<Snapshot> Read() => Result<Snapshot>.Success(State);
+    public Result<Snapshot> ReadTarget(Snapshot before) => Gone ? Result<Snapshot>.Fail(FailureKind.Gone, "gone") : Read();
+    public Result<Change> Prepare(bool on) => Result<Change>.Success(new(State, State.On == on ? State : new(State.Identity, on ? "1" : "0", on)));
+    public Result<Snapshot> Write(Snapshot state) { State = state; return Read(); }
 }

@@ -8,19 +8,20 @@ $exe = Join-Path $project 'artifacts/Poise/Poise.exe'
 $installer = Join-Path $project 'artifacts/Poise-installer/Poise-Setup.exe'
 $data = Join-Path $runRoot 'data'
 $results = [Collections.Generic.List[string]]::new()
-function Run-Exe([string]$Path, [string[]]$Arguments, [int]$Seconds = 45) {
+function Run-Exe([string]$Path, [string[]]$Arguments, [int]$Seconds = 45, [int[]]$Allowed = @(0)) {
     $quoted = @($Arguments | ForEach-Object { '"' + $_.Replace('"', '\"') + '"' })
     $p = Start-Process -FilePath $Path -ArgumentList $quoted -PassThru -WindowStyle Hidden
     if (-not $p.WaitForExit($Seconds * 1000)) { throw "Timed out waiting for owned process $($p.Id) ($Path)." }
     $p.Refresh()
-    if ($p.ExitCode -ne 0) { throw "Process failed ($($p.ExitCode)): $Path" }
+    if ($Allowed -notcontains $p.ExitCode) { throw "Process failed ($($p.ExitCode)): $Path" }
 }
 function Command([string]$Action, [string]$Id = '', [switch]$AllowError) {
     $output = Join-Path $runRoot ([Guid]::NewGuid().ToString('N') + '.json')
     $arguments = @('--data-dir', $data, '--command', $Action)
     if ($Id) { $arguments += $Id }
     $arguments += @('--output', $output)
-    Run-Exe $exe $arguments
+    # Exit code 2 means the command ran and reported an error in its JSON.
+    Run-Exe $exe $arguments -Allowed $(if ($AllowError) { @(0, 2) } else { @(0) })
     $response = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
     if (-not $response.ok -and -not $AllowError) { throw "Command $Action $Id failed: $($response.error)" }
     return $response

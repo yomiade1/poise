@@ -5,6 +5,10 @@ public sealed class Coordinator
 {
     readonly Dictionary<string, ISwitchAdapter> adapters;
     readonly FileStore store;
+    // Failed entries are retried by Tick, but no more often than this, so a persistent failure
+    // does not hammer Windows or replace the user's notice every second.
+    public static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(1);
+    readonly Dictionary<Guid, DateTimeOffset> lastRetry = [];
     public Journal Journal { get; }
     public Preferences Preferences { get; }
     public event Action? Changed;
@@ -13,10 +17,12 @@ public sealed class Coordinator
         this.store = store; Preferences = preferences; this.adapters = adapters.ToDictionary(a => a.Id);
         Journal = store.Load("journal.json", () => new Journal());
         if (Journal.Version != 1) throw new InvalidDataException("Unknown restoration journal version. Existing data was preserved.");
+        Journal.Entries ??= [];
     }
     public Result<Snapshot> Read(string id) => adapters.TryGetValue(id, out var a) ? a.Read() : Result<Snapshot>.Fail(FailureKind.Unavailable, "Not available on this Windows build.");
     public void SavePreferences() { store.Save("preferences.json", Preferences); Changed?.Invoke(); }
     void Save() { store.Save("journal.json", Journal); Changed?.Invoke(); }
+    static DateTimeOffset? DeadlineFor(int minutes) => minutes > 0 ? DateTimeOffset.UtcNow.AddMinutes(minutes) : null;
     public string? Set(string id, bool on, string owner = "manual", int minutes = 0)
     {
         if (!adapters.TryGetValue(id, out var adapter)) return "Unknown switch.";
@@ -26,17 +32,17 @@ public sealed class Coordinator
             if (existing.All(e => e.Phase == "applied" && e.After.On == on) && Read(id).Value == existing.Last().After)
             {
                 // An explicit manual request takes ownership without losing the original restore state.
-                if (owner == "manual") foreach (var e in existing) { e.Owner = owner; e.Deadline = minutes > 0 ? DateTimeOffset.UtcNow.AddMinutes(minutes) : null; }
+                if (owner == "manual") foreach (var e in existing) { e.Owner = owner; e.Deadline = DeadlineFor(minutes); }
                 Save(); return null;
             }
             if (!on || existing.All(e => e.Before.On == on)) return RestoreEntries(existing.Reverse());
-            return "A previous change needs restoration first. Use Restore Everything.";
+            return "A previous change needs restoration first. Use Restore Everything, or Forget it in the switch's options.";
         }
         var prepared = adapter.Prepare(on);
         if (!prepared.Ok) return prepared.Error!.Message;
         var change = prepared.Value!;
         if (change.Before == change.After) return null;
-        var entry = new JournalEntry { Switch = id, Owner = owner, Before = change.Before, After = change.After, Deadline = minutes > 0 ? DateTimeOffset.UtcNow.AddMinutes(minutes) : null };
+        var entry = new JournalEntry { Switch = id, Owner = owner, Before = change.Before, After = change.After, Deadline = DeadlineFor(minutes) };
         Journal.Entries.Add(entry);
         Save(); // Never mutate before a durable intent exists.
         var applied = adapter.Write(entry.After);
@@ -50,38 +56,55 @@ public sealed class Coordinator
         Preferences.Uses[id] = Preferences.Uses.GetValueOrDefault(id) + 1;
         store.Save("preferences.json", Preferences); Save(); return null;
     }
+    // Reads the exact target an entry changed. Adapters without a targeted read report the current target,
+    // and an identity mismatch then stays pending because Poise cannot tell what happened to the original.
+    Result<Snapshot> ReadOriginal(ISwitchAdapter adapter, JournalEntry entry) => adapter is ITargetedRead targeted ? targeted.ReadTarget(entry.Before) : adapter.Read();
     string? RestoreEntries(IEnumerable<JournalEntry> entries)
     {
         var errors = new List<string>();
         foreach (var entry in entries.ToArray())
         {
-            var adapter = adapters[entry.Switch];
+            if (!adapters.TryGetValue(entry.Switch, out var adapter))
+            {
+                // Written by a different version; keep the record rather than guess how to undo it.
+                entry.Error = "This version of Poise cannot restore this change. Forget it once you have checked the setting."; errors.Add($"{entry.Switch}: {entry.Error}"); Save(); continue;
+            }
             if (adapter is ICompositeRestore composite)
             {
                 entry.Phase = "restoring"; Save();
                 var outcome = composite.Restore(new(entry.Before, entry.After));
-                if (outcome.Ok && outcome.Value) Journal.Entries.Remove(entry);
+                if (outcome.Ok && outcome.Value) Remove(entry);
                 else { entry.Error = outcome.Error?.Message ?? "Some targets still need restoration."; errors.Add(entry.Error); }
                 Save(); continue;
             }
-            var current = adapter.Read();
+            var current = ReadOriginal(adapter, entry);
+            if (!current.Ok && current.Error!.Kind == FailureKind.Gone) { Remove(entry); Save(); continue; }
             if (!current.Ok) { entry.Error = current.Error!.Message; errors.Add($"{entry.Switch}: {entry.Error}"); Save(); continue; }
             if (current.Value!.Identity != entry.Before.Identity)
             { entry.Error = "Target identity changed; restoration retained for review."; errors.Add($"{entry.Switch}: {entry.Error}"); Save(); continue; }
-            if (current.Value == entry.Before) { Journal.Entries.Remove(entry); Save(); continue; }
+            if (current.Value == entry.Before) { Remove(entry); Save(); continue; }
             if (current.Value != entry.After)
             {
                 if (entry.Phase is "prepared" or "restoring") { entry.Error = "The interrupted change has an ambiguous result. Restoration remains pending."; errors.Add(entry.Error); Save(); continue; }
                 // A known value changed outside this operation. Preserve that user's choice.
-                Journal.Entries.Remove(entry); Save(); continue;
+                Remove(entry); Save(); continue;
             }
             entry.Phase = "restoring"; Save();
             var restored = adapter.Write(entry.Before);
-            if (restored.Ok && restored.Value == entry.Before) Journal.Entries.Remove(entry);
+            if (restored.Ok && restored.Value == entry.Before) Remove(entry);
             else { entry.Error = restored.Error?.Message ?? "Restoration readback did not match."; errors.Add($"{entry.Switch}: {entry.Error}"); }
             Save();
         }
         return errors.Count == 0 ? null : string.Join("\n", errors);
+    }
+    void Remove(JournalEntry entry) { Journal.Entries.Remove(entry); lastRetry.Remove(entry.Token); }
+    // The user has checked the setting and no longer wants Poise to restore it. Nothing on the PC is changed.
+    public string? Forget(string id)
+    {
+        var entries = Journal.Entries.Where(e => e.Switch == id).ToArray();
+        if (entries.Length == 0) return "Poise has no pending change for this switch.";
+        foreach (var e in entries) Remove(e);
+        Save(); return null;
     }
     public string? StartRecording(int? minutes = null)
     {
@@ -89,7 +112,7 @@ public sealed class Coordinator
         if (Journal.Entries.Any(e => e.Owner == "recording")) return "Restore the interrupted recording before starting another.";
         Journal.Recording = true; Journal.RecordingStart = DateTimeOffset.UtcNow;
         int duration = minutes ?? Preferences.RecordingMinutes;
-        Journal.RecordingEnd = duration > 0 ? DateTimeOffset.UtcNow.AddMinutes(duration) : null; Save();
+        Journal.RecordingEnd = DeadlineFor(duration); Save();
         var failures = new List<string>();
         if (Preferences.RecordingResolution != "As it is")
         {
@@ -113,17 +136,33 @@ public sealed class Coordinator
         if (!Journal.Recording) return;
         Journal.RecordingEnd = (Journal.RecordingEnd ?? DateTimeOffset.UtcNow).AddMinutes(minutes); Save();
     }
-    public void Extend(string id, int minutes)
+    // Adds time to a running timer. A change with no end keeps no end.
+    public string? Extend(string id, int minutes)
     {
-        foreach (var e in Journal.Entries.Where(e => e.Switch == id)) e.Deadline = (e.Deadline ?? DateTimeOffset.UtcNow).AddMinutes(minutes);
-        Save();
+        var timed = Journal.Entries.Where(e => e.Switch == id && e.Deadline != null).ToArray();
+        if (timed.Length == 0) return Owns(id) ? "This switch has no timer. Choose a duration to add one." : "This switch is not on a timer.";
+        foreach (var e in timed) e.Deadline = e.Deadline!.Value.AddMinutes(minutes);
+        Save(); return null;
+    }
+    // Changes when an owned change ends, keeping its direction. 0 means no end.
+    public string? SetDeadline(string id, int minutes)
+    {
+        var entries = Journal.Entries.Where(e => e.Switch == id).ToArray();
+        if (entries.Length == 0) return null;
+        foreach (var e in entries) { e.Owner = "manual"; e.Deadline = DeadlineFor(minutes); }
+        Save(); return null;
     }
     public string? Tick(DateTimeOffset now)
     {
         var errors = new List<string>();
         if (Journal.Recording && Journal.RecordingEnd <= now) { var error = StopRecording(); if (error != null) errors.Add(error); }
-        var due = Journal.Entries.Where(e => e.Deadline <= now && e.Error == null).Reverse().ToArray();
-        if (due.Length > 0) { var error = RestoreEntries(due); if (error != null) errors.Add(error); }
+        var due = Journal.Entries.Where(e => e.Deadline <= now && (e.Error == null || !lastRetry.TryGetValue(e.Token, out var last) || now - last >= RetryInterval)).Reverse().ToArray();
+        if (due.Length > 0)
+        {
+            var error = RestoreEntries(due);
+            foreach (var e in due) if (e.Error != null) lastRetry[e.Token] = now;
+            if (error != null) errors.Add(error);
+        }
         return errors.Count == 0 ? null : string.Join("\n", errors);
     }
     public string? RestoreAll()
@@ -132,4 +171,5 @@ public sealed class Coordinator
         return RestoreEntries(Journal.Entries.AsEnumerable().Reverse());
     }
     public bool Owns(string id) => Journal.Entries.Any(e => e.Switch == id);
+    public JournalEntry? Pending(string id) => Journal.Entries.LastOrDefault(e => e.Switch == id);
 }

@@ -24,8 +24,21 @@ internal sealed class OverlayAdapter(string id, Preferences preferences, Func<ni
                 var w = new OverlayWindow(Id == "spotlight", preferences, screen.Bounds);
                 windows.Add(w); w.Show(); w.Position(foreground());
             }
-            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Id == "spotlight" ? 20 : 150) };
-            timer.Tick += (_, _) => { foreach (var w in windows) { w.Position(foreground()); w.InvalidateVisual(); } };
+            // Full-screen layered windows are expensive to repaint, so redraw only when something visible changed:
+            // the pointer for the spotlight, the window it sits behind for the backdrop.
+            nint lastForeground = foreground(); var lastCursor = new Native.Point { X = int.MinValue };
+            timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(Id == "spotlight" ? 16 : 250) };
+            timer.Tick += (_, _) =>
+            {
+                nint top = foreground();
+                if (Id == "spotlight")
+                {
+                    Native.GetCursorPos(out var cursor);
+                    if (cursor.X == lastCursor.X && cursor.Y == lastCursor.Y) return;
+                    lastCursor = cursor; foreach (var w in windows) w.Redraw();
+                }
+                else if (top != lastForeground) { lastForeground = top; foreach (var w in windows) w.Position(top); }
+            };
             timer.Start();
         }
         catch { Dispose(); throw; }
@@ -58,13 +71,20 @@ internal sealed class OverlayWindow : Window
         nint handle = new WindowInteropHelper(this).Handle;
         if (handle == 0) return;
         Native.SetWindowPos(handle, spotlight ? (nint)(-1) : foreground != 0 ? foreground : (nint)1, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x10);
-        canvas.InvalidateVisual();
     }
+    public void Redraw() => canvas.InvalidateVisual();
 }
 internal sealed class OverlayCanvas(bool spotlight, Preferences p, System.Drawing.Rectangle bounds) : FrameworkElement
 {
     string? imagePath;
     ImageBrush? image;
+    // Only fully qualified local paths are loaded. A network or URL path would make Poise contact another
+    // computer, and a UNC path can send the user's Windows credentials to it.
+    static bool IsLocal(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !System.IO.Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") || path.StartsWith("//")) return false;
+        try { return new System.IO.DriveInfo(System.IO.Path.GetPathRoot(path)!).DriveType is not System.IO.DriveType.Network; } catch (ArgumentException) { return false; }
+    }
     static Color Parse(string value, string fallback) { try { return (Color)ColorConverter.ConvertFromString(value); } catch { return (Color)ColorConverter.ConvertFromString(fallback); } }
     protected override void OnRender(DrawingContext dc)
     {
@@ -92,16 +112,21 @@ internal sealed class OverlayCanvas(bool spotlight, Preferences p, System.Drawin
             string path = p.Picture;
             if (p.Look == "Wallpaper")
             { using var key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop"); path = key?.GetValue("WallPaper") as string ?? ""; }
-            try
+            if (imagePath != path)
             {
-                if (imagePath != path || image == null)
+                // Decode once per path. A failure is remembered too, so a broken picture is not retried on every frame.
+                imagePath = path; image = null;
+                if (IsLocal(path) && System.IO.File.Exists(path))
                 {
-                    var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.DecodePixelWidth = Math.Min(bounds.Width, 3840); bitmap.UriSource = new Uri(path, UriKind.Absolute); bitmap.EndInit(); bitmap.Freeze();
-                    image = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill }; image.Freeze(); imagePath = path;
+                    try
+                    {
+                        var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.DecodePixelWidth = Math.Min(bounds.Width, 3840); bitmap.UriSource = new Uri(path, UriKind.Absolute); bitmap.EndInit(); bitmap.Freeze();
+                        image = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill }; image.Freeze();
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or NotSupportedException or FormatException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException) { image = null; }
                 }
-                dc.DrawRectangle(image, null, rect); return;
             }
-            catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or NotSupportedException or UriFormatException) { }
+            if (image != null) { dc.DrawRectangle(image, null, rect); return; }
         }
         if (p.Look == "Color") { dc.DrawRectangle(new SolidColorBrush(a), null, rect); return; }
         dc.DrawRectangle(new LinearGradientBrush(a, b, p.Angle), null, rect);

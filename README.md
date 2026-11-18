@@ -1,6 +1,6 @@
 # Poise
 
-A Windows desktop utility for preparing a clean screen, managing distractions and restoring your settings afterward. **0.1.2 preview, Windows 11 x64.**
+A Windows desktop utility for preparing a clean screen, managing distractions and restoring your settings afterward. **0.2.0 preview, Windows 11 x64.**
 
 ## Install or run
 
@@ -10,15 +10,15 @@ Alternatively run **artifacts/Poise/Poise.exe** or extract **artifacts/Poise-Win
 
 Click the icon in the notification area to open the panel. Alt-click toggles Recording Mode. Defaults: Ctrl+Alt+L opens the panel; Ctrl+Alt+R starts/stops Recording Mode. Use the tray **Quit** action to restore changes and exit. Closing settings or dismissing the panel leaves the tray host running.
 
-Use **Restore Everything** to undo changes owned by Poise. A restoration journal is written before mutation. Interrupted changes are checked again on next launch; unresolved targets remain in the journal. Quit before updating or uninstalling. Updates back up the recognized previous installation into a sibling ZIP. Uninstall preserves settings/journal and unknown or modified files. Temporary uninstaller copies in the user temp directory can be removed after uninstall completes.
+Use **Restore Everything** to undo changes owned by Poise. A restoration journal is written before mutation. Changes are also restored when you sign out or shut down. Interrupted changes are checked again on next launch. A change whose target no longer exists (for example the desktop icon window after Explorer restarts, or a closed window) needs no restoration and is cleared. A change Poise cannot restore by itself, such as a muted microphone that has been unplugged, stays listed under Settings → General and in the switch's options, where **Forget this change** drops Poise's record without changing anything. Quit before updating or uninstalling. Updates keep one backup of the previous installation in a sibling ZIP; an interrupted install can simply be run again. Uninstall preserves settings/journal and unknown or modified files, and removes the backup ZIP.
 
 ## Features and availability
 
 Working controls: desktop icon visibility, backdrop (color/gradient/mesh/picture/wallpaper), minimize other apps with exceptions, taskbar auto-hide, dark appearance, Keep Awake, default microphone mute, Windows System Sounds session mute, keyboard lock with five-Esc or mouse unlock, and pointer spotlight (circle/square/rectangle/band). Screen Saver is a one-time action. Includes Recording Mode, countdown, reverse restoration, timer presets and extensions, shelves/reordering/use-based sorting, List/Compact/Tiles, theme preferences and configurable global hotkeys.
 
-Recording Mode starts manually. Tray icon visibility, Night light, adaptive display color, Do Not Disturb and headphone connections are managed in Windows Settings; the app provides links to those controls. Microphone mute controls the default recording endpoint, not every microphone. Hide Other Apps minimizes other windows. Recording Mode can optionally switch the primary monitor to a supported resolution and restore it afterward; this needs hardware acceptance. Monitor captures can include overlays; individual-window capture generally does not include other windows. Multi-monitor, DPI, HDR and external-recorder coverage still require hardware acceptance.
+Recording Mode starts manually. Tray icon visibility, Night light, adaptive display color, Do Not Disturb and headphone connections are managed in Windows Settings; the app provides links to those controls. Microphone mute controls the default recording input and the default communications input (used by call apps) when they differ, not every microphone. It always restores the devices it muted, even if the default changes in between. Hide Other Apps minimizes other windows. Recording Mode can optionally switch the primary monitor to a supported resolution and restore it afterward; this needs hardware acceptance. Monitor captures can include overlays; individual-window capture generally does not include other windows. Multi-monitor, DPI, HDR and external-recorder coverage still require hardware acceptance.
 
-The application makes no background network calls and uses no analytics. No account or activation key is required. Install updates manually.
+The application makes no background network calls and uses no analytics. Backdrop pictures load only from local drives. Problems are logged to `%LOCALAPPDATA%\Poise\logs`, which never leaves the PC. No account or activation key is required. Install updates manually.
 
 ## Automation
 
@@ -29,11 +29,12 @@ The application makes no background network calls and uses no analytics. No acco
 .\Poise.exe --command recording-start --output result.json
 .\Poise.exe --command recording-stop --output result.json
 .\Poise.exe --command restore --output result.json
+.\Poise.exe --command forget microphone
 ```
 
-Commands: `show`, `settings`, `list`, `status`, `on ID`, `off ID`, `toggle ID`, `recording-start`, `recording-stop`, `restore`, `quit`. Output JSON reports `ok`, errors, current switch observations and pending changes. An already-running host receives commands over a current-user-only named pipe. Local commands have the same system effects as UI actions; recording-start is immediate (the interactive countdown is UI-only). `--once` exits after a command and restores its changes; use it for status inspection, not persistent actions.
+Commands: `show`, `settings`, `list`, `status`, `on ID`, `off ID`, `toggle ID`, `recording-start`, `recording-stop`, `restore`, `forget ID`, `quit`. Output JSON reports `ok`, errors, current switch observations and pending changes. It is printed to the console or pipe and, with `--output`, written to a file. The exit code is 0 on success, 2 when the command ran but reported an error, and 1 when Poise could not start. Plain names are accepted for a few identifiers: `taskbar` (`dock`), `trayIcons` (`menuBar`), `nightLight` (`nightShift`), `adaptiveColor` (`trueTone`), `headphones` (`airPods`). An already-running host receives commands over a current-user-only named pipe. Local commands have the same system effects as UI actions; recording-start is immediate (the interactive countdown is UI-only). `--once` exits after a command and restores its changes; use it for status inspection, not persistent actions.
 
-Installed protocol examples: `poise://on/keepAwake`, `poise://off/keepAwake`, `poise://recording-start`. URI duration arguments are not supported; use the command-line `--minutes` option. Panel-local navigation supports Escape and standard focus navigation.
+Installed protocol examples: `poise://on/keepAwake?minutes=60`, `poise://off/keepAwake`, `poise://recording-start`. Any web page or document can open these links, so they are limited: they cannot unmute the microphone (only mute it), lock the keyboard, forget changes or quit, and a link launch that carries any other command-line option is refused. Panel-local navigation supports Escape and standard focus navigation.
 
 State lives in `%LOCALAPPDATA%\Poise`. For testing use `--data-dir ABSOLUTE_DIRECTORY` to isolate both state and the host instance. Never remove a journal while it has unresolved changes.
 
@@ -41,7 +42,7 @@ When updating from an earlier preview, first choose Restore Everything and quit 
 
 ## Build
 
-Use the SDK pinned in `global.json` (.NET 10.0.403). `Build.ps1 -Sdk PATH_TO_DOTNET` accepts an existing SDK; this workspace also finds the already-downloaded sibling SDK without modifying that project. No third-party NuGet package dependencies are used. Self-contained publishing requires official .NET runtime packs in the NuGet cache. The build does not download or install software automatically; if packs are missing, restore them from the official NuGet source before publishing.
+Use the SDK pinned in `global.json` (.NET 10.0.403): `dotnet` on `PATH`, a repository-local `.dotnet`, or `Build.ps1 -Sdk PATH_TO_DOTNET`. No third-party NuGet packages are used. The official .NET runtime packs needed for self-contained publishing are restored from nuget.org into `.packages` on first build, so later builds work offline. Set `POISE_SIGN_CERT_THUMBPRINT` (and have `signtool.exe` on `PATH`) to sign both executables; without it the build warns that they are unsigned. GitHub Actions builds, tests and publishes every push (`.github/workflows/build.yml`).
 
 ```powershell
 powershell -File Build.ps1 -Test
