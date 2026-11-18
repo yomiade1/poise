@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Poise is a small Windows app that clears your screen before a call or recording, and puts every setting back afterwards. No account, no tracking.">
-  <meta name="theme-color" content="#0b5f58">
+  <meta name="theme-color" content="#ffffff">
   <title>Poise — A clean screen before every call</title>
   <link rel="icon" href="../assets/poise.svg" type="image/svg+xml">
   <link rel="preload" href="../assets/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
@@ -19,7 +19,7 @@
     <a class="crumbs" href="#top" aria-label="Poise home"><span class="logo" aria-hidden="true"></span><span class="crumb-dim">Windows</span><span class="slash" aria-hidden="true">/</span>Poise</a>
     <nav aria-label="Main navigation">
       <a href="#what">Overview</a>
-      <a href="#closer">A closer look</a>
+      <a href="#step-panel">A closer look</a>
       <a href="#requirements">Requirements</a>
       <a href="#faq">FAQ</a>
     </nav>
@@ -32,8 +32,10 @@
       <h1 id="title">Poise <span class="version">0.2.0</span></h1>
       <p class="tagline">A clean screen before every call. And everything put back after.</p>
       <p class="lead">If you’ve ever hidden your desktop icons, muted your mic and closed a dozen windows before sharing your screen, you already know what Poise does. Click once to get ready. Click again and it all comes back.</p>
+      <p class="lead">Here’s <a href="#step-ready">the one click</a>. And <a href="#step-panel">the panel</a>. And <a href="#step-plan">the plan</a>.</p>
     </section>
 
+    <h2 class="step" id="step-ready">Click once, and your screen is ready to share.</h2>
     <figure class="stage">
       <div class="screen" id="screen" data-scene="before">
         <div class="wall" aria-hidden="true"></div>
@@ -55,6 +57,29 @@
       <figcaption id="stage-caption" aria-live="polite">Your desktop, just before you share it. Press play.</figcaption>
     </figure>
 
+    <h2 class="step" id="step-panel">Everything you change before a call, in one small panel.</h2>
+    <figure class="frame pair">
+      <button type="button" class="shot" data-full="../assets/poise-panel.png"><img src="../assets/poise-panel.png" alt="The Poise panel with Recording Mode and a list of switches such as Dark Mode, Keep Awake and Hide Desktop Icons" width="430" height="730" loading="lazy"></button>
+      <button type="button" class="shot" data-full="../assets/poise-backdrop.png"><img src="../assets/poise-backdrop.png" alt="Backdrop options: look, colour swatches, picture, direction, blur and a timer" width="430" height="730" loading="lazy"></button>
+    </figure>
+    <p class="frame-note">The panel on the left, a switch’s options on the right. Any switch can turn itself off after 5 minutes, 4 hours or at a time you choose.</p>
+
+    <h2 class="step" id="step-plan">Plan Recording Mode once. Start it with Ctrl+Alt+R.</h2>
+    <figure class="frame wide">
+      <button type="button" class="shot" data-full="../assets/poise-settings.png"><img src="../assets/poise-settings.png" alt="Recording Mode settings with a checklist of what it changes" width="840" height="700" loading="lazy"></button>
+    </figure>
+    <p class="frame-note">Tick what it changes, add a 3·2·1 countdown or a time limit. It follows your light or dark theme, too.</p>
+
+    <h2 class="step">Stop, and every setting goes back the way it was.</h2>
+    <div class="restore-card" aria-label="How restoring works">
+      <ol>
+        <li><b>Written down first.</b> Before Poise changes anything, it saves a note of how it was.</li>
+        <li><b>Undone in reverse.</b> Restore Everything, Quit and signing out all walk back through those notes.</li>
+        <li><b>Your changes win.</b> Changed something yourself in the meantime? Poise leaves it alone.</li>
+        <li><b>Crash-proof.</b> If your PC restarts mid-call, Poise finishes the job next time it opens.</li>
+      </ol>
+    </div>
+
     <section id="what" aria-labelledby="what-title">
       <h2 id="what-title">What is it?</h2>
       <p>Poise is a small Windows app that lives next to the clock. Click its icon and one panel holds the things you change before a call, a recording or a stretch of focused work: desktop icons, other apps, your microphone, alert sounds, the taskbar, dark mode, a backdrop and more. One click each. Or choose your favourites and change them all at once with Recording Mode.</p>
@@ -65,19 +90,6 @@
       <h2 id="why-title">But Windows already has all these settings</h2>
       <p>Yes, and they’re spread across a right-click menu, the volume mixer, a call app’s menu, two pages of Settings and a dozen minimise buttons. Doing them by hand takes a minute. Undoing them afterwards takes remembering, and that’s the part everyone forgets until the next meeting starts with a desktop full of files.</p>
       <p>Poise does it in a second, keeps track, and puts it back. <a href="#faq">Here’s how it works</a>.</p>
-    </section>
-
-    <section id="closer" aria-labelledby="closer-title">
-      <h2 id="closer-title">Take a closer look</h2>
-      <figure class="shot-row">
-        <button type="button" class="shot" data-full="../assets/poise-panel.png"><img src="../assets/poise-panel.png" alt="The Poise panel with Recording Mode and a list of switches such as Dark Mode, Keep Awake and Hide Desktop Icons" width="430" height="730" loading="lazy"></button>
-        <button type="button" class="shot" data-full="../assets/poise-backdrop.png"><img src="../assets/poise-backdrop.png" alt="Backdrop options: look, colour swatches, picture, direction, blur and a timer" width="430" height="730" loading="lazy"></button>
-        <figcaption>The panel on the left, a switch’s options on the right. Every switch can turn itself off after 5 minutes, 4 hours or at a time you choose.</figcaption>
-      </figure>
-      <figure class="shot-wide">
-        <button type="button" class="shot" data-full="../assets/poise-settings.png"><img src="../assets/poise-settings.png" alt="Recording Mode settings with a checklist of what it changes" width="840" height="700" loading="lazy"></button>
-        <figcaption>Choose what Recording Mode changes, add a 3·2·1 countdown, and start it with Ctrl+Alt+R. And yes, it follows your light or dark theme.</figcaption>
-      </figure>
     </section>
 
     <section aria-labelledby="fits-title">
@@ -141,8 +153,8 @@
       <div class="card-body">
         <p class="card-title">What’s included?</p>
         <ul>
-          <li><span class="ic" aria-hidden="true">▦</span><a href="#closer">Ten one-click switches</a></li>
-          <li><span class="ic" aria-hidden="true">●</span><a href="#what">Recording Mode</a></li>
+          <li><span class="ic" aria-hidden="true">▦</span><a href="#step-panel">Ten one-click switches</a></li>
+          <li><span class="ic" aria-hidden="true">●</span><a href="#step-plan">Recording Mode</a></li>
           <li><span class="ic" aria-hidden="true">↶</span><a href="#faq">Restore Everything</a></li>
           <li><span class="ic" aria-hidden="true">⌁</span>No account <span class="dim">(and no tracking)</span></li>
         </ul>
