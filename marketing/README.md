@@ -1,27 +1,38 @@
 # Poise marketing page
 
-Open `index.html` in a browser. This is a self-contained static website: no build, dependencies, external fonts, trackers or network services. Keep `styles.css`, `script.js` and `assets/` alongside it. Nothing has been published.
+Open `index.html` in a browser, or serve the folder from any static host. It is self-contained: no build, dependencies, external fonts, trackers or network services. Keep `styles.css`, `script.js` and `assets/` alongside it. Nothing has been published.
 
-The visual direction follows the supplied Campfire reference's long reading column, serif introduction, product imagery and right-hand pricing card, using Poise's own copy and a plum background. Copy uses plain language, concrete tasks and direct answers. No reference copy or brand assets are included.
+## Design
+
+The page pairs a persuasive, product-led landing structure with a calm, readable long-form column:
+
+- A centred hero with a "New in 0.2" pill, a two-line headline with a gradient accent, two calls to action and a requirements line.
+- An interactive desktop illustration (HTML/CSS, scaled with container query units) with tabs for Recording Mode, Backdrop, Spotlight, Keyboard lock and Put it back. It plays Recording Mode once when scrolled into view, unless the visitor interacts first or prefers reduced motion. Five presses of Esc unlock the keyboard scene, as in the app. It changes only the page.
+- "What is it?" prose with a sticky "What's included" card, then numbered sections: the panel (real screenshots that swap from a feature list), all sixteen switches with honest availability labels, a by-hand comparison, how restoration works, everyday uses, pricing, system requirements and installation, grouped FAQs, and a closing call to action.
+- Light and dark themes follow the visitor's system setting. Layouts are checked from 360px to 1440px.
 
 ## Interactions
 
-- The hero is an illustrative desktop: Try it / Restore changes the illustration only.
-- Actual Poise preview screenshots enlarge in a keyboard-accessible dialog; Escape closes it.
-- FAQs expand and collapse using native disclosure controls.
 - Get Poise explains that purchases are not yet available. There is no checkout, download or email collection.
+- Screenshots enlarge in a dialog; Escape closes it.
+- FAQs use native disclosure controls.
+- The example command can be copied.
 
 ## Before publishing
 
-- Replace `$XX` with approved pricing and confirm licence terms and update coverage. No subscription or lifetime-update promise is made.
-- Connect Get Poise to the approved purchase flow; add actual licence/privacy/support pages once supplied.
-- Refresh screenshots and requirements when the release changes. Current screenshots are from the verified 0.1.2 preview, not a production launch.
+- Replace "Launch price coming soon" (the `data-price` element) and the pricing FAQ with approved pricing, and confirm licence terms and update coverage. No subscription or lifetime-update promise is made.
+- Connect Get Poise to the approved purchase or download flow, and add licence, privacy and support pages.
+- Remove the unsigned-build wording in Installation and the FAQ once releases are code-signed.
 - Confirm final publisher identity and footer wording.
+
+## Checking the page
+
+`node verify.cjs` serves the folder over local HTTP and drives it in headless Edge: demo scenes, switch details, screenshot swap and dialog, pricing notice, FAQ, overflow at 360–1440px, image loading and script errors. It saves light, dark and mobile previews (`preview-*.png`, not committed). Set `PLAYWRIGHT_CORE` and `BROWSER_PATH` if they are not in their default locations.
 
 ## Asset provenance
 
-`assets/poise-panel.png` and `assets/poise-settings.png` are unmodified app screenshots copied from `../artifacts/validation/run-20261106-083140/screenshots/main.png` and `settings.png`. The small page icon is a local SVG. The desktop demonstration is HTML/CSS, explicitly labeled as an illustration.
+`assets/poise-panel.png`, `assets/poise-backdrop.png` and `assets/poise-settings.png` are unmodified screenshots rendered by Poise 0.2.0's own smoke mode (`Poise.exe --smoke`) in isolated storage. The logo and favicon are local SVG/CSS. The desktop demonstration is HTML/CSS and is labelled as an illustration; names and messages in it are fictional.
 
 ## Typography
 
-Inter is served locally from `assets/InterVariable.woff2` under the SIL Open Font License; see `assets/Inter-LICENSE.txt`. All page text uses Inter with system sans-serif fallbacks. App screenshots retain their original typography. No external font requests are made.
+Inter is served locally from `assets/InterVariable.woff2` under the SIL Open Font License; see `assets/Inter-LICENSE.txt`. No external font requests are made.
