@@ -13,7 +13,7 @@ The page pairs a persuasive, product-led landing structure with a calm, readable
 
 ## Second design: long-form page
 
-`long-form/index.html` is an alternative, self-contained page in a classic long-form product-page style: one solid deep-teal background, a serif reading column with sans-serif headings, a white "What's included?" card pinned at the top right (it moves under the introduction on phones), a framed desktop illustration with a play button that gets the screen ready and then puts it back, large framed screenshots, a "fits in a lot of places" list, a requirements table, installation with a copyable command, and every FAQ answer visible on the page. It shares `assets/` with the main page and has its own `styles.css` and `script.js`. The same "Before publishing" notes apply to it.
+`long-form/index.html` is an alternative, self-contained page in a classic long-form product-manual style: a light paper-grey page with a white header, an ink-navy serif reading column with sans-serif headings, a white "What’s included?" card pinned at the top right (it moves under the introduction on phones), then numbered steps, each a heading followed by a large white-framed picture: a desktop illustration with a play button that gets the screen ready and puts it back, the panel and a switch’s options, Recording Mode settings, and how restoring works; a "fits in a lot of places" list, a requirements table, installation with a copyable command, and every FAQ answer visible on the page. It shares `assets/` with the main page and has its own `styles.css` and `script.js`. The same "Before publishing" notes apply to it.
 
 ## Interactions
 
