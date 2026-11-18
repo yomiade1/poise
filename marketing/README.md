@@ -11,6 +11,10 @@ The page pairs a persuasive, product-led landing structure with a calm, readable
 - "What is it?" prose with a sticky "What's included" card, then numbered sections: the panel (real screenshots that swap from a feature list), all sixteen switches with honest availability labels, a by-hand comparison, how restoration works, everyday uses, pricing, system requirements and installation, grouped FAQs, and a closing call to action.
 - Light and dark themes follow the visitor's system setting. Layouts are checked from 360px to 1440px.
 
+## Second design: long-form page
+
+`long-form/index.html` is an alternative, self-contained page in a classic long-form product-page style: one solid deep-teal background, a serif reading column with sans-serif headings, a white "What's included?" card pinned at the top right (it moves under the introduction on phones), a framed desktop illustration with a play button that gets the screen ready and then puts it back, large framed screenshots, a "fits in a lot of places" list, a requirements table, installation with a copyable command, and every FAQ answer visible on the page. It shares `assets/` with the main page and has its own `styles.css` and `script.js`. The same "Before publishing" notes apply to it.
+
 ## Interactions
 
 - Get Poise explains that purchases are not yet available. There is no checkout, download or email collection.
@@ -27,7 +31,7 @@ The page pairs a persuasive, product-led landing structure with a calm, readable
 
 ## Checking the page
 
-`node verify.cjs` serves the folder over local HTTP and drives it in headless Edge: demo scenes, switch details, screenshot swap and dialog, pricing notice, FAQ, overflow at 360–1440px, image loading and script errors. It saves light, dark and mobile previews (`preview-*.png`, not committed). Set `PLAYWRIGHT_CORE` and `BROWSER_PATH` if they are not in their default locations.
+`node verify.cjs` serves the folder over local HTTP and drives it in headless Edge: demo scenes, switch details, screenshot swap and dialog, pricing notice, FAQ, overflow at 360–1440px, image loading and script errors. It also checks the long-form page (demo play and restore, pricing notice, screenshot dialog, overflow, images and script errors). It saves light, dark and mobile previews of both pages (`preview-*.png`, not committed). Set `PLAYWRIGHT_CORE` and `BROWSER_PATH` if they are not in their default locations.
 
 ## Asset provenance
 

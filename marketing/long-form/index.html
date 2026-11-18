@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Poise is a small Windows app that clears your screen before a call or recording, and puts every setting back afterwards. No account, no tracking.">
+  <meta name="theme-color" content="#0b5f58">
+  <title>Poise — A clean screen before every call</title>
+  <link rel="icon" href="../assets/poise.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="crumbs" href="#top" aria-label="Poise home"><span class="logo" aria-hidden="true"></span><span class="crumb-dim">Windows</span><span class="slash" aria-hidden="true">/</span>Poise</a>
+    <nav aria-label="Main navigation">
+      <a href="#what">Overview</a>
+      <a href="#closer">A closer look</a>
+      <a href="#requirements">Requirements</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </div>
+</header>
+
+<div class="page" id="top">
+  <main id="main" class="column">
+    <section class="hero" aria-labelledby="title">
+      <h1 id="title">Poise <span class="version">0.2.0</span></h1>
+      <p class="tagline">A clean screen before every call. And everything put back after.</p>
+      <p class="lead">If you’ve ever hidden your desktop icons, muted your mic and closed a dozen windows before sharing your screen, you already know what Poise does. Click once to get ready. Click again and it all comes back.</p>
+    </section>
+
+    <figure class="stage">
+      <div class="screen" id="screen" data-scene="before">
+        <div class="wall" aria-hidden="true"></div>
+        <div class="backdrop" aria-hidden="true"></div>
+        <ul class="icons" aria-hidden="true">
+          <li><i class="f-pdf"></i><span>salary_review.pdf</span></li>
+          <li><i class="f-folder"></i><span>New folder (4)</span></li>
+          <li><i class="f-img"></i><span>Screenshot 17-11</span></li>
+          <li><i class="f-doc"></i><span>offer-reply.docx</span></li>
+          <li><i class="f-folder"></i><span>taxes 2025</span></li>
+        </ul>
+        <div class="win win-chat" aria-hidden="true"><div class="bar">Chat · Sam</div><p>did you see the budget numbers??</p><p class="me">not now, presenting</p></div>
+        <div class="win win-mail" aria-hidden="true"><div class="bar">Inbox (1,204)</div><p><b>Landlord</b> Re: late rent</p><p><b>Bank</b> Statement ready</p><p><b>Recruiter</b> Quick chat?</p></div>
+        <div class="win win-main" aria-hidden="true"><div class="bar">Launch plan — Slides</div><div class="slide"><small>Q4 REVIEW</small><strong>Launch plan</strong><span>Three goals, one quarter.</span></div></div>
+        <div class="taskbar" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><em class="mic">🎙</em></div>
+        <button type="button" class="play" id="play" aria-label="Play: see Poise get the screen ready"><span aria-hidden="true"></span></button>
+        <div class="done-chip" aria-hidden="true">Recording Mode on · 6 changes</div>
+      </div>
+      <figcaption id="stage-caption" aria-live="polite">Your desktop, just before you share it. Press play.</figcaption>
+    </figure>
+
+    <section id="what" aria-labelledby="what-title">
+      <h2 id="what-title">What is it?</h2>
+      <p>Poise is a small Windows app that lives next to the clock. Click its icon and one panel holds the things you change before a call, a recording or a stretch of focused work: desktop icons, other apps, your microphone, alert sounds, the taskbar, dark mode, a backdrop and more. One click each. Or choose your favourites and change them all at once with Recording Mode.</p>
+      <p>Every change is written down before it happens. So when you’re done, Restore Everything puts your PC back exactly the way you had it, in reverse order, even if Poise was closed by a crash or you signed out.</p>
+    </section>
+
+    <section aria-labelledby="why-title">
+      <h2 id="why-title">But Windows already has all these settings</h2>
+      <p>Yes, and they’re spread across a right-click menu, the volume mixer, a call app’s menu, two pages of Settings and a dozen minimise buttons. Doing them by hand takes a minute. Undoing them afterwards takes remembering, and that’s the part everyone forgets until the next meeting starts with a desktop full of files.</p>
+      <p>Poise does it in a second, keeps track, and puts it back. <a href="#faq">Here’s how it works</a>.</p>
+    </section>
+
+    <section id="closer" aria-labelledby="closer-title">
+      <h2 id="closer-title">Take a closer look</h2>
+      <figure class="shot-row">
+        <button type="button" class="shot" data-full="../assets/poise-panel.png"><img src="../assets/poise-panel.png" alt="The Poise panel with Recording Mode and a list of switches such as Dark Mode, Keep Awake and Hide Desktop Icons" width="430" height="730" loading="lazy"></button>
+        <button type="button" class="shot" data-full="../assets/poise-backdrop.png"><img src="../assets/poise-backdrop.png" alt="Backdrop options: look, colour swatches, picture, direction, blur and a timer" width="430" height="730" loading="lazy"></button>
+        <figcaption>The panel on the left, a switch’s options on the right. Every switch can turn itself off after 5 minutes, 4 hours or at a time you choose.</figcaption>
+      </figure>
+      <figure class="shot-wide">
+        <button type="button" class="shot" data-full="../assets/poise-settings.png"><img src="../assets/poise-settings.png" alt="Recording Mode settings with a checklist of what it changes" width="840" height="700" loading="lazy"></button>
+        <figcaption>Choose what Recording Mode changes, add a 3·2·1 countdown, and start it with Ctrl+Alt+R. And yes, it follows your light or dark theme.</figcaption>
+      </figure>
+    </section>
+
+    <section aria-labelledby="fits-title">
+      <h2 id="fits-title">It fits in a lot of places</h2>
+      <ul class="fits">
+        <li><b>Before you present.</b> Your slides on a calm backdrop. Not your downloads folder, your inbox count or that chat from Sam.</li>
+        <li><b>When you record a tutorial.</b> A tidy desktop every take, the screen kept awake, and Windows dings kept out of the audio.</li>
+        <li><b>On calls and interviews.</b> Mute your microphone from the panel or a shortcut, whichever app you’re in. Poise mutes both your default mic and the one call apps use.</li>
+        <li><b>When you teach.</b> Pointer Spotlight dims everything except the spot you’re pointing at, so the class can follow.</li>
+        <li><b>When you clean your keyboard.</b> Lock the keys, wipe them down, press Esc five times to unlock.</li>
+        <li><b>For scripts and shortcuts.</b> Every switch works from the command line and from <code>poise://</code> links, so your own tools can get the screen ready too.</li>
+      </ul>
+    </section>
+
+    <section id="requirements" aria-labelledby="req-title">
+      <h2 id="req-title">System requirements</h2>
+      <p>Poise runs on Windows 11. Everything it needs comes in one installer, including the .NET runtime, so there’s nothing else to set up.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Windows</th><th scope="col">Processor</th><th scope="col">Disk</th><th scope="col">Admin rights</th><th scope="col">Internet</th></tr></thead>
+          <tbody><tr><td>Windows 11</td><td>64-bit (x64)</td><td>About 170 MB</td><td>Not needed</td><td>Not used</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="install-title">
+      <h2 id="install-title">Installation</h2>
+      <p>Run <b>Poise-Setup.exe</b>. It installs for your account only and adds Poise to the Start menu. Then click the Poise icon next to the clock, or press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>R</kbd> to start Recording Mode.</p>
+      <p>Prefer the terminal? Once it’s installed, every switch works from there:</p>
+      <div class="code"><code id="cli">Poise.exe --command on keepAwake --minutes 60</code><button type="button" class="copy" data-copy="cli" aria-label="Copy command">Copy</button></div>
+    </section>
+
+    <section id="faq" aria-labelledby="faq-title" class="faq">
+      <h2 id="faq-title">Frequently asked questions</h2>
+      <h3>How much will it cost?</h3>
+      <p>Pricing will be announced at launch. Poise is in preview while it’s tested on more PCs, so there’s nothing to buy on this page yet, and no checkout, download or sign-up form.</p>
+      <h3>How does Poise put things back?</h3>
+      <p>Before changing anything, Poise saves a note of how it was. Restore Everything, Quit, signing out and the next start after a crash all walk back through those notes in reverse. If you changed a setting yourself in the meantime, Poise sees that and leaves your choice alone.</p>
+      <h3>What if it can’t put something back?</h3>
+      <p>It tells you, and keeps the change listed until you decide. A microphone that was muted and then unplugged is the usual case: plug it back in and Poise unmutes it, or choose Forget this change once you’ve checked it yourself.</p>
+      <h3>Why do some switches open Windows Settings?</h3>
+      <p>Night light, Do Not Disturb, notification-area icons, adaptive colour and headphones are managed by Windows itself, with no supported way for another app to flip them safely. Rather than rely on a fragile trick, Poise takes you straight to the right page.</p>
+      <h3>Does muting alert sounds hide notifications?</h3>
+      <p>No. It silences Windows’ dings and chimes while your music and call audio keep playing. Notification banners still appear; use Windows Do Not Disturb for those.</p>
+      <h3>Does it collect any data?</h3>
+      <p>No. There’s no account, no analytics and no network requests. Your settings, the restore notes and a small problem log stay in a folder on your PC.</p>
+      <h3>Does it need administrator access?</h3>
+      <p>No. Poise installs for your account only and changes only your own settings.</p>
+      <h3>Why does Windows warn me when I install it?</h3>
+      <p>This preview isn’t code-signed yet, so Windows SmartScreen shows an unknown-publisher prompt. Only install Poise from a source you trust. Signed builds are planned for launch.</p>
+      <h3>Can I use it on Windows 10 or an ARM laptop?</h3>
+      <p>Not yet. This version needs Windows 11 on a 64-bit Intel or AMD processor.</p>
+      <h3>How do updates work?</h3>
+      <p>Quit Poise so it can put your settings back, then run the newer installer. It keeps one backup of the previous version and never touches your settings.</p>
+    </section>
+  </main>
+
+  <aside class="side" aria-label="Get Poise">
+    <div class="card">
+      <div class="card-head"><span class="card-name"><span class="logo" aria-hidden="true"></span>Poise</span><span class="card-price">Preview</span></div>
+      <div class="card-body">
+        <p class="card-title">What’s included?</p>
+        <ul>
+          <li><span class="ic" aria-hidden="true">▦</span><a href="#closer">Ten one-click switches</a></li>
+          <li><span class="ic" aria-hidden="true">●</span><a href="#what">Recording Mode</a></li>
+          <li><span class="ic" aria-hidden="true">↶</span><a href="#faq">Restore Everything</a></li>
+          <li><span class="ic" aria-hidden="true">⌁</span>No account <span class="dim">(and no tracking)</span></li>
+        </ul>
+        <button type="button" class="get" id="price-button" aria-controls="purchase-status" aria-expanded="false">Get Poise</button>
+        <p class="status" id="purchase-status" role="status" hidden>Poise isn’t on sale yet. Pricing and downloads open at launch.</p>
+      </div>
+    </div>
+    <p class="card-note">Review all of the <a href="#faq">FAQs</a> before installing.</p>
+  </aside>
+</div>
+
+<footer class="footer">
+  <p><b>Poise</b> for Windows 11. Settings stay on your PC. Windows is a trademark of the Microsoft group of companies. The desktop above is an illustration; it doesn’t change your computer.</p>
+</footer>
+
+<dialog id="image-dialog" aria-label="Screenshot">
+  <form method="dialog"><button class="close" aria-label="Close">Close ✕</button></form>
+  <img id="dialog-image" src="" alt="">
+</dialog>
+</body>
+</html>
