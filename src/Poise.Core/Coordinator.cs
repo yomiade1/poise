@@ -20,7 +20,13 @@ public sealed class Coordinator
         Journal.Entries ??= [];
     }
     public Result<Snapshot> Read(string id) => adapters.TryGetValue(id, out var a) ? a.Read() : Result<Snapshot>.Fail(FailureKind.Unavailable, "Not available on this Windows build.");
-    public void SavePreferences() { store.Save("preferences.json", Preferences); Changed?.Invoke(); }
+    public void SavePreferences()
+    {
+        // Settings are not what lets Poise undo its changes, so a failed write is reported, not treated as fatal.
+        try { store.Save("preferences.json", Preferences); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new SettingsSaveException(ex); }
+        Changed?.Invoke();
+    }
     void Save() { store.Save("journal.json", Journal); Changed?.Invoke(); }
     static DateTimeOffset? DeadlineFor(int minutes) => minutes > 0 ? DateTimeOffset.UtcNow.AddMinutes(minutes) : null;
     public string? Set(string id, bool on, string owner = "manual", int minutes = 0)

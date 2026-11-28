@@ -37,6 +37,10 @@ public sealed class DesktopApp : Application
     int exitCode;
     bool counting;
     CancellationTokenSource? countdown;
+    // Set once an unexpected failure has started ending the app, so a second one cannot restart that work.
+    bool failing;
+    // The smoke walk must fail on any unhandled exception, and nobody is there to answer a dialog.
+    bool smoke, unattended;
     public event Action? Updated;
     [STAThread]
     public static int Main(string[] args)
@@ -89,6 +93,7 @@ public sealed class DesktopApp : Application
             start.ArgumentList.Add("--background"); start.ArgumentList.Add("--data-dir"); start.ArgumentList.Add(Store.Root);
             Process.Start(start)?.Dispose(); return Forward(args);
         }
+        smoke = args.Contains("--smoke"); unattended = smoke || args.Contains("--once");
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Poise;component/Presentation/Theme.xaml", UriKind.Relative) });
         Preferences = Store.LoadOrRecover("preferences.json", () => new Preferences(), out string? recovered).Normalize();
@@ -130,7 +135,7 @@ public sealed class DesktopApp : Application
         timer.Start();
         _ = Serve();
         if (Arg(args, "--ready-file") is string readyFile) File.WriteAllText(readyFile, Environment.ProcessId.ToString());
-        DispatcherUnhandledException += (_, e) => { Log.Write("unhandled: " + e.Exception); Notice = e.Exception.Message; e.Handled = true; Updated?.Invoke(); };
+        DispatcherUnhandledException += (_, e) => { e.Handled = true; Unhandled(e.Exception); };
         // Taskbar, theme and mute changes outlive the process. Undo them before Windows signs the user out.
         // If the sign-out is then cancelled, Poise keeps running with everything already restored.
         SessionEnding += (_, _) => { closing = true; try { if (Coordinator.RestoreAll() is string error) Log.Write("sign-out restore: " + error); } catch (Exception ex) { Log.Write("sign-out restore failed: " + ex); } finally { closing = false; } };
@@ -155,6 +160,32 @@ public sealed class DesktopApp : Application
         else if (args.Contains("--command") || args.Contains("--uri")) Dispatcher.BeginInvoke(() => { string response = Execute(args); Output(args, response); if (args.Contains("--once")) { exitCode = ExitCode(response); Quit(); } });
         else if (!args.Contains("--background")) Dispatcher.BeginInvoke(() => { Panel.ShowAtTray(); if (!Preferences.WelcomeDone) OpenSettings("Welcome"); });
         return Run();
+    }
+    void Unhandled(Exception ex)
+    {
+        Log.Write("unhandled: " + ex);
+        if (failing) return;
+        if (!smoke && Failures.IsBenign(ex))
+        {
+            Notice = ex.Message;
+            try { Updated?.Invoke(); } catch (Exception inner) { Log.Write("refresh after a failure: " + inner); }
+            return;
+        }
+        // Anything else may have left Poise's own state wrong, and carrying on could hide a change that was
+        // never recorded. Put the PC back, tell the user, and stop. Whatever cannot be restored now stays in
+        // the journal and is retried at the next start.
+        failing = true; closing = true; countdown?.Cancel();
+        string? left;
+        try { left = Coordinator.RestoreAll(); } catch (Exception inner) { left = inner.Message; Log.Write("restore after a failure: " + inner); }
+        if (left != null) Log.Write("not restored after a failure: " + left);
+        if (!unattended)
+        {
+            string outcome = left == null ? "Everything Poise changed has been restored." : "Some changes could not be restored. Poise will try again the next time it starts:\n" + left;
+            try { MessageBox.Show($"Poise ran into a problem and has to close.\n\n{ex.Message}\n\n{outcome}\n\nDetails are in the logs folder inside Poise's data folder.", "Poise", MessageBoxButton.OK, MessageBoxImage.Error); }
+            catch (Exception inner) { Log.Write("failure dialog: " + inner); }
+        }
+        exitCode = 3;
+        try { Teardown(); } catch (Exception inner) { Log.Write("shutdown after a failure: " + inner); Environment.Exit(exitCode); }
     }
     int Forward(string[] args)
     {
@@ -342,6 +373,10 @@ public sealed class DesktopApp : Application
             if (error != null && MessageBox.Show("Some changes could not be restored:\n\n" + error + "\n\nQuit and retry restoration next time?", "Restoration needs attention", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { closing = false; return; }
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "Cannot save restoration state"); closing = false; return; }
+        Teardown();
+    }
+    void Teardown()
+    {
         quitting = true; stopping.Cancel(); timer.Stop(); SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= UserPreferenceChanged;
         if (hotkeyWindow != null) { foreach (int key in hotkeys.Keys) Native.UnregisterHotKey(hotkeyWindow.Handle, key); hotkeyWindow.Dispose(); }
         foreach (var r in resources) { try { r.Dispose(); } catch (Exception ex) { Log.Write("dispose: " + ex); } }

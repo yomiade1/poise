@@ -64,6 +64,17 @@ public static class SwitchCaption
         : pending?.Deadline is DateTimeOffset end ? $"Off in {Math.Max(0, (end - now).TotalMinutes):0} min"
         : state.Value!.On ? "On" : "";
 }
+public sealed class SettingsSaveException(Exception inner) : IOException("Your settings could not be saved: " + inner.Message, inner);
+public static class Failures
+{
+    // An unhandled failure is benign only when it is known to leave Poise's state intact: a cancelled wait,
+    // a settings file that could not be written, a clipboard another app is holding, or a program or
+    // Settings page that would not open. Everything else ends the app after restoring.
+    public static bool IsBenign(Exception ex) =>
+        ex is OperationCanceledException or SettingsSaveException
+        || ex is System.Runtime.InteropServices.ExternalException { ErrorCode: unchecked((int)0x800401D0) }
+        || ex is System.ComponentModel.Win32Exception && ex.StackTrace?.Contains("System.Diagnostics.Process.Start") == true;
+}
 public sealed class Preferences
 {
     public int Version { get; set; } = 1;

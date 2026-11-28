@@ -165,6 +165,17 @@ try
     Check(SwitchCaption.For(on, new JournalEntry { Error = "x" }, captionNow) == "Needs restoration" && SwitchCaption.For(on, new JournalEntry { Deadline = captionNow.AddMinutes(5) }, captionNow) == "Off in 5 min", "pending captions are unchanged");
     Check(SwitchCaption.For(on, null, captionNow) == "On" && SwitchCaption.For(off, null, captionNow) == "" && SwitchCaption.For(on, new JournalEntry { Deadline = captionNow.AddMinutes(-3) }, captionNow) == "Off in 0 min", "on and off captions are unchanged");
 
+    // B12. Only failures known to be harmless keep the app running.
+    Exception? launch = null; try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(root, "no-such-program.exe")) { UseShellExecute = false }); } catch (Exception ex) { launch = ex; }
+    Check(launch != null && Failures.IsBenign(launch) && Failures.IsBenign(new OperationCanceledException()) && Failures.IsBenign(new System.Runtime.InteropServices.COMException("busy", unchecked((int)0x800401D0))), "a failed launch, a cancellation and a busy clipboard are benign");
+    Check(!Failures.IsBenign(new InvalidOperationException("Specified element is already the logical child of another element.")) && !Failures.IsBenign(new IOException("disk full")) && !Failures.IsBenign(new UnauthorizedAccessException()) && !Failures.IsBenign(new NullReferenceException()) && !Failures.IsBenign(new System.ComponentModel.Win32Exception(5)), "programming errors and storage failures are not benign");
+    var (prefsFail, _, pfs) = Create("prefs-fail"); Directory.CreateDirectory(Path.Combine(pfs.Root, "preferences.json.new"));
+    Exception? prefsError = null; try { prefsFail.SavePreferences(); } catch (Exception ex) { prefsError = ex; }
+    Check(prefsError is SettingsSaveException && Failures.IsBenign(prefsError), "a settings file that cannot be written is reported as benign");
+    Directory.CreateDirectory(Path.Combine(pfs.Root, "journal.json.new"));
+    Exception? journalError = null; try { prefsFail.Set("keepAwake", true); } catch (Exception ex) { journalError = ex; }
+    Check(journalError != null && !Failures.IsBenign(journalError), "a journal that cannot be written is never benign");
+
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery and link safety.");
 }
 finally { Directory.Delete(root, true); }
