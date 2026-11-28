@@ -142,6 +142,23 @@ try
     windows.State = new("set", "0", false);
     Check(compCoordinator.Set("otherApps", true) == null && windows.State.On && compCoordinator.Journal.Entries.Count == 1, "a fully undone composite change can be turned on again");
 
+    // B3. Forget works for anything in the journal, including ids that are not switches in this version.
+    var (res, _, rs) = Create("resolution"); var display = new Fake(rs, "recordingResolution"); var keep = new Fake(rs);
+    res.Preferences.RecordingResolution = "1280 × 720"; var resCoordinator = new Coordinator(rs, res.Preferences, [keep, display]);
+    Check(resCoordinator.StartRecording() == null && display.State.On && keep.State.On, "recording applies the resolution");
+    display.State = display.State with { Identity = "other-monitor" };
+    Check(resCoordinator.StopRecording() != null && resCoordinator.Journal.Entries.Single().Switch == "recordingResolution" && !keep.State.On, "a resolution that cannot be restored stays pending");
+    Check(resCoordinator.StartRecording() != null && !resCoordinator.Journal.Recording && resCoordinator.Journal.Entries.Count == 1, "the stuck resolution blocks the next recording");
+    Check(Commands.ResolveSwitch("recordingResolution") == null && Commands.ResolvePending("RECORDINGRESOLUTION", resCoordinator.Journal.Entries) == "recordingResolution", "forget resolves an id that exists only in the journal");
+    Check(Commands.ResolvePending("taskbar", resCoordinator.Journal.Entries) == "dock" && Commands.ResolvePending("nonsense", resCoordinator.Journal.Entries) == null && Commands.ResolvePending(null, resCoordinator.Journal.Entries) == null, "forget still resolves aliases and refuses unknown names");
+    Check(resCoordinator.Retry("recordingResolution") != null && resCoordinator.Journal.Entries.Count == 1, "retry reports a change that still cannot be restored");
+    Check(resCoordinator.Forget(Commands.ResolvePending("recordingResolution", resCoordinator.Journal.Entries)!) == null && resCoordinator.Journal.Entries.Count == 0 && display.State.On, "the stuck resolution can be forgotten and nothing is changed");
+    Check(resCoordinator.StartRecording() == null && resCoordinator.Journal.Recording, "recording works again after forgetting"); display.State = display.State with { Identity = "fake" }; resCoordinator.RestoreAll();
+    resCoordinator.Set("keepAwake", true); resCoordinator.Journal.Entries.Add(new JournalEntry { Switch = "retiredSwitch", Phase = "applied" });
+    Check(Commands.ResolvePending("retiredswitch", resCoordinator.Journal.Entries) == "retiredSwitch", "an id from another version resolves from the journal");
+    Check(resCoordinator.Retry("keepAwake") == null && !keep.State.On && resCoordinator.Journal.Entries.Single().Switch == "retiredSwitch", "retry restores only the named change");
+    Check(resCoordinator.Retry("keepAwake") != null, "retry reports when nothing is pending"); resCoordinator.Forget("retiredSwitch");
+
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery and link safety.");
 }
 finally { Directory.Delete(root, true); }

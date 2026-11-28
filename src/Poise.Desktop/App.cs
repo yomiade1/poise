@@ -261,7 +261,7 @@ public sealed class DesktopApp : Application
                 if (!parsed.Ok) throw new ArgumentException(parsed.Error!.Message);
                 args = parsed.Value!;
             }
-            string command = Arg(args, "--command") ?? "show"; int i = Array.IndexOf(args, "--command"); string? id = Commands.ResolveSwitch(i >= 0 && i + 2 < args.Length ? args[i + 2] : null);
+            string command = Arg(args, "--command") ?? "show"; int i = Array.IndexOf(args, "--command"); string? named = i >= 0 && i + 2 < args.Length ? args[i + 2] : null; string? id = Commands.ResolveSwitch(named);
             string? error = null;
             if (command is "on" or "off" or "toggle")
             {
@@ -281,8 +281,9 @@ public sealed class DesktopApp : Application
                 case "recording-stop": error = Coordinator.StopRecording(); break;
                 case "restore": error = Coordinator.RestoreAll(); break;
                 case "forget":
-                    if (id is null) throw new ArgumentException("Name the switch whose pending change Poise should forget.");
-                    error = Coordinator.Forget(id); break;
+                    // Any identifier in the journal, not only this version's switches.
+                    if (string.IsNullOrEmpty(named) || named.StartsWith("--")) throw new ArgumentException("Name the switch whose pending change Poise should forget.");
+                    error = Commands.ResolvePending(named, Coordinator.Journal.Entries) is string pending ? Coordinator.Forget(pending) : $"Poise has no pending change named '{named}'."; break;
                 case "status": case "list": case "recording-status": break;
                 case "quit": Dispatcher.BeginInvoke(Quit); break;
                 default: throw new ArgumentException("Commands: show, settings, list, status, on, off, toggle, recording-start, recording-stop, restore, forget, quit.");

@@ -133,9 +133,11 @@ public sealed class MainPanel : Window
     }
     public void ShowDetail(string id)
     {
+        // Pending changes can name things that are not switches here; those are handled in Settings.
+        if (Catalog.Find(id) is not { } d) { ShowHome(); return; }
         detail = id; body.Children.Clear(); rows.Clear();
         body.Children.Add(Ui.Button("‹  Poise", ShowHome));
-        var d = Catalog.Get(id); var heading = new DockPanel { Margin = new Thickness(0, 18, 0, 8) }; heading.Children.Add(Ui.Icon(d, 44));
+        var heading = new DockPanel { Margin = new Thickness(0, 18, 0, 8) }; heading.Children.Add(Ui.Icon(d, 44));
         var toggle = MakeToggle(id); DockPanel.SetDock(toggle, Dock.Right); heading.Children.Add(toggle); var title = Ui.Text(d.Name, 22); title.FontWeight = FontWeights.SemiBold; heading.Children.Add(title); body.Children.Add(heading);
         body.Children.Add(Ui.Text(d.Description, 13, true));
         var caption = Ui.Text("", 11, true); body.Children.Add(caption); rows[id] = (toggle, caption);

@@ -16,6 +16,12 @@ public static class Commands
         if (Aliases.TryGetValue(id, out var canonical)) return canonical;
         return Catalog.All.FirstOrDefault(d => d.Id.Equals(id, StringComparison.OrdinalIgnoreCase))?.Id;
     }
+    // Forget and retry must reach anything in the journal: a failed resolution change, or a switch from another version.
+    public static string? ResolvePending(string? id, IEnumerable<JournalEntry> pending)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        return ResolveSwitch(id) ?? pending.FirstOrDefault(e => e.Switch.Equals(id, StringComparison.OrdinalIgnoreCase))?.Switch;
+    }
     public const int MaxMinutes = 10080;
     static readonly HashSet<string> UriCommands = ["show", "settings", "status", "list", "on", "off", "toggle", "recording-start", "recording-stop", "restore"];
     // A poise:// link can be opened by any web page or document, so it may only do things that are visible,

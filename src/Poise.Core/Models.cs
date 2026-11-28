@@ -53,6 +53,7 @@ public static class Catalog
         new("spotlight", "Pointer Spotlight", "Dim the screen around your pointer so viewers can follow it.", "⌖", "#FF96CA")
     ];
     public static SwitchDefinition Get(string id) => All.First(x => x.Id == id);
+    public static SwitchDefinition? Find(string id) => All.FirstOrDefault(x => x.Id == id);
 }
 public sealed class Preferences
 {

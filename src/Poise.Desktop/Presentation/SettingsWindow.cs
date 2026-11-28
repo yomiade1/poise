@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -77,10 +78,22 @@ public sealed class SettingsWindow : Window
         foreach (var entry in pending.ToArray())
         {
             var row = new DockPanel { Margin = new Thickness(0, 2, 0, 6) };
-            string name = Catalog.All.FirstOrDefault(d => d.Id == entry.Switch)?.Name ?? entry.Switch;
-            var options = Ui.Button("Options", () => { app.Panel.ShowDetail(entry.Switch); app.Panel.ShowAtTray(); }); DockPanel.SetDock(options, Dock.Right); row.Children.Add(options);
+            // This list must work for anything in the journal, including a resolution change and switches from
+            // another version, so nothing here may depend on the entry being in the catalog.
+            string id = entry.Switch; bool known = Catalog.Find(id) != null; string name = Catalog.Find(id)?.Name ?? id;
+            if (known) { var options = Ui.Button("Options", () => { app.Panel.ShowDetail(id); app.Panel.ShowAtTray(); }); AutomationProperties.SetName(options, name + " options"); DockPanel.SetDock(options, Dock.Right); row.Children.Add(options); }
+            if (entry.Error != null)
+            {
+                var forget = Ui.Button("Forget", () =>
+                {
+                    if (MessageBox.Show(this, "Poise will stop trying to restore this change. Nothing on your PC is changed. Check the setting yourself first.\n\nForget it?", "Forget change", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                    app.Notice = app.Coordinator.Forget(id) ?? "Forgotten. Poise no longer tracks this change."; ShowPage(page);
+                }); AutomationProperties.SetName(forget, "Forget " + name); DockPanel.SetDock(forget, Dock.Right); row.Children.Add(forget);
+                var retry = Ui.Button("Try again", () => { app.Notice = app.Coordinator.Retry(id) ?? "Restored."; ShowPage(page); }); AutomationProperties.SetName(retry, "Try again " + name); DockPanel.SetDock(retry, Dock.Right); row.Children.Add(retry);
+            }
             row.Children.Add(Ui.Text($"{name} · {(entry.Owner == "recording" ? "Recording Mode" : "manual")}{(entry.Deadline is DateTimeOffset end ? " · ends " + end.ToLocalTime().ToString("t") : "")}{(entry.Error != null ? " · needs attention" : "")}", 13, entry.Error == null));
             content.Children.Add(row);
+            if (entry.Error != null) Text(entry.Error);
         }
         content.Children.Add(Ui.Button("Restore Everything", () => { app.Notice = app.Coordinator.RestoreAll() ?? "Everything restored."; MessageBox.Show(app.Notice, "Poise"); ShowPage(page); }));
         content.Children.Add(Ui.Button("Start Learning Again", () => { app.Preferences.Uses.Clear(); app.SavePreferences(); app.Panel.ShowHome(); }));

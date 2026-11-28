@@ -80,6 +80,12 @@ public sealed class Coordinator
         }
         if (dropped) Save();
     }
+    // Tries again to restore one switch's pending changes. Works for any identifier in the journal.
+    public string? Retry(string id)
+    {
+        var entries = Journal.Entries.Where(e => e.Switch == id).Reverse().ToArray();
+        return entries.Length == 0 ? "Poise has no pending change for this switch." : RestoreEntries(entries);
+    }
     string? RestoreEntries(IEnumerable<JournalEntry> entries)
     {
         var errors = new List<string>();
