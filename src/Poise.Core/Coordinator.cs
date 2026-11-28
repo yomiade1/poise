@@ -36,7 +36,9 @@ public sealed class Coordinator
                 Save(); return null;
             }
             if (!on || existing.All(e => e.Before.On == on)) return RestoreEntries(existing.Reverse());
-            return "A previous change needs restoration first. Use Restore Everything, or Forget it in the switch's options.";
+            // The user may have undone the change outside Poise. Drop records the PC no longer matches, then carry on.
+            Reconcile(existing);
+            if (Owns(id)) return "A previous change needs restoration first. Use Restore Everything, or Forget it in the switch's options.";
         }
         var prepared = adapter.Prepare(on);
         if (!prepared.Ok) return prepared.Error!.Message;
@@ -59,6 +61,25 @@ public sealed class Coordinator
     // Reads the exact target an entry changed. Adapters without a targeted read report the current target,
     // and an identity mismatch then stays pending because Poise cannot tell what happened to the original.
     Result<Snapshot> ReadOriginal(ISwitchAdapter adapter, JournalEntry entry) => adapter is ITargetedRead targeted ? targeted.ReadTarget(entry.Before) : adapter.Read();
+    // Drops the records of changes that are no longer in effect, without writing anything to the PC:
+    // the target is provably gone, the user put the original value back, or (for a completed change to a
+    // single value) the user chose a different value. Anything Poise cannot explain stays pending.
+    void Reconcile(IEnumerable<JournalEntry> entries)
+    {
+        bool dropped = false;
+        foreach (var entry in entries.ToArray())
+        {
+            if (!adapters.TryGetValue(entry.Switch, out var adapter)) continue;
+            var current = ReadOriginal(adapter, entry);
+            if (!current.Ok) { if (current.Error!.Kind == FailureKind.Gone) { Remove(entry); dropped = true; } continue; }
+            if (current.Value!.Identity != entry.Before.Identity) continue;
+            bool undone = current.Value == entry.Before;
+            // A composite change (a set of windows) that is partly undone still owns the rest.
+            bool replaced = current.Value != entry.After && entry.Phase == "applied" && adapter is not ICompositeRestore;
+            if (undone || replaced) { Remove(entry); dropped = true; }
+        }
+        if (dropped) Save();
+    }
     string? RestoreEntries(IEnumerable<JournalEntry> entries)
     {
         var errors = new List<string>();

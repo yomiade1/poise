@@ -109,13 +109,47 @@ try
     Check(Commands.IsUriLaunch(["--uri", "poise://show"], out var ok) && ok == null, "plain link launch accepted");
     Check(Commands.IsUriLaunch(["--uri", "poise://show", "--output", "C:\\x"], out var injected) && injected != null, "link launch with smuggled options refused");
     Check(Commands.TryHotkey("Ctrl+Alt+R", out uint mods, out uint key) && mods == 3 && key == 'R' && !Commands.TryHotkey("R", out _, out _) && !Commands.TryHotkey("Ctrl+F1", out _, out _), "hotkey parsing");
+
+    // --- 0.2.1 ---
+    // B2. A change the user undid outside Poise must not block turning the switch on again.
+    var (stale, sa, _) = Create("stale");
+    stale.Set("keepAwake", true); int writes = sa.Writes;
+    Check(stale.Set("keepAwake", true) == null && sa.Writes == writes && stale.Journal.Entries.Count == 1, "turning on an intact change again writes nothing and keeps one record");
+    sa.State = new("fake", "0", false);
+    Check(stale.Set("keepAwake", true) == null && sa.State.On && stale.Journal.Entries.Single().Phase == "applied", "a change undone outside Poise can be turned on again");
+    Check(stale.Set("keepAwake", false) == null && !sa.State.On && stale.Journal.Entries.Count == 0, "the re-applied change restores normally");
+    stale.Set("keepAwake", true); sa.State = new("fake", "other-off", false);
+    Check(stale.Set("keepAwake", true) == null && sa.State.On && stale.Journal.Entries.Single().Before.Value == "other-off", "a state changed outside Poise becomes the new baseline when turning on");
+    Check(stale.Set("keepAwake", false) == null && sa.State.Value == "other-off" && stale.Journal.Entries.Count == 0, "the new baseline is what gets restored");
+    stale.Set("keepAwake", true); sa.State = new("fake", "external", true);
+    Check(stale.Set("keepAwake", true) == null && sa.State.Value == "external" && stale.Journal.Entries.Count == 0, "an externally chosen on state is left alone and no longer owned");
+    sa.State = new("fake", "0", false); sa.FailWrite = true;
+    Check(stale.Set("keepAwake", true) != null && stale.Journal.Entries.Count == 1, "a failed attempt is recorded");
+    sa.FailWrite = false;
+    Check(stale.Set("keepAwake", true) == null && sa.State.On && stale.Journal.Entries.Single().Error == null, "a failed attempt that changed nothing can be tried again");
+    stale.RestoreAll();
+    // Adjacent behaviour that must not change: anything Poise cannot explain still blocks, and nothing is written.
+    Check(ambiguous.Set("keepAwake", true) != null && ambiguous.Journal.Entries.Count == 1 && am.State.Value == "unknown-partial", "an ambiguous interrupted change still blocks turning on");
+    var (moved, _, ms) = Create("moved"); var movedIcons = new TargetFake(); var movedCoordinator = new Coordinator(ms, moved.Preferences, [movedIcons]);
+    movedCoordinator.Set("desktopIcons", true); movedIcons.State = new("explorer-2", "0", false);
+    Check(movedCoordinator.Set("desktopIcons", true) != null && !movedIcons.State.On && movedCoordinator.Journal.Entries.Count == 1, "an unexplained identity change still blocks turning on and changes nothing");
+    movedIcons.Gone = true;
+    Check(movedCoordinator.Set("desktopIcons", true) == null && movedIcons.State.On && movedCoordinator.Journal.Entries.Single().Before.Identity == "explorer-2", "a provably gone target no longer blocks turning on");
+    // A composite change (windows) that is only partly undone still owns what is left.
+    var (comp, _, cs) = Create("composite"); var windows = new CompositeFake(); var compCoordinator = new Coordinator(cs, comp.Preferences, [windows]);
+    compCoordinator.Set("otherApps", true); windows.State = new("set", "partly", true);
+    Check(compCoordinator.Set("otherApps", true) != null && compCoordinator.Journal.Entries.Count == 1 && windows.Restores == 0, "a partly undone composite change is not dropped");
+    windows.State = new("set", "0", false);
+    Check(compCoordinator.Set("otherApps", true) == null && windows.State.On && compCoordinator.Journal.Entries.Count == 1, "a fully undone composite change can be turned on again");
+
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery and link safety.");
 }
 finally { Directory.Delete(root, true); }
 
-sealed class Fake(FileStore store) : ISwitchAdapter
+sealed class Fake(FileStore store, string id = "keepAwake") : ISwitchAdapter
 {
-    public string Id => "keepAwake";
+    public string Id => id;
+    public int Writes;
     public Snapshot State = new("fake", "0", false);
     public bool FailWrite, MutateThenFail, IgnoreWrite, AdjustWrite, SawPreparedBeforeWrite;
     public Result<Snapshot> Read() => Result<Snapshot>.Success(State);
@@ -123,6 +157,7 @@ sealed class Fake(FileStore store) : ISwitchAdapter
     public Result<Snapshot> Write(Snapshot state)
     {
         var journal = store.Load("journal.json", () => new Journal()); SawPreparedBeforeWrite |= journal.Entries.Any(e => e.Phase == "prepared");
+        Writes++;
         if (FailWrite) return Result<Snapshot>.Fail(FailureKind.Native, "cleanup failed");
         if (!IgnoreWrite) State = AdjustWrite ? state with { Value = "adjusted" } : state;
         if (MutateThenFail) return Result<Snapshot>.Fail(FailureKind.Native, "ambiguous outcome");
@@ -139,4 +174,15 @@ sealed class TargetFake : ISwitchAdapter, ITargetedRead
     public Result<Snapshot> ReadTarget(Snapshot before) => Gone ? Result<Snapshot>.Fail(FailureKind.Gone, "gone") : Read();
     public Result<Change> Prepare(bool on) => Result<Change>.Success(new(State, State.On == on ? State : new(State.Identity, on ? "1" : "0", on)));
     public Result<Snapshot> Write(Snapshot state) { State = state; return Read(); }
+}
+
+sealed class CompositeFake : ISwitchAdapter, ICompositeRestore
+{
+    public string Id => "otherApps";
+    public Snapshot State = new("set", "0", false);
+    public int Restores;
+    public Result<Snapshot> Read() => Result<Snapshot>.Success(State);
+    public Result<Change> Prepare(bool on) => Result<Change>.Success(new(State, State.On == on ? State : new(State.Identity, on ? "1" : "0", on)));
+    public Result<Snapshot> Write(Snapshot state) { State = state; return Read(); }
+    public Result<bool> Restore(Change change) { Restores++; State = change.Before; return Result<bool>.Success(true); }
 }
