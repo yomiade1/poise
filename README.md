@@ -1,6 +1,6 @@
 # Poise
 
-A Windows desktop utility for preparing a clean screen, managing distractions and restoring your settings afterward. **0.2.0 preview, Windows 11 x64.**
+A Windows desktop utility for preparing a clean screen, managing distractions and restoring your settings afterward. **0.2.1 preview, Windows 11 x64.**
 
 ## Install or run
 
@@ -32,9 +32,9 @@ The application makes no background network calls and uses no analytics. Backdro
 .\Poise.exe --command forget microphone
 ```
 
-Commands: `show`, `settings`, `list`, `status`, `on ID`, `off ID`, `toggle ID`, `recording-start`, `recording-stop`, `restore`, `forget ID`, `quit`. Output JSON reports `ok`, errors, current switch observations and pending changes. It is printed to the console or pipe and, with `--output`, written to a file. The exit code is 0 on success, 2 when the command ran but reported an error, and 1 when Poise could not start. Plain names are accepted for a few identifiers: `taskbar` (`dock`), `trayIcons` (`menuBar`), `nightLight` (`nightShift`), `adaptiveColor` (`trueTone`), `headphones` (`airPods`). An already-running host receives commands over a current-user-only named pipe. Local commands have the same system effects as UI actions; recording-start is immediate (the interactive countdown is UI-only). `--once` exits after a command and restores its changes; use it for status inspection, not persistent actions.
+Commands: `show`, `settings`, `list`, `status`, `on ID`, `off ID`, `toggle ID`, `recording-start`, `recording-stop`, `restore`, `forget ID`, `quit`. Output JSON reports `ok`, errors, current switch observations and pending changes. It is printed to the console or pipe and, with `--output`, written to a file. The exit code is 0 on success, 2 when the command ran but reported an error, and 1 when Poise could not start. `forget` also accepts any identifier listed as pending, such as `recordingResolution` or a switch from another version. Plain names are accepted for a few identifiers: `taskbar` (`dock`), `trayIcons` (`menuBar`), `nightLight` (`nightShift`), `adaptiveColor` (`trueTone`), `headphones` (`airPods`). An already-running host receives commands over a current-user-only named pipe. Local commands have the same system effects as UI actions; recording-start is immediate (the interactive countdown is UI-only). `--once` exits after a command and restores its changes; use it for status inspection, not persistent actions.
 
-Installed protocol examples: `poise://on/keepAwake?minutes=60`, `poise://off/keepAwake`, `poise://recording-start`. Any web page or document can open these links, so they are limited: they cannot unmute the microphone (only mute it), lock the keyboard, forget changes or quit, and a link launch that carries any other command-line option is refused. Panel-local navigation supports Escape and standard focus navigation.
+Installed protocol examples: `poise://on/keepAwake?minutes=60`, `poise://off/keepAwake`, `poise://recording-start`. Any web page or document can open these links, so they are limited: they cannot unmute the microphone (only mute it), lock or unlock the keyboard, forget changes or quit. This holds for every route: a link's `restore` or `recording-stop` leaves a muted microphone and a locked keyboard as they are and says so in the flyout, and a link cannot change the timer of an existing mute. Also, and a link launch that carries any other command-line option is refused. Panel-local navigation supports Escape and standard focus navigation.
 
 State lives in `%LOCALAPPDATA%\Poise`. For testing use `--data-dir ABSOLUTE_DIRECTORY` to isolate both state and the host instance. Never remove a journal while it has unresolved changes.
 
