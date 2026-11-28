@@ -16,6 +16,15 @@ jobs:
       - name: Build, test and publish
         shell: pwsh
         run: ./Build.ps1 -Test -Publish
+      - name: UI smoke walk
+        shell: pwsh
+        run: ./tests/Smoke.ps1 -Output (Join-Path $env:RUNNER_TEMP 'smoke')
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: poise-smoke
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: warn
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: poise-windows-x64

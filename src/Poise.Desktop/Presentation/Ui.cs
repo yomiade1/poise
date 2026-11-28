@@ -34,6 +34,15 @@ internal static class Ui
         var c = new ComboBox { ItemsSource = values.ToArray(), SelectedItem = selected };
         c.SelectionChanged += (_, _) => { if (c.SelectedItem is string value) changed(value); }; return c;
     }
+    public static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is not DependencyObject node) continue;
+            if (node is T match) yield return match;
+            foreach (var inner in Descendants<T>(node)) yield return inner;
+        }
+    }
     public static void Capture(Window window, string path)
     {
         window.UpdateLayout(); var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32); bitmap.Render(window);

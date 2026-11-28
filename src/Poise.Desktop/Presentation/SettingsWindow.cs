@@ -29,6 +29,8 @@ public sealed class SettingsWindow : Window
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
     public void Capture(string path) => Ui.Capture(this, path);
+    // For the smoke walk: whether the current page offers a button with this accessible name.
+    internal bool HasButton(string name) => Ui.Descendants<Button>(content).Any(b => AutomationProperties.GetName(b) == name);
     void Text(string value, bool muted = true) { var t = Ui.Text(value, 13, muted); t.Margin = new Thickness(2, 4, 2, 12); content.Children.Add(t); }
     void Check(string title, bool value, Action<bool> changed) { var check = new CheckBox { Content = title, IsChecked = value }; check.Click += (_, _) => { changed(check.IsChecked == true); app.SavePreferences(); }; content.Children.Add(check); }
     public void ShowPage(string name)

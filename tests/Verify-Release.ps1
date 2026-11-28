@@ -87,6 +87,7 @@ try {
     [void](Command 'quit')
     Run-Exe $exe @('--data-dir', (Join-Path $runRoot 'smoke-data'), '--smoke', (Join-Path $runRoot 'screenshots')) 90
     Assert (Test-Path -LiteralPath (Join-Path $runRoot 'screenshots/settings.png')) 'WPF screenshots rendered and app shut down'
+    Assert (Test-Path -LiteralPath (Join-Path $runRoot 'smoke-data/smoke-result.json')) 'UI smoke walk visited every view twice without an unhandled exception'
     $target = Join-Path $runRoot 'installed'
     Run-Exe $installer @('--quiet', '--isolated', '--target', $target, '--error-file', (Join-Path $runRoot 'installer-error.txt'))
     Assert (Test-Path -LiteralPath (Join-Path $target 'Poise.exe')) 'EXE installer extracts a self-contained application'

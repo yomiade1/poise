@@ -86,9 +86,14 @@ public sealed class MainPanel : Window
         {
             var list = new StackPanel(); foreach (string id in ids) list.Children.Add(SwitchRow(id)); body.Children.Add(Ui.Card(list));
         }
-        body.Children.Add(Ui.Button(all ? "Show less" : "Show all switches", () => { all = !all; ShowHome(); }));
+        body.Children.Add(Ui.Button(all ? "Show less" : "Show all switches", ToggleAll));
         Refresh();
     }
+    public void ToggleAll() { all = !all; ShowHome(); }
+    // For the smoke walk: what a row currently shows.
+    internal int RowCount => rows.Count;
+    internal (string Caption, bool ToggleEnabled, bool OptionsReachable, string OptionsHelp)? Row(string id) =>
+        rows.TryGetValue(id, out var row) ? (row.Caption.Text, row.Toggle.IsEnabled, row.Options is { Focusable: true, IsTabStop: true, IsEnabled: true }, row.Options is null ? "" : AutomationProperties.GetHelpText(row.Options)) : null;
     FrameworkElement SwitchRow(string id)
     {
         var d = Catalog.Get(id); bool compact = app.Preferences.Layout == "Compact";

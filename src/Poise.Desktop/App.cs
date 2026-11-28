@@ -141,25 +141,85 @@ public sealed class DesktopApp : Application
         SessionEnding += (_, _) => { closing = true; try { if (Coordinator.RestoreAll() is string error) Log.Write("sign-out restore: " + error); } catch (Exception ex) { Log.Write("sign-out restore failed: " + ex); } finally { closing = false; } };
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
         SystemEvents.UserPreferenceChanged += UserPreferenceChanged;
-        if (args.Contains("--smoke"))
+        if (smoke)
         {
             Dispatcher.BeginInvoke(async () =>
             {
-                Panel.ShowAtTray(); await Task.Delay(700);
-                string output = Arg(args, "--smoke")!; Directory.CreateDirectory(output);
-                Panel.Capture(Path.Combine(output, "main.png"));
-                Panel.ShowDetail("backdrop"); await Task.Delay(200); Panel.Capture(Path.Combine(output, "backdrop.png"));
-                OpenSettings("Recording Mode"); await Task.Delay(200); Settings!.Capture(Path.Combine(output, "settings.png"));
-                foreach (var page in new[] { ("Welcome", "welcome.png"), ("About", "about.png"), ("Taskbar & Tray", "taskbar-tray.png") })
-                {
-                    Settings.ShowPage(page.Item1); await Task.Delay(200); Settings.Capture(Path.Combine(output, page.Item2));
-                }
-                Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length }); Quit();
+                try { await SmokeWalk(Arg(args, "--smoke")!); }
+                catch (Exception ex) { Unhandled(ex); }
             });
         }
         else if (args.Contains("--command") || args.Contains("--uri")) Dispatcher.BeginInvoke(() => { string response = Execute(args); Output(args, response); if (args.Contains("--once")) { exitCode = ExitCode(response); Quit(); } });
         else if (!args.Contains("--background")) Dispatcher.BeginInvoke(() => { Panel.ShowAtTray(); if (!Preferences.WelcomeDone) OpenSettings("Welcome"); });
         return Run();
+    }
+    // Walks every view the way a user reaches it, each more than once, and checks the fixes that only show in the
+    // real UI. Any exception, here or anywhere else on the UI thread, ends the process with a non-zero exit code
+    // and no smoke-result.json.
+    async Task SmokeWalk(string output)
+    {
+        static void Expect(bool ok, string what) { if (!ok) throw new InvalidOperationException("Smoke check failed: " + what); }
+        static Task Pause() => Task.Delay(60);
+        Directory.CreateDirectory(output);
+        Panel.ShowAtTray(); await Task.Delay(700);
+        Panel.Capture(Path.Combine(output, "main.png"));
+        Panel.ShowDetail("backdrop"); await Task.Delay(200); Panel.Capture(Path.Combine(output, "backdrop.png"));
+        // Back to the home view, then "Show all switches" and "Show less".
+        Panel.ShowHome(); await Pause(); Expect(Panel.RowCount > 0, "the home view has rows after coming back from a detail view");
+        Panel.ToggleAll(); await Task.Delay(200); Panel.Capture(Path.Combine(output, "main-all.png")); Expect(Panel.RowCount > 0, "Show all has rows");
+        Panel.ToggleAll(); await Pause(); Expect(Panel.RowCount > 0, "Show less has rows");
+        foreach (var d in Catalog.All) for (int pass = 0; pass < 2; pass++) { Panel.ShowDetail(d.Id); await Pause(); Panel.ShowHome(); await Pause(); }
+        string layout = Preferences.Layout;
+        foreach (string choice in new[] { "Tiles", "Compact", "List", layout })
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Preferences.Layout = choice; Panel.ShowHome(); await Pause();
+                // An unavailable switch says why in its row, and the reason is on a control the keyboard can reach.
+                Panel.ShowAtTray();
+                foreach (var d in Catalog.All)
+                {
+                    var state = Coordinator.Read(d.Id); if (state.Error?.Kind != FailureKind.Unavailable || Panel.Row(d.Id) is not { } row) continue;
+                    Expect(row.Caption == state.Error!.Message, $"{d.Id} shows why it is unavailable ({choice})");
+                    Expect(!row.ToggleEnabled && row.OptionsReachable && row.OptionsHelp == state.Error.Message, $"{d.Id}'s reason is reachable by keyboard ({choice})");
+                }
+                Expect(Catalog.All.Any(d => Coordinator.Read(d.Id).Error?.Kind == FailureKind.Unavailable && Panel.Row(d.Id) != null), "at least one unavailable switch was checked");
+            }
+        // A pending change this version does not know: listed with Forget, never opened as a switch, forgettable by any spelling.
+        Coordinator.Journal.Entries.Add(new JournalEntry { Switch = "retiredSwitch", Phase = "applied", Error = "This version of Poise cannot restore this change." });
+        OpenSettings("General"); await Task.Delay(200);
+        Expect(Settings!.HasButton("Forget retiredSwitch") && Settings.HasButton("Try again retiredSwitch"), "Settings offers Try again and Forget for an unknown pending change");
+        Panel.ShowDetail("retiredSwitch"); await Pause();
+        using (var forgot = JsonDocument.Parse(Execute(["--command", "forget", "RETIREDSWITCH"])))
+            Expect(forgot.RootElement.GetProperty("ok").GetBoolean() && Coordinator.Journal.Entries.Count == 0, "the forget command clears an unknown pending change");
+        Expect(!JsonDocument.Parse(Execute(["--uri", "poise://forget/retiredSwitch"])).RootElement.GetProperty("ok").GetBoolean(), "links still cannot forget");
+        // A link must not unlock the keyboard by any route. Uses the real keyboard lock for a moment.
+        string linkGuard;
+        if (Coordinator.Set("keyboardLock", true) is string lockError) { linkGuard = "not exercised: " + lockError; Coordinator.RestoreAll(); }
+        else
+        {
+            foreach (string link in new[] { "poise://restore", "poise://recording-stop", "poise://off/keyboardLock", "poise://toggle/keyboardLock" })
+            {
+                // As if Recording Mode had locked it, so recording-stop is asked to undo it.
+                if (link == "poise://recording-stop") Coordinator.Pending("keyboardLock")!.Owner = "recording";
+                using var reply = JsonDocument.Parse(Execute(["--uri", link]));
+                Expect(Coordinator.Read("keyboardLock").Value?.On == true && Coordinator.Owns("keyboardLock"), link + " leaves the keyboard locked");
+                Expect(!reply.RootElement.GetProperty("ok").GetBoolean(), link + " reports that it did not unlock");
+            }
+            Expect(Coordinator.Set("keyboardLock", false) == null && Coordinator.Read("keyboardLock").Value?.On == false, "the user's own off still unlocks");
+            linkGuard = "exercised";
+        }
+        Notice = "";
+        Expect(Coordinator.Journal.Entries.Count == 0, "the walk leaves nothing pending");
+        string[] pages = ["General", "Shortcuts", "Switches", "Taskbar & Tray", "Recording Mode", "About", "Welcome"];
+        for (int pass = 0; pass < 2; pass++) foreach (string page in pages) { Settings!.ShowPage(page); await Pause(); }
+        OpenSettings("Recording Mode"); await Task.Delay(200); Settings!.Capture(Path.Combine(output, "settings.png"));
+        foreach (var page in new[] { ("Welcome", "welcome.png"), ("About", "about.png"), ("Taskbar & Tray", "taskbar-tray.png"), ("General", "general.png") })
+        {
+            Settings.ShowPage(page.Item1); await Task.Delay(200); Settings.Capture(Path.Combine(output, page.Item2));
+        }
+        Panel.ShowHome(); await Pause();
+        if (failing) return;
+        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard }); Quit();
     }
     void Unhandled(Exception ex)
     {
