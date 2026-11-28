@@ -6,7 +6,7 @@ Written 2026-11-28 on Linux. **The 0.2.1 app has not been built or run on Window
 
 ### Proved by running
 
-- Core regression suite (`tests/Poise.Tests`), run on Linux with the pinned 10.0.403 SDK and `-p:EnableWindowsTargeting=true`: **110 checks passed** (62 existing, unchanged, plus 48 new). It was run after each of the seven commits; every commit builds with 0 warnings and passes.
+- Core regression suite (`tests/Poise.Tests`), run on Linux with the pinned 10.0.403 SDK and `-p:EnableWindowsTargeting=true`: **110 checks passed** (62 existing, unchanged, plus 48 new). It was run after each fix commit and at the branch head; every commit builds with 0 warnings and passes.
 - Each fix was taken out in turn and the suite re-run: the new checks for B2 (reconcile), S1 (timer takeover) and S1 (restore and recording-stop) fail without their fix.
 - New coverage. B2: a change undone outside Poise can be turned on again; a value changed outside becomes the new baseline; an externally chosen "on" is left alone; a failed attempt that changed nothing can be retried; an intact change is not rewritten; ambiguous interrupted changes, unexplained identity changes and partly undone window sets still block. B3: `forget` resolves `recordingResolution` and identifiers from other versions in any letter case, still resolves aliases, refuses unknown names; Try again restores only the named change; a stuck resolution blocks recording until forgotten and recording works afterwards. B5: an unavailable switch's caption is its reason; all other captions are unchanged. B12: which failures are treated as harmless, and that a journal write failure never is. S1: a link's `restore` and `recording-stop` leave the microphone muted and the keyboard locked; a link cannot add, shorten or clear the timer of an existing mute; the user's own restore, stop, off and timer change still work; a link can still mute, with or without a timer, and manage other switches.
 
@@ -21,10 +21,10 @@ Written 2026-11-28 on Linux. **The 0.2.1 app has not been built or run on Window
 
 ### Not run, needs Windows
 
-- **GitHub Actions.** The workflow now triggers on `phase/**` and its actions are pinned to commit SHAs, but no job has ever started for this repository: all seven runs (four on `main` from 2026-11-18, three on `phase/0-stabilize`) end 2-4 seconds after creation with no runner, no steps and no log, for both the `windows-latest` job and the new `ubuntu-latest` job. That points at the account's or repository's Actions settings (for a private repository, usually billing or a spending limit) rather than the workflow. Latest: <https://github.com/yomiade1/poise/actions/runs/46172436066>.
+- **GitHub Actions.** The workflow now triggers on `phase/**` and its actions are pinned to commit SHAs, but no job has ever started for this repository: every run so far (four on `main` from 2026-11-18 and each push to `phase/0-stabilize`) ends within about four seconds of creation with no runner, no steps and no log, for both the `windows-latest` job and the new `ubuntu-latest` job. That points at the account's or repository's Actions settings (for a private repository, usually billing or a spending limit) rather than the workflow. Example: <https://github.com/yomiade1/poise/actions/runs/46172436066>.
 - `Build.ps1 -Test -Publish` on Windows.
 - `tests/Smoke.ps1` (new). It runs the extended `--smoke` walk: home, a detail view, home, Show all, Show less, every switch's options twice, each layout twice, every settings page twice. It checks that an unavailable switch shows its reason in a row and on a keyboard-reachable control, that an unknown pending change is offered Try again and Forget and can be forgotten from the command path, and that `poise://restore`, `recording-stop`, `off` and `toggle` leave the real keyboard lock on. Any unhandled exception ends the process with a non-zero exit code and no `smoke-result.json`. It has never run.
-- `tests/Verify-Release.ps1` (27 assertions with the new smoke check) and the hardware list from 0.2.0 below.
+- `tests/Verify-Release.ps1` (one new assertion for the smoke result) and the hardware list from 0.2.0 below.
 - By hand: Esc and the back button from a detail view; the shelf context menu; Narrator reading an unavailable row; a real `poise://restore` from a browser with the microphone muted.
 
 ## Poise 0.2.0 verification
