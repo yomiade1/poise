@@ -155,9 +155,10 @@ Multiple scenes with migration from Recording Mode; on-screen confirmation, coun
 **Phase 4 — trust and distribution (0.6 → 1.0)**
 Link consent and policy keys (S2, S4); code signing, pinned CI actions, SBOM, checksums; installer that closes and relaunches Poise, with progress; winget manifest; ARM64; optional signed update check; string resources and first localization.
 
-**Decisions needed from you**
+**Decisions (made 2026-11-28)**
 
-1. Direction: adopt the prototype's new shell, or keep the current layout and only restyle it.
-2. Whether "Recording Mode" becomes one of several scenes (the prototype assumes yes).
-3. Whether links should ask by default (recommended) or stay allowed without asking.
-4. Whether to rename the Mac-era identifiers on disk now, with a migration, or keep aliases.
+1. Direction: adopt the prototype's new shell.
+2. Recording Mode becomes one of several scenes (Record, Present, Focus, plus user-created). Existing settings and CLI commands keep working.
+3. `poise://` links ask before changing anything by default; settings offer "allow without asking" and "off".
+4. Rename the Mac-era identifiers on disk (`dock`, `menuBar`, `airPods`, `nightShift`, `trueTone`) with a tested migration. Old names stay accepted as aliases on the CLI and in links. Journals and preferences from 0.1.2 and 0.2.0 must still load. Scheduled for Phase 1 alongside the preference/journal version checks (R5).
+5. Delivery: stacked branches, no pull requests. Each phase is pushed to `phase/N-name`, branched from the previous phase's branch. CI runs on `phase/**` pushes so every phase is built and tested on Windows. Everything is merged to `main` at the end, on the owner's say-so.
