@@ -55,6 +55,15 @@ public static class Catalog
     public static SwitchDefinition Get(string id) => All.First(x => x.Id == id);
     public static SwitchDefinition? Find(string id) => All.FirstOrDefault(x => x.Id == id);
 }
+// The one-line status under a switch's name. An unavailable switch shows why, as text.
+public static class SwitchCaption
+{
+    public static string For(Result<Snapshot> state, JournalEntry? pending, DateTimeOffset now) =>
+        state.Error != null ? state.Error.Message
+        : pending?.Error != null ? "Needs restoration"
+        : pending?.Deadline is DateTimeOffset end ? $"Off in {Math.Max(0, (end - now).TotalMinutes):0} min"
+        : state.Value!.On ? "On" : "";
+}
 public sealed class Preferences
 {
     public int Version { get; set; } = 1;

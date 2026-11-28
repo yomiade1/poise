@@ -20,7 +20,7 @@ public sealed class MainPanel : Window
     // Rebuilt with the home view. An element can have only one parent, so reusing one across rebuilds throws.
     TextBlock counts = null!, recordCaption = null!;
     Button recordButton = null!;
-    readonly Dictionary<string, (CheckBox Toggle, TextBlock Caption)> rows = [];
+    readonly Dictionary<string, (CheckBox Toggle, TextBlock Caption, Button? Options)> rows = [];
     bool refreshing;
     bool all;
     string? detail;
@@ -77,8 +77,8 @@ public sealed class MainPanel : Window
                 var d = Catalog.Get(id); var stack = new StackPanel(); stack.Children.Add(Ui.Icon(d));
                 var label = Ui.Text(d.Name, 12); label.Margin = new Thickness(0, 9, 0, 5); stack.Children.Add(label);
                 var toggle = MakeToggle(id); var caption = Ui.Text("", 10, true); stack.Children.Add(toggle); stack.Children.Add(caption);
-                stack.Children.Add(Ui.Button("Options…", () => ShowDetail(id)));
-                var card = Ui.Card(stack, new Thickness(3)); card.Width = 177; grid.Children.Add(card); rows[id] = (toggle, caption);
+                var options = Ui.Button("Options…", () => ShowDetail(id)); AutomationProperties.SetName(options, d.Name + " options"); stack.Children.Add(options);
+                var card = Ui.Card(stack, new Thickness(3)); card.Width = 177; grid.Children.Add(card); rows[id] = (toggle, caption, options);
             }
             body.Children.Add(grid);
         }
@@ -99,11 +99,12 @@ public sealed class MainPanel : Window
         var toggle = MakeToggle(id); Grid.SetColumn(toggle, 2); grid.Children.Add(toggle);
         var options = Ui.Button("›", () => ShowDetail(id)); options.Padding = new Thickness(7, 3, 7, 3); AutomationProperties.SetName(options, d.Name + " options"); Grid.SetColumn(options, 3); grid.Children.Add(options);
         var context = new ContextMenu(); foreach (var shelf in new[] { "Shown", "Under Show all", "Hidden" }) { var item = new MenuItem { Header = shelf }; item.Click += (_, _) => { app.Preferences.Shelves[id] = shelf; app.SavePreferences(); ShowHome(); }; context.Items.Add(item); } grid.ContextMenu = context;
-        rows[id] = (toggle, caption); return grid;
+        rows[id] = (toggle, caption, options); return grid;
     }
     CheckBox MakeToggle(string id)
     {
         var c = new CheckBox { Style = (Style)app.FindResource("Switch") }; AutomationProperties.SetName(c, Catalog.Get(id).Name);
+        ToolTipService.SetShowOnDisabled(c, true);
         c.Click += (_, _) => { if (!refreshing) app.Toggle(id); }; return c;
     }
     public void Refresh()
@@ -119,9 +120,12 @@ public sealed class MainPanel : Window
                 var state = app.Coordinator.Read(d.Id); if (state.Ok) { available++; if (state.Value!.On) on++; }
                 if (rows.TryGetValue(d.Id, out var row))
                 {
-                    row.Toggle.IsChecked = state.Value?.On == true; row.Toggle.IsEnabled = state.Ok; row.Toggle.ToolTip = state.Error?.Message;
-                    var pending = app.Coordinator.Pending(d.Id);
-                    row.Caption.Text = state.Error != null ? "Options & availability" : pending?.Error != null ? "Needs restoration" : pending?.Deadline is DateTimeOffset end ? $"Off in {Math.Max(0, (end - DateTimeOffset.UtcNow).TotalMinutes):0} min" : state.Value!.On ? "On" : "";
+                    string? reason = state.Error?.Message;
+                    row.Toggle.IsChecked = state.Value?.On == true; row.Toggle.IsEnabled = state.Ok; row.Toggle.ToolTip = reason;
+                    // The reason a switch is unavailable is the row's caption. The detail view already shows it in full.
+                    row.Caption.Text = reason != null && detail != null ? "" : SwitchCaption.For(state, app.Coordinator.Pending(d.Id), DateTimeOffset.UtcNow);
+                    // A disabled toggle cannot take keyboard focus, so the options button beside it also carries the reason.
+                    if (row.Options != null) { row.Options.ToolTip = reason; AutomationProperties.SetHelpText(row.Options, reason ?? ""); }
                 }
             }
             counts.Text = $"{on} on  ·  {available - on} off";
@@ -140,7 +144,7 @@ public sealed class MainPanel : Window
         var heading = new DockPanel { Margin = new Thickness(0, 18, 0, 8) }; heading.Children.Add(Ui.Icon(d, 44));
         var toggle = MakeToggle(id); DockPanel.SetDock(toggle, Dock.Right); heading.Children.Add(toggle); var title = Ui.Text(d.Name, 22); title.FontWeight = FontWeights.SemiBold; heading.Children.Add(title); body.Children.Add(heading);
         body.Children.Add(Ui.Text(d.Description, 13, true));
-        var caption = Ui.Text("", 11, true); body.Children.Add(caption); rows[id] = (toggle, caption);
+        var caption = Ui.Text("", 11, true); body.Children.Add(caption); rows[id] = (toggle, caption, null);
         var state = app.Coordinator.Read(id);
         if (app.Coordinator.Pending(id) is { Error: string problem })
         {

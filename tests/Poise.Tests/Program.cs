@@ -159,6 +159,12 @@ try
     Check(resCoordinator.Retry("keepAwake") == null && !keep.State.On && resCoordinator.Journal.Entries.Single().Switch == "retiredSwitch", "retry restores only the named change");
     Check(resCoordinator.Retry("keepAwake") != null, "retry reports when nothing is pending"); resCoordinator.Forget("retiredSwitch");
 
+    // B5. The caption says why a switch is unavailable; every other caption is unchanged.
+    var captionNow = DateTimeOffset.UtcNow; var on = Result<Snapshot>.Success(new("x", "1", true)); var off = Result<Snapshot>.Success(new("x", "0", false));
+    Check(SwitchCaption.For(Result<Snapshot>.Fail(FailureKind.Unavailable, "Use Windows notification settings."), null, captionNow) == "Use Windows notification settings.", "an unavailable switch shows its reason");
+    Check(SwitchCaption.For(on, new JournalEntry { Error = "x" }, captionNow) == "Needs restoration" && SwitchCaption.For(on, new JournalEntry { Deadline = captionNow.AddMinutes(5) }, captionNow) == "Off in 5 min", "pending captions are unchanged");
+    Check(SwitchCaption.For(on, null, captionNow) == "On" && SwitchCaption.For(off, null, captionNow) == "" && SwitchCaption.For(on, new JournalEntry { Deadline = captionNow.AddMinutes(-3) }, captionNow) == "Off in 0 min", "on and off captions are unchanged");
+
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery and link safety.");
 }
 finally { Directory.Delete(root, true); }
