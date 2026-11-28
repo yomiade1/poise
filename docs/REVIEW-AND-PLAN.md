@@ -1,0 +1,163 @@
+# Poise for Windows — review and plan
+
+Reviewed 2026-11-28 against `main` at `c5cae30` (0.2.0 preview). Scope: `src/Poise.Core`, `src/Poise.Desktop`, `src/Poise.Setup`, tests, build and CI. The marketing site was not reviewed.
+
+**How this was checked.** Every source file was read in full. Nothing was built or run: this review was done on Linux, and the app is WPF. Each finding below is a conclusion from the code, with the path that leads to it. Findings marked *confirm on Windows* are the ones where runtime behaviour should be reproduced before the fix is written.
+
+**Prototype.** The proposed UI is at <https://claude.ai/artifact/9By5REX1bKW4woRkEj4HBK> (flyout, settings window, on-screen feedback).
+
+## Summary
+
+The restoration core is the strongest part of the codebase: intent is journaled before mutation, restoration is identity-checked, and the failure cases are tested. The weak parts are the layer above it.
+
+- The flyout breaks on its most common navigation path (back from a switch's options, and "Show all switches").
+- A toggle refuses to work after the user reverts a change outside Poise.
+- `poise://` links can unmute the microphone through three routes the link filter does not cover.
+- A failed resolution or unknown journal entry cannot be cleared from the UI or the CLI, and then blocks scenes, upgrades and uninstall.
+- All 16 switches are polled synchronously on the UI thread once a second while the flyout is open.
+- The UI is unstyled in most controls, has no feedback outside the flyout, and shows six permanently disabled switches.
+
+## 1. Bugs
+
+### P0 — breaks a main flow
+
+| # | Finding | Where | Why it happens | Fix |
+|---|---|---|---|---|
+| B1 | Returning to the home view throws and leaves the flyout empty. Affects the back button, Esc from a detail view, "Show all switches", changing layout or order in Settings, and the shelf context menu. *Confirm on Windows.* | `MainPanel.cs:64` (`ShowHome`) | `recordCaption`, `recordButton` and `counts` are created once and re-added to a new parent on every `ShowHome`. `body.Children.Clear()` detaches the old card but the old `StackPanel`/`DockPanel` still own those elements, so WPF throws "already the logical child of another element". The handler at `App.cs:133` swallows it and shows the text as a notice. The smoke test never calls `ShowHome` twice, so it passes. | Build views once and switch visibility, or create these elements inside `ShowHome`. Add a smoke step that goes home → detail → home → show all. |
+| B2 | A switch cannot be turned on again after the user undoes Poise's change elsewhere. Example: Hide Other Apps on, alt-tab the windows back, click the toggle → "A previous change needs restoration first". Same for dark mode changed in Windows Settings, a microphone unmuted in Sound settings, or a changed default microphone. | `Coordinator.cs:38-39` | `Set` only reconciles a stale entry when turning off. When turning on with an entry whose `After` no longer matches, it falls through to the error. | In `Set`, run the existing entries through the same reconciliation as `RestoreEntries` first (current == Before → drop; changed externally from a known state → drop), then continue. Add tests for each case. |
+| B3 | A journal entry for `recordingResolution`, or for a switch this version does not know, can never be forgotten. It then blocks every future scene ("Restore the interrupted recording…"), and the installer refuses to upgrade or uninstall. Reachable by undocking or changing the primary monitor during a recording. | `Commands.cs:13`, `App.cs:283`, `MainPanel.cs` `ShowDetail` → `Catalog.Get` throws | `forget` resolves only catalog IDs; the UI path to Forget goes through `Catalog.Get(id)`, which throws for anything else. | Let `forget` accept any ID present in the journal. List pending entries with Retry / Forget in one place that does not depend on the catalog. |
+
+### P1 — wrong behaviour
+
+| # | Finding | Where | Fix |
+|---|---|---|---|
+| B4 | "Until midnight / tomorrow / custom time" is stored as the switch's permanent default duration. Choosing "tomorrow 09:00" once makes every later toggle run for that many minutes. | `MainPanel.cs:198` (`SetUntil` writes `Preferences.Minutes`) | Apply an absolute deadline to the current entry only; keep relative presets as the default. |
+| B5 | The reason a switch is disabled is never shown: the tooltip is set on a disabled control, which WPF does not display, and the control cannot take keyboard focus. | `MainPanel.cs:122` | Show the reason as the row caption; keep the row focusable. |
+| B6 | Settings opens 840×700 and centres. On a 1366×768 display at 125% (1093×614 effective) the window is taller than the screen and its title bar can be off-screen. | `SettingsWindow.cs:20` | Clamp to the work area on open; lower the minimum size; make the layout reflow (see prototype). |
+| B7 | The flyout is positioned with the DPI transform of the monitor it was last on, not the one it is moving to. On mixed-DPI setups it lands in the wrong place or at the wrong size. *Confirm on Windows.* | `MainPanel.cs` `ShowAtTray` | Use `GetDpiForMonitor` for the target monitor; position with `SetWindowPos` in pixels. |
+| B8 | Hotkey registration failures at startup are discarded, so a conflicting shortcut silently does nothing. `Shift+A` or `Alt+A` is accepted as a global hotkey and would swallow ordinary typing. Function keys are rejected. | `App.cs:121`, `Commands.cs:73` | Surface conflicts; require Ctrl, Alt or Win; allow F1–F24. |
+| B9 | The backdrop is click-through. Clicking what looks like empty backdrop activates a hidden window underneath, which then jumps in front. | `Overlays.cs:66` (`WS_EX_TRANSPARENT` applied to both overlays) | Keep click-through for the spotlight only. |
+| B10 | The backdrop follows focus with up to 1.25 s lag, because it polls `LastForeground`, which the app updates once a second. | `Overlays.cs:30`, `App.cs:122` | `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`. |
+| B11 | Choosing a picture closes the flyout while the file dialog is open (the dialog is not a WPF owned window, so `Deactivated` hides the panel). The `MessageBox` in "Forget this change" has the same effect. | `MainPanel.cs:46` | Suppress auto-hide while a modal is open. |
+| B12 | `DispatcherUnhandledException` marks every exception handled and continues. This is what hides B1, and it would also hide a failed journal write. | `App.cs:133` | Log, tell the user, and for anything not known to be benign, restore and exit. |
+| B13 | A picture that fails to decode (WebP without the codec, a corrupt file) silently falls back to a gradient. | `Overlays.cs` `OnRender` | Report the failure on the backdrop options page. |
+
+### P2 — reliability and performance
+
+| # | Finding | Fix |
+|---|---|---|
+| R1 | While the flyout is visible, every switch is read once a second on the UI thread: two Core Audio enumerations, `EnumWindows`, `EnumDisplayDevices`, and a `Process.GetProcessById` per tracked window. A slow audio service freezes the panel. `status` over the pipe does the same. | Move reads to a background worker with a cached snapshot. Subscribe to changes instead of polling (`IMMNotificationClient`, `IAudioEndpointVolumeCallback`, WinEvent hooks, registry notify). |
+| R2 | Hide Other Apps sleeps on the UI thread for up to 1 s waiting for windows to settle. Elevated windows cannot be minimized by a non-elevated process, so they always hit the full wait and then report "Windows did not confirm". | Run off the UI thread; detect elevated windows and skip them with a clear note. |
+| R3 | The spotlight redraws a full-screen layered WPF window per monitor at 60 Hz. Layered WPF windows are composed in software; expect high CPU at 4K. *Measure on Windows.* | Move a small window or a region with the pointer, or render with DirectComposition. |
+| R4 | A notice is one string that stays until something overwrites it ("Everything restored." stays for hours). Errors raised while the flyout is closed (timer restore failures, refused links) are never seen. | Replace with typed, timed messages plus toasts for anything that needs attention. |
+| R5 | Preferences have a `Version` field that is never checked. A null `Before`/`After` in a hand-edited journal entry crashes startup. | Validate and migrate on load. |
+| R6 | A crash leaves the microphone muted, taskbar hidden and theme changed until Poise is started again. | Register a restart with `RegisterApplicationRestart`, and offer recovery at next sign-in even when "start with Windows" is off. |
+
+## 2. Security
+
+No remote attack surface was found: there is no network code, the pipe is current-user only with bounded frames, the installer validates paths, names and hashes, and link launches refuse extra arguments. The findings are about the `poise://` handler, which any web page or document can trigger.
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| S1 | High | **Links can unmute the microphone.** The filter blocks `off/microphone` and `toggle/microphone`, but `poise://restore` and `poise://recording-stop` both restore a muted microphone, and `poise://on/microphone?minutes=1` on an already-muted microphone takes the "manual takeover" branch and replaces the deadline, so it unmutes a minute later. The README and the in-app copy state this cannot happen. (`Commands.cs:20`, `Coordinator.cs` takeover branch.) | When a command comes from a link: skip microphone and keyboard-lock entries during restore and scene stop, and never shorten or clear an existing deadline. Add tests for all three routes. |
+| S2 | Medium | Links act with no consent. A page can minimize every window, cover the screen, change the display resolution (`recording-start`), switch theme, or cancel a keep-awake timer. Browsers prompt before opening a protocol link, but that prompt does not say what will happen. | Ask before a link changes anything, naming the action (see prototype); offer "allow without asking" and "off". Rate-limit. |
+| S3 | Low | Unsigned binaries, manual updates, and CI actions pinned by tag. | Sign both executables, pin actions by commit SHA, publish checksums and an SBOM, add a signed update check that is off by default for managed installs. |
+| S4 | Low | No way for an administrator to restrict the app. | Read policy from `HKLM\Software\Policies\Poise`: disable links, disable keyboard lock, disable automation, lock settings. |
+| S5 | Info | The diagnostic report and log can include device and file names. The copy already says so; keep it. | — |
+
+## 3. Functionality and feature gaps
+
+**Half-present today**
+
+- Six of sixteen switches are placeholders that can never be turned on (Tray Icons, Night light, Adaptive Color, Do Not Disturb, Headphones, Screen Saver). They are listed as switches, counted as "off", and offered as Recording Mode checkboxes. Identifiers and aliases still carry the Mac names (`dock`, `menuBar`, `airPods`, `nightShift`, `trueTone`).
+- One preset only. Recording, presenting and focus need different sets.
+- No feedback when a hotkey fires, a timer ends, or a countdown runs with the flyout closed.
+- Nothing outside the flyout shows that the microphone is muted or a scene is on. The tray icon never changes.
+- Kept apps are typed as process names in a text box.
+- Backdrop, spotlight and resolution cannot be aimed at a chosen display.
+- Upgrading requires quitting Poise by hand first.
+- English only; every string is inline in code.
+
+**Recommended additions, in priority order**
+
+1. Scenes: several named presets, each with its own switches, shortcut, countdown and time limit. Recording Mode becomes the first scene.
+2. On-screen confirmation and countdown; a tray icon that reflects state.
+3. A recovery centre: every pending change, with Retry and Forget, independent of the catalog.
+4. Running-app picker for kept apps; per-display targeting.
+5. Link consent and enterprise policy (S2, S4).
+6. Signed installer that closes and relaunches Poise, a winget manifest, and an ARM64 build.
+7. Localization: move strings to resources; test with pseudo-localization and RTL.
+8. Opt-in triggers: start a scene when a chosen app starts or a display is duplicated. Always shown, always cancellable.
+
+Not recommended: driving Night light or Do Not Disturb through undocumented registry blobs or WNF state. These break between Windows builds. Offer them as shortcuts into Windows Settings.
+
+## 4. UI and UX
+
+**What is wrong today**
+
+- *It does not look like a finished Windows app.* Only buttons, switches and combo boxes are styled. Scrollbars, sliders, checkboxes, text boxes, context menus, tooltips, message boxes, the tray menu, the keyboard-lock window and the installer all use defaults, several of them light controls on a dark surface. Icons are Unicode characters (▦ ☕ ♩) that depend on font fallback. The logo is the letter "P".
+- *Hierarchy.* Sixteen identical rows in one flat list, six of them dead. Quit sits beside Restore at the same weight. Keep Awake's options show three overlapping timer controls.
+- *Wording.* The flyout is called the panel, the dropdown and the flyout in different places. "Start Learning Again" and "Under Show all" do not explain themselves.
+- *Saving.* Some settings apply at once and others need "Save shortcuts", "Save kept apps" or "Set time limit". Confirmations are message boxes.
+- *Settings navigation* is a column of buttons with no selected state.
+- *No motion, depth or material.* The flyout is a transparent layered window: no shadow, no system backdrop, no open or close transition.
+
+**Accessibility**
+
+- Light theme: the lime accent used for focus rings and the selected state has about 1.4:1 contrast on white. The switch track, panel border and keyboard-lock window are hard-coded dark values.
+- High contrast themes are ignored.
+- Caption text is 10–11 px.
+- Errors are not announced (no live region). There are no headings, no selected state in navigation, and sliders and color fields have no accessible names.
+- The shelf menu is right-click only. Reordering by drag starts on any mouse movement and shows no drop target.
+- Decorative glyphs are exposed to screen readers.
+
+**Direction: a new one, on the same foundations**
+
+Keep the model (switches, scenes, journaled restore). Replace the presentation with a Windows 11–native flyout rather than polishing a port of a Mac menu-bar panel.
+
+- *One accent, used for state.* A switch that is on fills its icon tile and its track. Off is quiet. Colour stops being decoration and starts answering "what is Poise changing right now?".
+- *Scenes first.* A scene picker and one primary Start/Stop button at the top, with a plain sentence saying what will change.
+- *Grouped switches* (Screen, Pointer and keyboard, Sound, Power) with a caption that carries state: "On · Record scene", "On · off in 2 h", "Needs restoring".
+- *Windows-managed items leave the list* and become a row of shortcuts.
+- *Status in the header, Restore in the footer* with a count. Quit moves to the tray menu.
+- *Problems appear where you are*, with Retry and Forget attached.
+- *Feedback off-panel:* confirmation pill, countdown, keyboard-lock progress, link consent, themed tray menu.
+- *Settings:* navigation with a selected state that collapses to a wrapped bar when narrow; every setting saves on change; shortcuts are captured by pressing them; kept apps are chips with a running-app picker.
+- *Themes:* dark, light and high contrast from one token set. All text is at least 4.5:1, control boundaries at least 3:1, focus always visible, targets at least 44 px in the flyout.
+
+Implementation notes for WPF: Segoe Fluent Icons for glyphs; `DwmSetWindowAttribute` for rounded corners, shadow and the Mica/Acrylic system backdrop instead of `AllowsTransparency`; one resource dictionary of tokens swapped per theme; `SystemParameters.HighContrast` mapped to system colors; full control templates for scrollbar, slider, checkbox, radio, text box, menu and tooltip; XAML views with view-models in place of code-built trees, so views are built once (this also removes B1 by construction).
+
+## 5. Plan
+
+Each phase ships on its own and leaves the app releasable. Nothing in a later phase is needed to make an earlier one safe.
+
+**Regression guard (applies to every phase)**
+
+- Before changing behaviour, add a test that pins the current correct behaviour next to the one being fixed.
+- Extend the core suite for B2, B3, B4, S1. These need no Windows APIs.
+- Add a UI smoke walk that visits every view twice and fails on any unhandled exception (catches B1-class bugs). Capture screenshots per theme and at 100/150/200% and diff them in CI.
+- Add UI Automation checks: every interactive element has a name and role, tab order is complete, no element is keyboard-unreachable.
+- Journal and preference formats stay readable by the previous version until 1.0; add a version check and migration tests with fixture files from 0.1.2 and 0.2.0.
+- Keep `Verify-Release.ps1` green on a real Windows 11 machine for each release, and run the hardware list in `VALIDATION.md` once per phase.
+
+**Phase 0 — stop the bleeding (0.2.1, about a week)**
+B1, B2, B3, B5, B12, S1. No visual change. Tests first for each.
+
+**Phase 1 — reliability (0.3)**
+R1, R2, R4, R5, R6; B4, B6, B7, B8, B9, B10, B11, B13. Background state snapshot and event subscriptions; typed notifications; DPI-correct placement.
+
+**Phase 2 — new UI shell (0.4)**
+Token-based theme (dark, light, high contrast), full control templates, XAML views, system backdrop and corners, Fluent icons. Flyout and settings rebuilt to the prototype. Reclassify Windows-managed items. Auto-save everywhere. Accessibility pass against WCAG 2.2 AA with Narrator and NVDA.
+
+**Phase 3 — scenes and feedback (0.5)**
+Multiple scenes with migration from Recording Mode; on-screen confirmation, countdown and keyboard-lock progress; state-aware tray icon and themed tray menu; recovery centre; running-app picker; per-display targeting.
+
+**Phase 4 — trust and distribution (0.6 → 1.0)**
+Link consent and policy keys (S2, S4); code signing, pinned CI actions, SBOM, checksums; installer that closes and relaunches Poise, with progress; winget manifest; ARM64; optional signed update check; string resources and first localization.
+
+**Decisions needed from you**
+
+1. Direction: adopt the prototype's new shell, or keep the current layout and only restyle it.
+2. Whether "Recording Mode" becomes one of several scenes (the prototype assumes yes).
+3. Whether links should ask by default (recommended) or stay allowed without asking.
+4. Whether to rename the Mac-era identifiers on disk now, with a migration, or keep aliases.
