@@ -176,7 +176,43 @@ try
     Exception? journalError = null; try { prefsFail.Set("keepAwake", true); } catch (Exception ex) { journalError = ex; }
     Check(journalError != null && !Failures.IsBenign(journalError), "a journal that cannot be written is never benign");
 
-    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery and link safety.");
+    // S1. A command that came from a poise:// link never unmutes the microphone or unlocks the keyboard.
+    (Coordinator C, Fake Mic, Fake Keys, Fake Awake) Guarded(string name)
+    {
+        var gstore = new FileStore(Path.Combine(root, name)); var mic = new Fake(gstore, "microphone"); var keys = new Fake(gstore, "keyboardLock"); var awake = new Fake(gstore);
+        return (new Coordinator(gstore, new Preferences { Recording = ["microphone", "keepAwake"], Countdown = false }, [mic, keys, awake]), mic, keys, awake);
+    }
+    var g = Guarded("link-restore");
+    g.C.Set("microphone", true); g.C.Set("keyboardLock", true); g.C.Set("keepAwake", true);
+    Check(g.C.RestoreAll(fromLink: true) != null && g.Mic.State.On && g.Keys.State.On && !g.Awake.State.On && g.C.Journal.Entries.Count == 2, "a link restore leaves the microphone muted and the keyboard locked, and restores the rest");
+    Check(g.C.RestoreAll() == null && !g.Mic.State.On && !g.Keys.State.On && g.C.Journal.Entries.Count == 0, "the user's own restore still unmutes and unlocks");
+    g = Guarded("link-stop");
+    g.C.StartRecording();
+    Check(g.Mic.State.On && g.Awake.State.On && g.C.StopRecording(fromLink: true) != null && g.Mic.State.On && !g.Awake.State.On && !g.C.Journal.Recording, "a link recording-stop leaves the microphone muted");
+    Check(g.C.Journal.Entries.Single() is { Switch: "microphone", Owner: "manual", Deadline: null }, "the kept mute becomes an ordinary manual change");
+    Check(g.C.StartRecording() == null && g.C.StopRecording() == null && g.Mic.State.On, "the kept mute does not block the next recording and survives its stop");
+    Check(g.C.Set("microphone", false) == null && !g.Mic.State.On && g.C.Journal.Entries.Count == 0, "the user can still unmute");
+    g.C.StartRecording();
+    Check(g.C.StopRecording() == null && !g.Mic.State.On && g.C.Journal.Entries.Count == 0, "the user's own recording stop still unmutes");
+    g = Guarded("link-deadline");
+    g.C.Set("microphone", true);
+    Check(g.C.Set("microphone", true, minutes: 1, fromLink: true) == null && g.C.Journal.Entries.Single().Deadline == null, "a link cannot add a deadline to an existing mute");
+    g.C.Tick(DateTimeOffset.UtcNow.AddMinutes(5)); Check(g.Mic.State.On, "the microphone is still muted after the link's deadline would have passed");
+    g.C.SetDeadline("microphone", 60); var micEnd = g.C.Journal.Entries.Single().Deadline;
+    Check(g.C.Set("microphone", true, minutes: 1, fromLink: true) == null && g.C.Journal.Entries.Single().Deadline == micEnd && g.C.Set("microphone", true, fromLink: true) == null && g.C.Journal.Entries.Single().Deadline == micEnd, "a link cannot shorten or clear an existing deadline");
+    Check(g.C.Set("microphone", false, fromLink: true) != null && g.C.Set("keyboardLock", false, fromLink: true) != null && g.Mic.State.On, "a link cannot unmute or unlock directly");
+    g.C.StartRecording(); g.C.StopRecording(fromLink: true);
+    Check(g.C.Journal.Entries.Single() is { Switch: "microphone", Owner: "manual" } && g.C.Journal.Entries.Single().Deadline == micEnd, "a link recording-stop leaves a user-owned mute and its timer untouched");
+    Check(g.C.Set("microphone", true, minutes: 30) == null && g.C.Journal.Entries.Single().Deadline > micEnd!.Value.AddMinutes(-31) && g.C.Journal.Entries.Single().Deadline < micEnd, "the user can still change the timer of an existing mute");
+    g.C.RestoreAll();
+    // Adjacent behaviour that must not change: a link can still mute, with or without a timer, and manage other switches.
+    Check(g.C.Set("microphone", true, minutes: 10, fromLink: true) == null && g.Mic.State.On && g.C.Journal.Entries.Single().Deadline != null, "a link can still mute the microphone with a timer");
+    g.C.Tick(DateTimeOffset.UtcNow.AddMinutes(11)); Check(!g.Mic.State.On && g.C.Journal.Entries.Count == 0, "a mute the link itself made ends with its own timer");
+    g.C.Set("keepAwake", true);
+    Check(g.C.Set("keepAwake", true, minutes: 5, fromLink: true) == null && g.C.Journal.Entries.Single().Deadline != null && g.C.Set("keepAwake", false, fromLink: true) == null && !g.Awake.State.On, "a link can still time and turn off other switches");
+    g.C.Set("keepAwake", true);
+    Check(g.C.RestoreAll(fromLink: true) == null && !g.Awake.State.On && g.C.Journal.Entries.Count == 0, "a link restore with nothing guarded succeeds quietly");
+    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }
 

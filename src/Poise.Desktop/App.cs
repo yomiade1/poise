@@ -299,7 +299,7 @@ public sealed class DesktopApp : Application
                 if (id is null) throw new ArgumentException("Unknown switch identifier.");
                 int minutes = 0; if (Arg(args, "--minutes") is string value && (!int.TryParse(value, out minutes) || minutes < 0 || minutes > Commands.MaxMinutes)) throw new ArgumentException($"Minutes must be 0 through {Commands.MaxMinutes}.");
                 var state = Coordinator.Read(id!); if (!state.Ok) error = state.Error!.Message;
-                else error = Coordinator.Set(id!, command == "toggle" ? !state.Value!.On : command == "on", minutes: minutes);
+                else error = Coordinator.Set(id!, command == "toggle" ? !state.Value!.On : command == "on", minutes: minutes, fromLink: fromLink);
             }
             else switch (command)
             {
@@ -309,8 +309,9 @@ public sealed class DesktopApp : Application
                     int? limit = null;
                     if (Arg(args, "--minutes") is string duration) { if (!int.TryParse(duration, out int n) || n < 0 || n > Commands.MaxMinutes) throw new ArgumentException($"Minutes must be 0 through {Commands.MaxMinutes}."); limit = n; }
                     error = Coordinator.StartRecording(limit); break;
-                case "recording-stop": error = Coordinator.StopRecording(); break;
-                case "restore": error = Coordinator.RestoreAll(); break;
+                // From a link, these leave the microphone muted and the keyboard locked.
+                case "recording-stop": error = Coordinator.StopRecording(fromLink); break;
+                case "restore": error = Coordinator.RestoreAll(fromLink); break;
                 case "forget":
                     // Any identifier in the journal, not only this version's switches.
                     if (string.IsNullOrEmpty(named) || named.StartsWith("--")) throw new ArgumentException("Name the switch whose pending change Poise should forget.");

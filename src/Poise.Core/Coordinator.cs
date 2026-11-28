@@ -27,18 +27,24 @@ public sealed class Coordinator
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw new SettingsSaveException(ex); }
         Changed?.Invoke();
     }
+    // Switches a poise:// link may turn on but must never turn off, directly or as a side effect.
+    public static readonly IReadOnlySet<string> LinkGuarded = new HashSet<string> { "microphone", "keyboardLock" };
+    const string LinkRefusal = "Links cannot unmute the microphone or unlock the keyboard. Use the Poise window.";
     void Save() { store.Save("journal.json", Journal); Changed?.Invoke(); }
     static DateTimeOffset? DeadlineFor(int minutes) => minutes > 0 ? DateTimeOffset.UtcNow.AddMinutes(minutes) : null;
-    public string? Set(string id, bool on, string owner = "manual", int minutes = 0)
+    public string? Set(string id, bool on, string owner = "manual", int minutes = 0, bool fromLink = false)
     {
         if (!adapters.TryGetValue(id, out var adapter)) return "Unknown switch.";
+        bool guarded = fromLink && LinkGuarded.Contains(id);
+        if (guarded && !on) return LinkRefusal;
         var existing = Journal.Entries.Where(e => e.Switch == id).ToArray();
         if (existing.Length > 0)
         {
             if (existing.All(e => e.Phase == "applied" && e.After.On == on) && Read(id).Value == existing.Last().After)
             {
                 // An explicit manual request takes ownership without losing the original restore state.
-                if (owner == "manual") foreach (var e in existing) { e.Owner = owner; e.Deadline = DeadlineFor(minutes); }
+                // A link must not do this to the microphone or keyboard lock: replacing the timer would end the change early.
+                if (owner == "manual" && !guarded) foreach (var e in existing) { e.Owner = owner; e.Deadline = DeadlineFor(minutes); }
                 Save(); return null;
             }
             if (!on || existing.All(e => e.Before.On == on)) return RestoreEntries(existing.Reverse());
@@ -85,6 +91,19 @@ public sealed class Coordinator
             if (undone || replaced) { Remove(entry); dropped = true; }
         }
         if (dropped) Save();
+    }
+    // What a link asked to restore, minus the microphone and keyboard lock. Those stay as they are, become
+    // ordinary manual changes, and the returned note tells the user.
+    string? RestoreForLink(IEnumerable<JournalEntry> entries)
+    {
+        var all = entries.ToArray(); var kept = all.Where(e => LinkGuarded.Contains(e.Switch)).ToArray();
+        string? error = RestoreEntries(all.Except(kept));
+        if (kept.Length == 0) return error;
+        foreach (var e in kept) e.Owner = "manual";
+        Save();
+        string names = string.Join(" and ", kept.Select(e => Catalog.All.FirstOrDefault(d => d.Id == e.Switch)?.Name ?? e.Switch).Distinct());
+        string note = $"{names} stayed on. {LinkRefusal}";
+        return error == null ? note : error + "\n" + note;
     }
     // Tries again to restore one switch's pending changes. Works for any identifier in the journal.
     public string? Retry(string id)
@@ -159,10 +178,11 @@ public sealed class Coordinator
         }
         return failures.Count == 0 ? null : string.Join("\n", failures);
     }
-    public string? StopRecording()
+    public string? StopRecording(bool fromLink = false)
     {
         Journal.Recording = false; Journal.RecordingEnd = null; Journal.RecordingStart = null; Save();
-        return RestoreEntries(Journal.Entries.Where(e => e.Owner == "recording").Reverse());
+        var owned = Journal.Entries.Where(e => e.Owner == "recording").Reverse();
+        return fromLink ? RestoreForLink(owned) : RestoreEntries(owned);
     }
     public void ExtendRecording(int minutes)
     {
@@ -198,10 +218,11 @@ public sealed class Coordinator
         }
         return errors.Count == 0 ? null : string.Join("\n", errors);
     }
-    public string? RestoreAll()
+    public string? RestoreAll(bool fromLink = false)
     {
         Journal.Recording = false; Journal.RecordingEnd = null; Journal.RecordingStart = null; Save();
-        return RestoreEntries(Journal.Entries.AsEnumerable().Reverse());
+        var all = Journal.Entries.AsEnumerable().Reverse();
+        return fromLink ? RestoreForLink(all) : RestoreEntries(all);
     }
     public bool Owns(string id) => Journal.Entries.Any(e => e.Switch == id);
     public JournalEntry? Pending(string id) => Journal.Entries.LastOrDefault(e => e.Switch == id);
