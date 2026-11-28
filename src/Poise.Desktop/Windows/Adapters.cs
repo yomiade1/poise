@@ -24,7 +24,9 @@ internal abstract class Adapter(string id) : ISwitchAdapter
     {
         try { return Result<T>.Success(call()); }
         catch (UnauthorizedAccessException ex) { return Result<T>.Fail(FailureKind.Permission, ex.Message); }
-        catch (Exception ex) when (ex is Win32Exception or COMException or InvalidOperationException or IOException or ArgumentException or NotSupportedException or JsonException)
+        // InvalidCastException is how a COM object reports that it lacks an interface (some audio drivers).
+        // Unhandled exceptions now end the app, so a failed native read must stay a failed read.
+        catch (Exception ex) when (ex is Win32Exception or COMException or InvalidCastException or InvalidOperationException or IOException or ArgumentException or NotSupportedException or JsonException)
         { return Result<T>.Fail(FailureKind.Native, ex.Message); }
     }
 }

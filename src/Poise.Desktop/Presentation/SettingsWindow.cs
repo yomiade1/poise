@@ -68,8 +68,16 @@ public sealed class SettingsWindow : Window
             string? current = key?.GetValue("Poise") as string;
             Check("Open Poise at login", current == command, enabled =>
             {
-                using var run = Registry.CurrentUser.CreateSubKey(runPath);
-                if (enabled) run.SetValue("Poise", command); else if (run.GetValue("Poise") as string == command) run.DeleteValue("Poise", false);
+                // A policy can deny this key. Nothing Poise tracks depends on it, so say so instead of failing.
+                try
+                {
+                    using var run = Registry.CurrentUser.CreateSubKey(runPath);
+                    if (enabled) run.SetValue("Poise", command); else if (run.GetValue("Poise") as string == command) run.DeleteValue("Poise", false);
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+                {
+                    MessageBox.Show(this, "Windows did not let Poise change this setting.\n\n" + ex.Message, "Poise"); ShowPage(page);
+                }
             });
             // The entry stores this copy's path. Say so when it points at another copy, such as a moved or ZIP copy.
             if (current != null && current != command) Text("Login currently opens a different copy of Poise: " + current + ". Turn this on to use this copy instead.");
