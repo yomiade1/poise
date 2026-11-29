@@ -213,7 +213,7 @@ Token-based theme (dark, light, high contrast), full control templates, XAML vie
 **Phase 3 — scenes and feedback (0.5)**
 Multiple scenes with migration from Recording Mode; on-screen confirmation, countdown and keyboard-lock progress; state-aware tray icon and themed tray menu; recovery centre; running-app picker; per-display targeting.
 
-*Status, 2026-11-29: complete on `phase/3-scenes` except one part of per-display targeting (a scene's resolution on a display other than the primary one); green on Windows CI (PHASE3_RUN, commit `PHASE3_SHA`). Not yet run by hand, and not yet seen in a real notification area, on a second display, or heard with a screen reader.*
+*Status, 2026-11-29: complete on `phase/3-scenes` except one part of per-display targeting (a scene's resolution on a display other than the primary one); green on Windows CI (<https://github.com/yomiade1/poise/actions/runs/46224462545>, commit `540ebf2`, the last code commit; later commits on the branch change documents only). Not yet run by hand, and not yet seen in a real notification area, on a second display, or heard with a screen reader.*
 
 | Item | Commit | State | How it was checked |
 |---|---|---|---|
@@ -225,9 +225,10 @@ Multiple scenes with migration from Recording Mode; on-screen confirmation, coun
 | Recovery list | `d140348` | Done | 4 core checks on the lines; on Windows CI a failed display change, a healthy change and an unknown identifier listed with their buttons; Restore now and Forget. |
 | Kept apps by name and icon | `d140348` | Done | 2 core checks; on Windows CI the one app with a window on the runner was added by name, kept by process name, and removed. |
 | Per-display targeting | `d140348` | Backdrop and spotlight done; scene resolution not | 7 core checks on the choice and its fallback; on Windows CI primary, pointer, all, and a chosen display that does not exist, on a runner with one display. |
+| Tray icons with a badge redrawn; a clipped display label shortened | `d247979` | Done | Found in the screenshots of `a0075f1`; the redrawn icons were looked at in the screenshots of `d247979`. |
 | Plain error sentences; sliding knob | `d140348` | Done | 4 core checks; on Windows CI no unavailable switch's caption reads like a system error and the detail is on its options page; the knob's position, and a slide sampled part-way. |
 
-| Decision 8: Tiles removed | see the head commit | Done | 5 core checks written first and seen to fail, on a settings file saved by 0.4.0's own code with Tiles chosen (`fixtures/0.4.0-tiles`); the smoke walk no longer shows Tiles and asserts the two layouts. |
+| Decision 8: Tiles removed | `540ebf2` | Done | 5 core checks written first and seen to fail, on a settings file saved by 0.4.0's own code with Tiles chosen (`fixtures/0.4.0-tiles`); the smoke walk no longer shows Tiles and asserts the two layouts. |
 
 - The core suite went from 272 to 371 checks.
 - **Existing checks edited for decision 8: three**, each of which loaded a file saying `Layout: "Tiles"` and expected Tiles back; each now expects List, which is the migration. They are the 0.1.2 fixture's "settings that were not renamed are unchanged" (its expected layout), "a settings file with no version is treated as the first scheme…", and the 0.3.0 fixture's "settings load with every value". The check that recovers a malformed file from its backup reads the backup raw and still sees Tiles; it is unchanged. Smoke steps changed: the two loops over layouts no longer include Tiles (so no `flyout-tiles` screenshots), and one step asserts that the layouts are List and Compact and that Tiles loads as List.
