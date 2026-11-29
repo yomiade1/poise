@@ -13,9 +13,12 @@ namespace Poise;
 // What the settings window shows. Every setting is written the moment it changes; there is no Save button
 // anywhere. What happened is said in the message line at the bottom of the window.
 
-public sealed record SettingsPage(string Name, string Glyph, string Lead, bool Listed = true)
+// Name is what the page is called in code, links and commands, and never changes; Title is what it is called on screen.
+public sealed record SettingsPage(string Name, string Glyph, string TitleKey, string LeadKey, bool Listed = true)
 {
-    public override string ToString() => Name;
+    public string Title => T.S(TitleKey);
+    public string Lead => T.S(LeadKey);
+    public override string ToString() => Title;
 }
 // A change waiting to be restored. Works for anything in the journal, including a resolution change and
 // switches from another version, so nothing here may depend on the entry being in the catalog.
@@ -29,9 +32,9 @@ public sealed class PendingChange : Observable
         SettingsLink = SwitchLook.RestoreIn(Id);
         Open = new Command(() => { app.Flyout.ShowDetail(Id); app.Flyout.ShowAtTray(); });
         OpenWindows = new Command(() => { if (SettingsLink != null) app.OpenLink(SettingsLink); });
-        Retry = new Command(() => { string? error = app.Coordinator.Retry(Id); app.Report(error, "Restored."); owner.Say(error ?? Name + " was restored.", error != null); owner.RefreshPending(); });
+        Retry = new Command(() => { string? error = app.Coordinator.Retry(Id); app.Report(error, T.S("SettingsVm.Pending.Restored")); owner.Say(error ?? T.F("SettingsVm.Said.Restored", Name), error != null); owner.RefreshPending(); });
         Forget = new Command(() => Confirming = true); Keep = new Command(() => Confirming = false);
-        Confirm = new Command(() => { string? error = app.Coordinator.Forget(Id); app.Report(error, "Forgotten. Poise no longer tracks this change."); owner.Say(error ?? $"Forgotten. Poise no longer tracks {Name}.", error != null); owner.RefreshPending(); });
+        Confirm = new Command(() => { string? error = app.Coordinator.Forget(Id); app.Report(error, T.S("SettingsVm.Pending.Forgotten")); owner.Say(error ?? T.F("SettingsVm.Said.Forgotten", Name), error != null); owner.RefreshPending(); });
     }
     public string Id { get; }
     public string Name { get; }
@@ -43,11 +46,11 @@ public sealed class PendingChange : Observable
     public bool CanOpen { get; }
     public string? SettingsLink { get; }
     public bool HasSettingsLink => SettingsLink != null;
-    public string OpenName => Name + " options";
-    public string RetryName => "Try again " + Name;
-    public string RestoreName => "Restore " + Name + " now";
-    public string ForgetName => "Forget " + Name;
-    public string WindowsName => "Open Windows Settings for " + Name;
+    public string OpenName => T.F("SettingsVm.Pending.OpenName", Name);
+    public string RetryName => T.F("SettingsVm.Pending.RetryName", Name);
+    public string RestoreName => T.F("SettingsVm.Pending.RestoreName", Name);
+    public string ForgetName => T.F("SettingsVm.Pending.ForgetName", Name);
+    public string WindowsName => T.F("SettingsVm.Pending.WindowsName", Name);
     public string ConfirmText => Attention.Question;
     public ICommand Open { get; }
     public ICommand OpenWindows { get; }
@@ -62,7 +65,7 @@ public sealed class PendingChange : Observable
 public sealed class RecordingMember(DesktopApp app, SettingsViewModel owner, SwitchDefinition definition, string reason) : Observable
 {
     public string Id => definition.Id;
-    public string Name => definition.Name;
+    public string Name => Catalog.Title(definition.Id);
     // Why the switch cannot be used: policy's reason first, otherwise what the PC said when Settings opened.
     public string Reason => app.Policy.SwitchRefusal(definition.Id) ?? reason;
     public void Changed() { Raise(nameof(Included)); Raise(nameof(Reason)); }
@@ -73,7 +76,7 @@ public sealed class RecordingMember(DesktopApp app, SettingsViewModel owner, Swi
         {
             if (value == Included) return; var scene = owner.Editing;
             if (value) scene.Switches.Add(definition.Id); else scene.Switches.RemoveAll(x => x == definition.Id);
-            app.SavePreferences(); app.Refresh(); Raise(); owner.Say(value ? $"The {scene.Name} scene now turns on {definition.Name}." : $"The {scene.Name} scene no longer turns on {definition.Name}.");
+            app.SavePreferences(); app.Refresh(); Raise(); owner.Say(T.F(value ? "SettingsVm.Said.SceneTurnsOn" : "SettingsVm.Said.SceneNoLongerTurnsOn", scene.Name, Name));
         }
     }
 }
@@ -90,11 +93,11 @@ public sealed class KeptApp(string process, string name, System.Windows.Media.Im
     // The process name, which is what is stored and what a typed name is.
     public string Name => process;
     public string Shown => name;
-    public string Tip => name == process ? process : $"{name} ({process})";
+    public string Tip => name == process ? process : T.F("SettingsVm.Kept.Tip", name, process);
     public System.Windows.Media.ImageSource? Picture => picture;
     public bool HasPicture => picture != null;
     public bool NoPicture => picture == null;
-    public string RemoveName => "Remove " + name;
+    public string RemoveName => T.F("SettingsVm.Kept.RemoveName", name);
     public ICommand Remove { get; } = new Command(() => remove(process));
 }
 // An action the user chose "Always allow this action" for, on the Links and automation page.
@@ -102,7 +105,7 @@ public sealed class RememberedLink(string key, string name, Action<string> remov
 {
     public string Key => key;
     public string Name => name;
-    public string RemoveName => "Stop always allowing: " + name;
+    public string RemoveName => T.F("SettingsVm.Link.RemoveName", name);
     public ICommand Remove { get; } = new Command(() => remove(key));
 }
 // One switch on the Switches page: where it is listed and its place in its group.
@@ -111,16 +114,16 @@ public sealed class OrderItem : Observable
     readonly DesktopApp app; readonly SettingsViewModel owner;
     public OrderItem(DesktopApp app, SettingsViewModel owner, SwitchDefinition definition)
     {
-        this.app = app; this.owner = owner; Id = definition.Id; Name = definition.Name; Glyph = SwitchLook.Of(Id).Glyph;
+        this.app = app; this.owner = owner; Id = definition.Id; Name = Catalog.Title(Id); Glyph = SwitchLook.Of(Id).Glyph;
         Up = new Command(() => owner.Move(Id, -1)); Down = new Command(() => owner.Move(Id, 1));
     }
     public string Id { get; }
     public string Name { get; }
     public string Glyph { get; }
-    public string ShelfName => "Where " + Name + " is listed";
-    public string UpName => "Move " + Name + " up";
-    public string DownName => "Move " + Name + " down";
-    public string GripName => "Drag to move " + Name;
+    public string ShelfName => T.F("SettingsVm.Order.ShelfName", Name);
+    public string UpName => T.F("SettingsVm.Order.UpName", Name);
+    public string DownName => T.F("SettingsVm.Order.DownName", Name);
+    public string GripName => T.F("SettingsVm.Order.GripName", Name);
     public ICommand Up { get; }
     public ICommand Down { get; }
     bool canUp, canDown;
@@ -130,13 +133,15 @@ public sealed class OrderItem : Observable
     public Choice<string>? Shelf
     {
         get => Shelves.First(s => s.Value == app.Preferences.Shelves.GetValueOrDefault(Id, "Shown"));
-        set { if (value is null || value == Shelf) return; app.SetShelf(Id, value.Value); Raise(); owner.Say($"{Name}: {value.Name.ToLowerInvariant()}."); }
+        set { if (value is null || value == Shelf) return; app.SetShelf(Id, value.Value); Raise(); owner.Say(T.F(value.Value switch { "Shown" => "SettingsVm.Said.Shelf.Shown", "Under Show all" => "SettingsVm.Said.Shelf.UnderShowAll", _ => "SettingsVm.Said.Shelf.Hidden" }, Name)); }
     }
     public void Changed() => Raise(nameof(Shelf));
 }
 public sealed class OrderGroup(string name)
 {
+    // The group as SwitchLook names it, which is what switches are matched to; Title is what it is called on screen.
     public string Name { get; } = name;
+    public string Title => ChoiceNameConverter.Name("Group", Name);
     public ObservableCollection<OrderItem> Items { get; } = [];
 }
 // One global shortcut. It is changed by choosing it and pressing the new keys.
@@ -150,8 +155,8 @@ public sealed class HotkeyItem : Observable
     }
     public string Id { get; }
     public string Name { get; }
-    public string ChangeName => "Change shortcut for " + Name;
-    public string ClearName => "Clear shortcut for " + Name;
+    public string ChangeName => T.F("SettingsVm.Hotkey.ChangeName", Name);
+    public string ClearName => T.F("SettingsVm.Hotkey.ClearName", Name);
     public ICommand Listen { get; }
     public ICommand Clear { get; }
     string keys = "", problem = ""; bool listening;
@@ -163,8 +168,8 @@ public sealed class HotkeyItem : Observable
     // Why the shortcut does not work, or why the keys just pressed were refused.
     public string Problem { get => problem; set { if (Set(ref problem, value)) { Raise(nameof(Hint)); Raise(nameof(HasProblem)); } } }
     public bool HasProblem => problem.Length > 0;
-    public string Prompt => listening ? "Press a shortcut" : keys.Length == 0 ? "Set shortcut" : "";
-    public string Hint => problem.Length > 0 ? problem : listening ? "Listening… Esc cancels." : keys.Length > 0 ? "Active" : "Not set";
+    public string Prompt => listening ? T.S("SettingsVm.Hotkey.Prompt.Listening") : keys.Length == 0 ? T.S("SettingsVm.Hotkey.Prompt.Unset") : "";
+    public string Hint => problem.Length > 0 ? problem : listening ? T.S("SettingsVm.Hotkey.Hint.Listening") : keys.Length > 0 ? T.S("SettingsVm.Hotkey.Hint.Active") : T.S("SettingsVm.Hotkey.Hint.Unset");
 }
 
 public sealed class SettingsViewModel : Observable
@@ -172,29 +177,29 @@ public sealed class SettingsViewModel : Observable
     readonly DesktopApp app;
     readonly DispatcherTimer quiet = new() { Interval = TimeSpan.FromSeconds(6) };
     Preferences P => app.Preferences;
-    public const string Resting = "Changes save automatically.";
-    public static readonly IReadOnlyList<Choice<string>> Shelves = [new("Shown", "Always shown"), new("Under Show all", "Under More switches"), new("Hidden", "Hidden")];
+    public static string Resting => T.S("SettingsVm.Resting");
+    public static readonly IReadOnlyList<Choice<string>> Shelves = [new("Shown", T.S("SettingsVm.Shelf.Shown")), new("Under Show all", T.S("SettingsVm.Shelf.UnderShowAll")), new("Hidden", T.S("SettingsVm.Shelf.Hidden"))];
     public static readonly IReadOnlyList<SettingsPage> AllPages =
     [
-        new("General", Glyphs.Settings, "Appearance, startup and recovery."),
-        new("Scenes", Glyphs.Record, "A scene turns several switches on together and restores them together."),
-        new("Switches", Glyphs.List, "Choose the order of the flyout and what it shows."),
-        new("Shortcuts", Glyphs.Keyboard, "Global shortcuts work whenever Poise is running."),
-        new("Taskbar & Tray", Glyphs.Taskbar, "The taskbar and the notification area."),
-        new("Links and automation", Glyphs.Link, "What poise:// links and scripts can do."),
-        new("About", Glyphs.Info, "Version, privacy and diagnostics."),
-        new("Welcome", Glyphs.Info, "A clean screen. One click back.", false),
+        new("General", Glyphs.Settings, "SettingsVm.Page.General.Title", "SettingsVm.Page.General.Lead"),
+        new("Scenes", Glyphs.Record, "SettingsVm.Page.Scenes.Title", "SettingsVm.Page.Scenes.Lead"),
+        new("Switches", Glyphs.List, "SettingsVm.Page.Switches.Title", "SettingsVm.Page.Switches.Lead"),
+        new("Shortcuts", Glyphs.Keyboard, "SettingsVm.Page.Shortcuts.Title", "SettingsVm.Page.Shortcuts.Lead"),
+        new("Taskbar & Tray", Glyphs.Taskbar, "SettingsVm.Page.Taskbar.Title", "SettingsVm.Page.Taskbar.Lead"),
+        new("Links and automation", Glyphs.Link, "SettingsVm.Page.Links.Title", "SettingsVm.Page.Links.Lead"),
+        new("About", Glyphs.Info, "SettingsVm.Page.About.Title", "SettingsVm.Page.About.Lead"),
+        new("Welcome", Glyphs.Info, "SettingsVm.Page.Welcome.Title", "SettingsVm.Page.Welcome.Lead", false),
     ];
     public SettingsViewModel(DesktopApp app)
     {
         this.app = app;
         quiet.Tick += (_, _) => { quiet.Stop(); Message = Resting; MessageIsProblem = false; };
         OpenFlyout = new Command(app.Flyout.ShowAtTray);
-        ResetUsage = new Command(() => { P.Uses.Clear(); app.SavePreferences(); app.Flyout.Rebuild(); Say("Usage order reset. Poise starts counting again from now."); });
-        RestoreAll = new Command(() => { string? error = app.RestoreEverything(); Say(error ?? "Everything restored.", error != null); RefreshPending(); });
+        ResetUsage = new Command(() => { P.Uses.Clear(); app.SavePreferences(); app.Flyout.Rebuild(); Say(T.S("SettingsVm.Said.UsageReset")); });
+        RestoreAll = new Command(() => { string? error = app.RestoreEverything(); Say(error ?? T.S("SettingsVm.Said.AllRestored"), error != null); RefreshPending(); });
         Quit = new Command(app.Quit);
         ToggleRecording = new Command(StartOrStop);
-        ExtendRecording = new Command(() => { app.Coordinator.ExtendScene(15); app.Refresh(); Say($"The {app.Coordinator.RunningSceneName} scene will run fifteen minutes longer."); });
+        ExtendRecording = new Command(() => { app.Coordinator.ExtendScene(15); app.Refresh(); Say(T.F("SettingsVm.Said.Extended", app.Coordinator.RunningSceneName)); });
         NewScene = new Command(AddScene);
         DeleteScene = new Command(() => Ask("delete")); ResetScene = new Command(() => Ask("reset"));
         ConfirmSceneAction = new Command(DoAsked); CancelSceneAction = new Command(() => Ask(""));
@@ -206,13 +211,13 @@ public sealed class SettingsViewModel : Observable
         {
             string report = JsonSerializer.Serialize(new { application = "Poise " + ProductInfo.Version, os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.RunningScene == Scene.RecordId, scene = app.Coordinator.Journal.RunningScene, policy = app.Policy.InForce(), pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.State(d.Id).Ok }) }, FileStore.Json);
             Clipboard.SetText(report);
-            Say("Diagnostic report copied. It lists switch availability and pending changes, including any error messages, which can mention device or file names. Review it before sharing.");
+            Say(T.S("SettingsVm.Said.ReportCopied"));
         });
         OpenDataFolder = new Command(() => app.OpenLink(app.Store.Root));
         GetStarted = new Command(() => { P.WelcomeDone = true; app.SavePreferences(); CloseRequested?.Invoke(); app.Flyout.ShowAtTray(); });
         RecordingMembers = [.. Catalog.All.Where(d => SwitchLook.IsSwitch(d.Id)).Select(d => new RecordingMember(app, this, d, app.State(d.Id).Error?.Message ?? ""))];
         foreach (string group in SwitchLook.Groups) OrderGroups.Add(new OrderGroup(group));
-        editing = P.SelectedScene(); limitText = editing.Minutes.ToString(); nameText = editing.Name;
+        editing = P.SelectedScene(); limitText = editing.Minutes.ToString(T.Culture); nameText = editing.Name;
         page = AllPages[0];
         Show("General");
     }
@@ -226,6 +231,8 @@ public sealed class SettingsViewModel : Observable
     // The page selected in the navigation list, or null while a page that is not listed (Welcome) is showing.
     public SettingsPage? Page { get => page.Listed ? page : null; set { if (value != null && value != page) Show(value.Name); } }
     public string PageName => page.Name;
+    // What the page is called on screen. PageName is its name in code.
+    public string PageTitle => page.Title;
     public string Lead => page.Lead;
     public bool IsGeneral => page.Name == "General";
     public bool IsRecording => page.Name == "Scenes";
@@ -250,7 +257,7 @@ public sealed class SettingsViewModel : Observable
             case "Shortcuts": RefreshHotkeys(); break;
             case "Links and automation": RefreshLinks(); break;
         }
-        foreach (string property in new[] { nameof(Page), nameof(PageName), nameof(Lead), nameof(IsGeneral), nameof(IsRecording), nameof(IsSwitches), nameof(IsShortcuts), nameof(IsTaskbar), nameof(IsLinks), nameof(IsAbout), nameof(IsWelcome) }) Raise(property);
+        foreach (string property in new[] { nameof(Page), nameof(PageName), nameof(PageTitle), nameof(Lead), nameof(IsGeneral), nameof(IsRecording), nameof(IsSwitches), nameof(IsShortcuts), nameof(IsTaskbar), nameof(IsLinks), nameof(IsAbout), nameof(IsWelcome) }) Raise(property);
     }
     // --- Policy (S4) ---
     // With settings locked by an administrator every page says so and its settings are disabled. Starting and
@@ -275,7 +282,7 @@ public sealed class SettingsViewModel : Observable
     {
         if (!CanChangeLinks || P.LinkMode == mode) { RaiseLinks(); return; }
         P.LinkMode = mode; app.SavePreferences(); RaiseLinks();
-        Say(mode switch { LinkModes.Allow => "Links now run without asking. They still cannot do anything on the list below.", LinkModes.Off => "poise:// links are now ignored. The command line keeps working.", _ => "Poise asks before a link changes anything." });
+        Say(T.S(mode switch { LinkModes.Allow => "SettingsVm.Said.LinksAllow", LinkModes.Off => "SettingsVm.Said.LinksOff", _ => "SettingsVm.Said.LinksAsk" }));
     }
     void RaiseLinks() { foreach (string property in new[] { nameof(LinksAsk), nameof(LinksAllow), nameof(LinksOff), nameof(CanChangeLinks), nameof(LinksNote), nameof(AutomationNote), nameof(HasLinkAllowed) }) Raise(property); }
     public ObservableCollection<RememberedLink> LinkAllowed { get; } = [];
@@ -290,7 +297,7 @@ public sealed class SettingsViewModel : Observable
     {
         if (app.Policy.LockSettings) { Say(PolicySettings.SettingsLocked, true); return; }
         string name = LinkText.Remembered(key, P);
-        if (P.ForgetLink(key)) { app.SavePreferences(); Say($"Poise will ask again before a link may: {name}."); }
+        if (P.ForgetLink(key)) { app.SavePreferences(); Say(T.F("SettingsVm.Said.LinkForgotten", name)); }
         RefreshLinks();
     }
     string message = Resting; bool messageIsProblem, narrow;
@@ -318,9 +325,9 @@ public sealed class SettingsViewModel : Observable
     // --- General ---
     public IReadOnlyList<string> Themes => Preferences.Themes;
     public IReadOnlyList<string> Layouts => Preferences.Layouts;
-    public string Theme { get => P.Theme; set { if (value is null || value == P.Theme) return; P.Theme = value; app.SavePreferences(); Raise(); Say(value == "System" ? "Appearance follows Windows." : value + " appearance."); } }
-    public string Layout { get => P.Layout; set { if (value is null || value == P.Layout) return; P.Layout = value; app.SavePreferences(); app.Flyout.Rebuild(); Raise(); Say($"The flyout now uses the {value} layout."); } }
-    public bool UsageOrder { get => P.UsageOrder; set { if (value == P.UsageOrder) return; P.UsageOrder = value; app.SavePreferences(); app.Flyout.Rebuild(); Raise(); Say(value ? "Switches you use most come first in each group." : "Switches are in the order you chose."); } }
+    public string Theme { get => P.Theme; set { if (value is null || value == P.Theme) return; P.Theme = value; app.SavePreferences(); Raise(); Say(value switch { "System" => T.S("SettingsVm.Said.ThemeSystem"), "Light" => T.S("SettingsVm.Said.ThemeLight"), "Dark" => T.S("SettingsVm.Said.ThemeDark"), _ => T.F("SettingsVm.Said.Theme", ChoiceNameConverter.Name("Theme", value)) }); } }
+    public string Layout { get => P.Layout; set { if (value is null || value == P.Layout) return; P.Layout = value; app.SavePreferences(); app.Flyout.Rebuild(); Raise(); Say(T.F("SettingsVm.Said.Layout", ChoiceNameConverter.Name("Layout", value))); } }
+    public bool UsageOrder { get => P.UsageOrder; set { if (value == P.UsageOrder) return; P.UsageOrder = value; app.SavePreferences(); app.Flyout.Rebuild(); Raise(); Say(T.S(value ? "SettingsVm.Said.UsageOrderOn" : "SettingsVm.Said.UsageOrderOff")); } }
     public ICommand ResetUsage { get; }
     const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string RunCommand => $"\"{Environment.ProcessPath}\" --background";
@@ -335,17 +342,17 @@ public sealed class SettingsViewModel : Observable
             {
                 using var run = Registry.CurrentUser.CreateSubKey(RunPath);
                 if (value) run.SetValue("Poise", RunCommand); else if (run.GetValue("Poise") as string == RunCommand) run.DeleteValue("Poise", false);
-                Say(value ? "Poise will open quietly when you sign in." : "Poise will not open when you sign in.");
+                Say(T.S(value ? "SettingsVm.Said.StartOn" : "SettingsVm.Said.StartOff"));
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
             {
-                Say("Windows did not let Poise change this setting. " + ex.Message, true);
+                Say(T.F("SettingsVm.Said.StartRefused", ex.Message), true);
             }
             Raise(); Raise(nameof(LoginNote));
         }
     }
     // The entry stores this copy's path. Say so when it points at another copy, such as a moved or ZIP copy.
-    public string LoginNote => RunEntry() is string current && current != RunCommand ? "Sign-in currently opens a different copy of Poise: " + current + ". Turn this on to use this copy instead." : "";
+    public string LoginNote => RunEntry() is string current && current != RunCommand ? T.F("SettingsVm.General.LoginNote", current) : "";
     public ObservableCollection<PendingChange> Pending { get; } = [];
     string pendingSummary = "", pendingShape = "";
     public string PendingSummary { get => pendingSummary; private set => Set(ref pendingSummary, value); }
@@ -354,12 +361,12 @@ public sealed class SettingsViewModel : Observable
     {
         var entries = app.Coordinator.Journal.Entries.ToArray(); pendingShape = PendingShape();
         Pending.Clear(); foreach (var entry in entries) Pending.Add(new PendingChange(app, this, entry));
-        PendingSummary = entries.Length == 0 ? "Nothing is waiting. Every change Poise makes is written down first, then undone in reverse order."
-            : entries.Length == 1 ? "One change is waiting to be restored." : $"{entries.Length} changes are waiting to be restored.";
+        PendingSummary = entries.Length == 0 ? T.S("SettingsVm.Pending.None")
+            : T.N("SettingsVm.Pending.Waiting", entries.Length);
     }
     void RefreshGeneral() { RefreshPending(); Raise(nameof(StartWithWindows)); Raise(nameof(LoginNote)); Raise(nameof(Theme)); Raise(nameof(Layout)); Raise(nameof(UsageOrder)); Raise(nameof(Confirmations)); Raise(nameof(TrayStatus)); }
-    public bool Confirmations { get => P.Confirmations; set { if (value == P.Confirmations) return; P.Confirmations = value; app.SavePreferences(); Raise(); Say(value ? "Poise confirms on screen when a shortcut, a timer, a link or a scene changes something." : "Poise no longer confirms changes on screen. Problems are still shown."); } }
-    public bool TrayStatus { get => P.TrayStatus; set { if (value == P.TrayStatus) return; P.TrayStatus = value; app.SavePreferences(); app.RefreshTray(); Raise(); Say(value ? "The tray icon shows when a scene is on, the microphone is muted or something needs restoring." : "The tray icon stays the same. Its tooltip still says what is going on."); } }
+    public bool Confirmations { get => P.Confirmations; set { if (value == P.Confirmations) return; P.Confirmations = value; app.SavePreferences(); Raise(); Say(T.S(value ? "SettingsVm.Said.ConfirmationsOn" : "SettingsVm.Said.ConfirmationsOff")); } }
+    public bool TrayStatus { get => P.TrayStatus; set { if (value == P.TrayStatus) return; P.TrayStatus = value; app.SavePreferences(); app.RefreshTray(); Raise(); Say(T.S(value ? "SettingsVm.Said.TrayStatusOn" : "SettingsVm.Said.TrayStatusOff")); } }
     public ICommand RestoreAll { get; }
     public ICommand Quit { get; }
 
@@ -387,19 +394,19 @@ public sealed class SettingsViewModel : Observable
     public void Edit(Scene scene)
     {
         editing = scene; asked = ""; SyncScenes();
-        limitText = scene.Minutes.ToString(); LimitProblem = ""; nameText = scene.Name; nameProblem = "";
+        limitText = scene.Minutes.ToString(T.Culture); LimitProblem = ""; nameText = scene.Name; nameProblem = "";
         foreach (string property in SceneProperties) Raise(property);
         Raise(nameof(SceneQuestion)); Raise(nameof(SceneConfirmText)); Raise(nameof(IsAsking));
         foreach (var member in RecordingMembers) member.Changed();
     }
-    public string SceneHeading => $"{editing.Name} turns on";
+    public string SceneHeading => T.F("SettingsVm.Scene.Heading", editing.Name);
     public bool IsCustomScene => !editing.IsBuiltIn;
     public bool IsBuiltInScene => editing.IsBuiltIn;
-    public string SceneNote => editing.IsBuiltIn ? $"{editing.Name} is built in. It can be changed and reset, but not renamed or deleted, so that scripts and links can rely on its name." : "Scripts and links start this scene by its name.";
-    public string SceneShortcut => P.Hotkeys.GetValueOrDefault(editing.Owner) is { Length: > 0 } keys ? keys : "No shortcut";
-    public string DeleteName => $"Delete the {editing.Name} scene";
-    public string ResetName => $"Reset the {editing.Name} scene";
-    public string ResolutionName => $"Display resolution while the {editing.Name} scene is on";
+    public string SceneNote => editing.IsBuiltIn ? T.F("SettingsVm.Scene.NoteBuiltIn", editing.Name) : T.S("SettingsVm.Scene.NoteCustom");
+    public string SceneShortcut => P.Hotkeys.GetValueOrDefault(editing.Owner) is { Length: > 0 } keys ? keys : T.S("SettingsVm.Scene.NoShortcut");
+    public string DeleteName => T.F("SettingsVm.Scene.DeleteName", editing.Name);
+    public string ResetName => T.F("SettingsVm.Scene.ResetName", editing.Name);
+    public string ResolutionName => T.F("SettingsVm.Scene.ResolutionName", editing.Name);
     public ICommand GoShortcuts { get; }
     // A scene the user made is renamed as its name is typed, once the name can be used.
     string nameText, nameProblem = "";
@@ -412,7 +419,7 @@ public sealed class SettingsViewModel : Observable
             if (value.Trim() == editing.Name) { SceneNameProblem = ""; return; }
             if (P.RenameScene(editing.Id, value) is string problem) { SceneNameProblem = problem; return; }
             SceneNameProblem = ""; app.SavePreferences(); app.Refresh(); SyncScenes(); Raise(nameof(SceneHeading)); Raise(nameof(RecordingButton)); Raise(nameof(DeleteName)); Raise(nameof(ResolutionName));
-            Say($"The scene is now called {editing.Name}.");
+            Say(T.F("SettingsVm.Said.SceneRenamed", editing.Name));
         }
     }
     public string SceneNameProblem { get => nameProblem; private set => Set(ref nameProblem, value); }
@@ -425,39 +432,39 @@ public sealed class SettingsViewModel : Observable
     public event Action? SceneAdded;
     void AddScene()
     {
-        string name = "New scene"; for (int n = 2; P.SceneNameProblem(name) != null && n < 100; n++) name = "New scene " + n;
+        string name = T.S("SettingsVm.Scene.NewName"); for (int n = 2; P.SceneNameProblem(name) != null && n < 100; n++) name = T.F("SettingsVm.Scene.NewNameNumbered", n);
         var added = P.AddScene(name);
         if (!added.Ok) { Say(added.Error!.Message, true); return; }
         app.SavePreferences(); app.Refresh(); Edit(added.Value!);
-        Say($"{name} added. Give it a name and choose what it turns on."); SceneAdded?.Invoke();
+        Say(T.F("SettingsVm.Said.SceneAdded", name)); SceneAdded?.Invoke();
     }
     // Deleting and resetting ask first, in the page.
     string asked = "";
     public bool IsAsking => asked.Length > 0;
     public string SceneQuestion => asked switch
     {
-        "delete" => $"Delete the {editing.Name} scene? Its settings and its shortcut are removed. Nothing on your PC is changed.",
-        "reset" => $"Reset the {editing.Name} scene? It will turn on what it did when Poise was first installed. Its shortcut is kept.",
+        "delete" => T.F("SettingsVm.Scene.AskDelete", editing.Name),
+        "reset" => T.F("SettingsVm.Scene.AskReset", editing.Name),
         _ => "",
     };
-    public string SceneConfirmText => asked == "delete" ? "Delete it" : "Reset it";
+    public string SceneConfirmText => T.S(asked == "delete" ? "SettingsVm.Scene.ConfirmDelete" : "SettingsVm.Scene.ConfirmReset");
     void Ask(string what)
     {
-        if (what == "delete" && app.Coordinator.Journal.RunningScene == editing.Id) { Say($"The {editing.Name} scene is running. Stop it before deleting it.", true); return; }
+        if (what == "delete" && app.Coordinator.Journal.RunningScene == editing.Id) { Say(T.F("SettingsVm.Scene.RunningCannotDelete", editing.Name), true); return; }
         asked = what; Raise(nameof(IsAsking)); Raise(nameof(SceneQuestion)); Raise(nameof(SceneConfirmText));
     }
     void DoAsked()
     {
         string what = asked, name = editing.Name; asked = "";
-        string? error = what == "delete" ? app.Coordinator.Journal.RunningScene == editing.Id ? $"The {name} scene is running. Stop it before deleting it." : P.DeleteScene(editing.Id) : what == "reset" ? P.ResetScene(editing.Id) : null;
+        string? error = what == "delete" ? app.Coordinator.Journal.RunningScene == editing.Id ? T.F("SettingsVm.Scene.RunningCannotDelete", name) : P.DeleteScene(editing.Id) : what == "reset" ? P.ResetScene(editing.Id) : null;
         if (error != null) { Say(error, true); Ask(""); return; }
         app.SavePreferences(); if (what == "delete") app.RegisterHotkeys(); app.Refresh();
         Edit(what == "delete" ? P.Record : editing);
-        Say(what == "delete" ? $"The {name} scene was deleted." : $"The {name} scene is back to how it comes."); SceneDeleted?.Invoke();
+        Say(T.F(what == "delete" ? "SettingsVm.Said.SceneDeleted" : "SettingsVm.Said.SceneReset", name)); SceneDeleted?.Invoke();
     }
     public event Action? SceneDeleted;
     public IReadOnlyList<RecordingMember> RecordingMembers { get; }
-    public bool Countdown { get => editing.Countdown; set { if (value == editing.Countdown) return; editing.Countdown = value; app.SavePreferences(); Raise(); Say(value ? $"The {editing.Name} scene counts down 3, 2, 1 before it starts." : $"The {editing.Name} scene starts at once."); } }
+    public bool Countdown { get => editing.Countdown; set { if (value == editing.Countdown) return; editing.Countdown = value; app.SavePreferences(); Raise(); Say(T.F(value ? "SettingsVm.Said.CountdownOn" : "SettingsVm.Said.CountdownOff", editing.Name)); } }
     string limitText, limitProblem = "";
     // Minutes, typed. Saved as soon as it is a whole number from 0 to the maximum; until then the row says what is expected.
     public string LimitText
@@ -466,9 +473,9 @@ public sealed class SettingsViewModel : Observable
         set
         {
             if (!Set(ref limitText, value)) return;
-            if (!int.TryParse(value, out int n) || n < 0 || n > Commands.MaxMinutes) { LimitProblem = $"Enter 0 through {Commands.MaxMinutes} minutes. 0 means no time limit."; return; }
+            if (!int.TryParse(value, System.Globalization.NumberStyles.Integer, T.Culture, out int n) || n < 0 || n > Commands.MaxMinutes) { LimitProblem = T.F("SettingsVm.Scene.LimitProblem", Commands.MaxMinutes); return; }
             LimitProblem = ""; if (n == editing.Minutes) return;
-            editing.Minutes = n; app.SavePreferences(); Say(n == 0 ? $"The {editing.Name} scene has no time limit." : $"The {editing.Name} scene stops by itself after {SwitchCaption.Span(TimeSpan.FromMinutes(n))}.");
+            editing.Minutes = n; app.SavePreferences(); Say(n == 0 ? T.F("SettingsVm.Said.NoLimit", editing.Name) : T.F("SettingsVm.Said.Limit", editing.Name, SwitchCaption.Span(TimeSpan.FromMinutes(n))));
         }
     }
     public string LimitProblem { get => limitProblem; private set => Set(ref limitProblem, value); }
@@ -476,8 +483,8 @@ public sealed class SettingsViewModel : Observable
     public IReadOnlyList<string> Resolutions { get => resolutions; private set { resolutions = value; Raise(); } }
     public bool ResolutionLocked => app.Coordinator.Journal.Recording || app.Coordinator.Owns("recordingResolution");
     public bool CanChooseResolution => !ResolutionLocked && !app.Policy.DisableResolutionChange;
-    public string ResolutionHint => app.Policy.DisableResolutionChange ? PolicySettings.ResolutionOff : ResolutionLocked ? "Stop the scene that is running and restore its display change before choosing a different resolution."
-        : "Only modes your primary display offers are listed. The previous mode is put back when the scene stops. \"As it is\" leaves the display unchanged.";
+    public string ResolutionHint => app.Policy.DisableResolutionChange ? PolicySettings.ResolutionOff : ResolutionLocked ? T.S("SettingsVm.Scene.ResolutionLocked")
+        : T.F("SettingsVm.Scene.ResolutionHint", ChoiceNameConverter.Name("Resolution", "As it is"));
     public string Resolution
     {
         get => editing.Resolution;
@@ -485,7 +492,7 @@ public sealed class SettingsViewModel : Observable
         {
             if (value is null || value == editing.Resolution) return;
             if (ResolutionLocked || app.Policy.DisableResolutionChange) { Say(ResolutionHint, true); Raise(); return; }
-            editing.Resolution = value; app.SavePreferences(); app.Refresh(); Raise(); Say(value == "As it is" ? $"The {editing.Name} scene leaves the display resolution as it is." : $"The {editing.Name} scene switches the primary display to {value}.");
+            editing.Resolution = value; app.SavePreferences(); app.Refresh(); Raise(); Say(value == "As it is" ? T.F("SettingsVm.Said.ResolutionKept", editing.Name) : T.F("SettingsVm.Said.Resolution", editing.Name, value));
         }
     }
     public ICommand ToggleRecording { get; }
@@ -498,7 +505,7 @@ public sealed class SettingsViewModel : Observable
         app.ToggleScene(editing.Id);
     }
     public bool IsRecordingOn => app.Coordinator.Journal.Recording;
-    public string RecordingButton => app.CountdownLeft != null ? "Cancel the countdown" : app.Coordinator.Journal.RunningScene == editing.Id ? $"Stop the {editing.Name} scene" : $"Start the {editing.Name} scene";
+    public string RecordingButton => app.CountdownLeft != null ? T.S("SettingsVm.Scene.CancelCountdown") : T.F(app.Coordinator.Journal.RunningScene == editing.Id ? "SettingsVm.Scene.Stop" : "SettingsVm.Scene.Start", editing.Name);
     public ObservableCollection<KeptApp> KeptApps { get; } = [];
     IReadOnlyList<RunningApp> runningApps = []; RunningApp? pickedApp; string typedApp = "";
     public IReadOnlyList<RunningApp> RunningApps { get => runningApps; private set { runningApps = value; Raise(); Raise(nameof(HasRunningApps)); } }
@@ -530,18 +537,18 @@ public sealed class SettingsViewModel : Observable
     }
     void AddApp(string? name, string? shown)
     {
-        name = name?.Trim(); if (string.IsNullOrEmpty(name)) { Say("Choose a running app, or type an app's process name.", true); return; }
+        name = name?.Trim(); if (string.IsNullOrEmpty(name)) { Say(T.S("SettingsVm.Said.AppMissing"), true); return; }
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
-        if (P.KeptApps.Contains(name, StringComparer.OrdinalIgnoreCase)) { Say((shown ?? name) + " is already on the list."); return; }
+        if (P.KeptApps.Contains(name, StringComparer.OrdinalIgnoreCase)) { Say(T.F("SettingsVm.Said.AppAlready", shown ?? name)); return; }
         P.KeptApps.Add(name); if (!string.IsNullOrWhiteSpace(shown) && shown != name) P.AppNames[name] = shown;
-        app.SavePreferences(); RefreshKept(); RefreshRunningApps(); Say($"Hide Other Apps will leave {shown ?? name} alone.");
+        app.SavePreferences(); RefreshKept(); RefreshRunningApps(); Say(T.F("SettingsVm.Said.AppKept", Catalog.Title("otherApps"), shown ?? name));
     }
     void RemoveApp(string name)
     {
         string shown = KeptApps.FirstOrDefault(k => k.Name == name)?.Shown ?? name;
         P.KeptApps.RemoveAll(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
         foreach (string key in P.AppNames.Keys.Where(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray()) P.AppNames.Remove(key);
-        app.SavePreferences(); RefreshKept(); RefreshRunningApps(); Say($"{shown} is no longer kept.");
+        app.SavePreferences(); RefreshKept(); RefreshRunningApps(); Say(T.F("SettingsVm.Said.AppRemoved", shown));
         KeptChanged?.Invoke();
     }
     public event Action? KeptChanged;
@@ -589,11 +596,12 @@ public sealed class SettingsViewModel : Observable
         var order = OrderGroups.SelectMany(g => g == group ? ids : g.Items.Select(i => i.Id)).ToList();
         P.Order = [.. order, .. P.Order.Concat(Catalog.All.Select(d => d.Id)).Distinct().Where(x => !order.Contains(x))];
         app.SavePreferences(); RefreshOrder(); app.Flyout.Rebuild();
-        Say($"{orderItems[id].Name} is now {Ordinal(index + 1)} under {group.Name}." + (P.UsageOrder ? " The flyout is ordered by use; this order applies when that is off." : ""));
+        Say(LinkText.Sentences(T.F(Place(index + 1), orderItems[id].Name, group.Title, index + 1), P.UsageOrder ? T.S("SettingsVm.Said.MovedByUse") : ""));
         Moved?.Invoke(id, index - from);
         return true;
     }
-    static string Ordinal(int n) => n switch { 1 => "first", 2 => "second", 3 => "third", 4 => "fourth", 5 => "fifth", _ => "number " + n };
+    // The sentence for a place in a group: the switch is {0}, the group {1}, and the place, where it has no word of its own, {2}.
+    static string Place(int n) => n switch { 1 => "SettingsVm.Said.Moved.First", 2 => "SettingsVm.Said.Moved.Second", 3 => "SettingsVm.Said.Moved.Third", 4 => "SettingsVm.Said.Moved.Fourth", 5 => "SettingsVm.Said.Moved.Fifth", _ => "SettingsVm.Said.Moved.Nth" };
 
     // --- Shortcuts ---
     public ObservableCollection<HotkeyItem> Hotkeys { get; } = [];
@@ -602,8 +610,8 @@ public sealed class SettingsViewModel : Observable
     {
         // Recording Mode, the flyout, every switch and the screen saver; and anything else that has a shortcut
         // saved (a Windows-managed item from an earlier version), so that it can be cleared.
-        var rows = new List<(string Id, string Name)>(P.AllScenes().Select(scene => (scene.Owner, $"Start or stop the {scene.Name} scene"))) { ("panel", "Open the flyout") };
-        rows.AddRange(Catalog.All.Where(d => SwitchLook.Of(d.Id).Kind != SwitchKind.Managed || !string.IsNullOrWhiteSpace(P.Hotkeys.GetValueOrDefault(d.Id))).Select(d => (d.Id, SwitchLook.Of(d.Id).Kind == SwitchKind.Action ? "Start screen saver" : d.Name)));
+        var rows = new List<(string Id, string Name)>(P.AllScenes().Select(scene => (scene.Owner, T.F("SettingsVm.Hotkey.Scene", scene.Name)))) { ("panel", T.S("SettingsVm.Hotkey.Panel")) };
+        rows.AddRange(Catalog.All.Where(d => SwitchLook.Of(d.Id).Kind != SwitchKind.Managed || !string.IsNullOrWhiteSpace(P.Hotkeys.GetValueOrDefault(d.Id))).Select(d => (d.Id, SwitchLook.Of(d.Id).Kind == SwitchKind.Action ? T.S("SettingsVm.Hotkey.ScreenSaver") : Catalog.Title(d.Id))));
         if (!Hotkeys.Select(h => h.Id + h.Name).SequenceEqual(rows.Select(r => r.Id + r.Name))) { Hotkeys.Clear(); foreach (var (id, name) in rows) Hotkeys.Add(new HotkeyItem(this, id, name)); }
         foreach (var item in Hotkeys) { item.Listening = false; item.Keys = P.Hotkeys.GetValueOrDefault(item.Id, "") ?? ""; item.Problem = app.HotkeyProblems.GetValueOrDefault(item.Id, ""); }
     }
@@ -623,14 +631,14 @@ public sealed class SettingsViewModel : Observable
     {
         if (ListeningTo is not { } item) return false;
         if (key == Key.Tab) { StopListening(); return false; }
-        if (key == Key.Escape) { StopListening(); Say("Cancelled. The shortcut was not changed."); return true; }
+        if (key == Key.Escape) { StopListening(); Say(T.S("SettingsVm.Said.ShortcutCancelled")); return true; }
         // A modifier on its own is the start of a combination, not a combination.
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin or Key.System or Key.ImeProcessed or Key.DeadCharProcessed or Key.None) return true;
         if (modifiers == ModifierKeys.None && key is Key.Back or Key.Delete) { SetHotkey(item, ""); return true; }
         string name = key is >= Key.D0 and <= Key.D9 ? ((int)(key - Key.D0)).ToString() : key is >= Key.NumPad0 and <= Key.NumPad9 ? ((int)(key - Key.NumPad0)).ToString() : key.ToString();
         string combo = (modifiers.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "") + (modifiers.HasFlag(ModifierKeys.Alt) ? "Alt+" : "") + (modifiers.HasFlag(ModifierKeys.Shift) ? "Shift+" : "") + (modifiers.HasFlag(ModifierKeys.Windows) ? "Win+" : "") + name;
-        if (Commands.HotkeyProblem(combo) is string problem) { item.Problem = $"{combo} cannot be used. {problem}"; return true; }
-        if (Hotkeys.FirstOrDefault(h => h != item && string.Equals(h.Keys, combo, StringComparison.OrdinalIgnoreCase)) is { } other) { item.Problem = $"{combo} is already the shortcut for {other.Name}."; return true; }
+        if (Commands.HotkeyProblem(combo) is string problem) { item.Problem = T.F("SettingsVm.Hotkey.CannotUse", combo, problem); return true; }
+        if (Hotkeys.FirstOrDefault(h => h != item && string.Equals(h.Keys, combo, StringComparison.OrdinalIgnoreCase)) is { } other) { item.Problem = T.F("SettingsVm.Hotkey.Taken", combo, other.Name); return true; }
         SetHotkey(item, combo); return true;
     }
     // Saves a shortcut (or none), registers all shortcuts again, and says what Windows made of it.
@@ -640,7 +648,7 @@ public sealed class SettingsViewModel : Observable
         P.Hotkeys[item.Id] = combo; app.SavePreferences(); item.Keys = combo;
         app.RegisterHotkeys();
         foreach (var each in Hotkeys) each.Problem = app.HotkeyProblems.GetValueOrDefault(each.Id, "");
-        if (item.HasProblem) Say(item.Problem, true); else Say(combo.Length == 0 ? $"{item.Name} has no shortcut." : $"Shortcut saved: {combo} for {item.Name}.");
+        if (item.HasProblem) Say(item.Problem, true); else Say(combo.Length == 0 ? T.F("SettingsVm.Said.ShortcutCleared", item.Name) : T.F("SettingsVm.Said.ShortcutSaved", combo, item.Name));
     }
 
     // --- Taskbar & Tray, About, Welcome ---
