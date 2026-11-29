@@ -142,6 +142,63 @@ internal static class Inspect
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         using var stream = File.Create(path); encoder.Save(stream);
     }
+    // --- With the pseudo-locale on (T.Pseudo) ---
+    // What is left of a piece of text once everything that came from the string resources is taken away.
+    // Pseudo-localized strings are bracketed and may hold each other (a sentence with a name in it).
+    static string NotFromResources(string text)
+    {
+        string before;
+        do { before = text; text = System.Text.RegularExpressions.Regex.Replace(text, @"\[[^\[\]]*~+\]", " "); } while (text != before);
+        return text;
+    }
+    // Text a person can see or a screen reader can say that did not come from the string resources: a sentence
+    // still written in the code or the XAML. data says what is allowed to be itself: names the user chose,
+    // key names, the product's name. Text in the monospace font is an example to type, and is skipped.
+    public static List<string> Untranslated(DependencyObject root, Func<string, string> withoutData)
+    {
+        var problems = new List<string>(); var mono = Application.Current.TryFindResource("MonoFont") as FontFamily;
+        void Look(DependencyObject where, string? text, string what)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+            if (withoutData(NotFromResources(text)).Any(char.IsLetter)) problems.Add($"{Where(where)}: {what} is not from the string resources: \"{(text.Length > 80 ? text[..80] + "…" : text)}\"");
+        }
+        foreach (var o in Visuals(root))
+        {
+            if (o is UIElement { IsVisible: false }) continue;
+            if (o is TextBlock t) { if (t is not Icon && !Equals(t.FontFamily, mono)) Look(t, t.Text, "text"); continue; }
+            if (o is not FrameworkElement e) continue;
+            Look(e, System.Windows.Automation.AutomationProperties.GetName(e), "the accessible name");
+            Look(e, System.Windows.Automation.AutomationProperties.GetHelpText(e), "the help text");
+            Look(e, e.ToolTip as string, "the tooltip");
+            if (e is ContentControl { Content: string content }) Look(e, content, "the label");
+            if (e is HeaderedItemsControl { Header: string header }) Look(e, header, "the label");
+            if (e is MenuItem { InputGestureText.Length: > 0 } item) Look(e, item.InputGestureText, "the note");
+            if (e is Window w) Look(e, w.Title, "the title");
+        }
+        return [.. problems.Distinct()];
+    }
+    // Text that does not fit where it is: a line cut off at its right edge, or wrapped text cut off at the
+    // bottom. Checked by measuring the text itself against the room its element was given. Text that is only
+    // data (a file name shown with an ellipsis) may be cut; a sentence may not.
+    public static List<string> Clipped(DependencyObject root, Func<string, string> withoutData)
+    {
+        var problems = new List<string>();
+        foreach (var t in Visuals(root).OfType<TextBlock>())
+        {
+            if (t is Icon || !t.IsVisible || t.Text.Length == 0 || t.ActualWidth <= 0) continue;
+            // Nothing of it came from the string resources: it is data.
+            if (NotFromResources(t.Text) == t.Text) continue;
+            var text = new FormattedText(t.Text, T.Culture, t.FlowDirection, new Typeface(t.FontFamily, t.FontStyle, t.FontWeight, t.FontStretch), t.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(t).PixelsPerDip);
+            double room = t.ActualWidth - t.Padding.Left - t.Padding.Right;
+            if (t.TextWrapping == TextWrapping.NoWrap) { if (text.WidthIncludingTrailingWhitespace > room + 1.5) problems.Add($"{Where(t)} needs {text.WidthIncludingTrailingWhitespace:0} and has {room:0}: its text is cut off"); }
+            else
+            {
+                text.MaxTextWidth = Math.Max(1, room);
+                if (text.Height > t.ActualHeight + 2) problems.Add($"{Where(t)} needs {text.Height:0} of height and has {t.ActualHeight:0}: its text is cut off");
+            }
+        }
+        return [.. problems.Distinct()];
+    }
     // Everything the smoke walk checks in one view.
     public static List<string> All(Window window, string where, out int interactive)
     {
