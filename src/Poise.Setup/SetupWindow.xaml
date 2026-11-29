@@ -2,7 +2,7 @@
         Style="{StaticResource WindowBase}" Width="560" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen">
   <!-- One window, one thing at a time: what will happen, a question when Poise is running, progress, and how it
        ended. Everything is reachable with the keyboard; what changes is announced. -->
-  <StackPanel x:Name="Root" Margin="32,26,32,28">
+  <Border x:Name="Root" Padding="32,26,32,28"><StackPanel>
     <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
       <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource Accent}" Margin="0,0,14,0"><p:Icon x:Name="Mark" FontSize="20" Foreground="{DynamicResource OnAccent}"/></Border>
       <TextBlock x:Name="Heading" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
@@ -64,5 +64,5 @@
     </Border>
 
     <TextBlock x:Name="Foot" Style="{StaticResource Caption}" Margin="0,18,0,0"/>
-  </StackPanel>
+  </StackPanel></Border>
 </Window>

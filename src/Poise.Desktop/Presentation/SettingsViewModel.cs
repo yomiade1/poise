@@ -141,7 +141,7 @@ public sealed class OrderGroup(string name)
 {
     // The group as SwitchLook names it, which is what switches are matched to; Title is what it is called on screen.
     public string Name { get; } = name;
-    public string Title => ChoiceNameConverter.Name("Group", Name);
+    public string Title => SwitchLook.GroupTitle(Name);
     public ObservableCollection<OrderItem> Items { get; } = [];
 }
 // One global shortcut. It is changed by choosing it and pressing the new keys.

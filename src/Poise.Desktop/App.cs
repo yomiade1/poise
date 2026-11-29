@@ -133,7 +133,7 @@ public sealed partial class DesktopApp : Application
         // The language is Windows' display language when Poise has it, otherwise English. The smoke walk compares
         // what it sees with English. --pseudo and --rtl are for testing (docs/LOCALIZATION.md).
         T.Use(args.Contains("--smoke") || args.Contains("--smoke-locale") ? System.Globalization.CultureInfo.GetCultureInfo("en") : System.Globalization.CultureInfo.CurrentUICulture);
-        if (args.Contains("--pseudo")) T.Pseudo = true;
+        if (args.Contains("--pseudo") || args.Contains("--smoke-locale")) T.Pseudo = true;
         if (args.Contains("--rtl")) T.RightToLeft = true;
         bool automation = args.Contains("--command");
         if (Commands.IsUriLaunch(args, out string? refused))

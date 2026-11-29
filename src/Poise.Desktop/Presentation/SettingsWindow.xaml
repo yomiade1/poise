@@ -22,7 +22,7 @@
         <ListBox x:Name="Nav" Style="{StaticResource Nav}" ItemsSource="{Binding Pages}" SelectedItem="{Binding Page, Mode=TwoWay}" AutomationProperties.Name="{p:Str Settings.Sections.Name}">
           <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemWidth="{Binding NavItemWidth}"/></ItemsPanelTemplate></ListBox.ItemsPanel>
           <ListBox.ItemTemplate><DataTemplate>
-            <StackPanel Orientation="Horizontal"><p:Icon Text="{Binding Glyph}" Margin="0,0,10,0"/><TextBlock Text="{Binding Name}"/></StackPanel>
+            <StackPanel Orientation="Horizontal"><p:Icon Text="{Binding Glyph}" Margin="0,0,10,0"/><TextBlock Text="{Binding Title}"/></StackPanel>
           </DataTemplate></ListBox.ItemTemplate>
         </ListBox>
       </StackPanel>
@@ -41,7 +41,7 @@
         <Grid x:Name="PageHost" Margin="28,22,18,24">
           <Grid.ColumnDefinitions><ColumnDefinition MaxWidth="760"/></Grid.ColumnDefinitions>
           <StackPanel>
-            <TextBlock Style="{StaticResource PageTitle}" Text="{Binding PageName}" AutomationProperties.HeadingLevel="Level1"/>
+            <TextBlock Style="{StaticResource PageTitle}" Text="{Binding PageTitle}" AutomationProperties.HeadingLevel="Level1"/>
             <TextBlock Style="{StaticResource Lead}" Text="{Binding Lead}" Margin="0,4,0,18"/>
             <!-- Shown on every page when an administrator has locked settings. -->
             <Border x:Name="ManagedBanner" Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,16" Visibility="{Binding ManagedNote, Converter={StaticResource Vis}}">
@@ -278,7 +278,7 @@
               <p:Repeater ItemsSource="{Binding OrderGroups}">
                 <p:Repeater.ItemTemplate><DataTemplate>
                   <StackPanel Margin="0,0,0,16">
-                    <TextBlock Style="{StaticResource GroupTitle}" Text="{Binding Name}" AutomationProperties.HeadingLevel="Level2"/>
+                    <TextBlock Style="{StaticResource GroupTitle}" Text="{Binding Title}" AutomationProperties.HeadingLevel="Level2"/>
                     <Border Style="{StaticResource Card}" Padding="6,2,10,2">
                       <p:Repeater ItemsSource="{Binding Items}">
                         <p:Repeater.ItemTemplate><DataTemplate>
