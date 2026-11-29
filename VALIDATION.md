@@ -1,5 +1,62 @@
 # Validation
 
+## Poise 0.3.0 verification
+
+Written on Linux 2026-11-29; built, tested and smoke-walked on GitHub Actions `windows-latest` the same day. Nobody has yet run 0.3.0 by hand on a Windows machine. The hosted runner has one display at 100%, no microphone, and runs everything elevated; those three facts limit what CI could show below.
+
+### Proved on Windows (GitHub Actions, hosted runner)
+
+- Run for the last code commit, both jobs green: <https://github.com/yomiade1/poise/actions/runs/46217272863> (commit `cd9f3f5`). Every push on the branch was built; the runs for `193c6b7`, `0dbf386`, `fca5a07`, `5c97ec8` and `bf58874` are green as well.
+- `Build.ps1 -Test -Publish` succeeded: build, 250 core checks, self-contained app and installer published.
+- `tests/Smoke.ps1` passed on the published `Poise.exe`. Everything the 0.2.1 walk did still passes on the renamed catalog (every view twice, each layout twice, unavailable rows, the unknown pending change, the link guard on the real keyboard lock; the log line is again "link guard on the real keyboard lock: exercised"). New in this walk:
+  - **B7, B6.** After opening, the flyout's window rectangle was within 2 pixels of where `Placement.Flyout` puts it for the pointer's monitor, and Settings lay inside its monitor's work area.
+  - **B13.** A file named `.png` that is not a picture, a missing file and a real PNG were set as the backdrop picture in turn; the backdrop page reported the first two (the log has `NotSupportedException: No imaging component suitable`) and not the third, and nothing while the backdrop was not using a picture.
+  - **B9.** With the real backdrop and spotlight on, the backdrop window did not have the click-through style and the spotlight did; both closed on restore.
+  - **B10.** Both foreground event hooks were installed.
+  - **B11.** The flyout reported that it would not hide while one of its own dialogs is open, and would otherwise.
+  - **R4.** A problem posted with the flyout closed reached the tray notification call (log: "shown from the tray: Smoke walk: a problem raised while the flyout was closed."); a confirmation posted meanwhile was shown first when the flyout opened; a problem posted with the flyout open appeared in it and not from the tray; dismissing cleared it. A refused link during the walk also went to the tray.
+  - **R6.** `RegisterApplicationRestart` and its removal returned success, and a scratch value in `HKCU\...\RunOnce` was written, read back and removed.
+  - **R1.** After a background pass, all six slow switches were cached and each cached state equalled a live read; the keyboard lock and Keep Awake were not cached.
+
+### Proved by running the core suite
+
+- **250 checks pass** (the 110 from 0.2.1 plus 140 new), on Linux locally and in the `core-tests` job, and on Windows inside `Build.ps1 -Test`.
+- **Three of the 110 existing checks were edited.** Two expect `"taskbar"` where they expected `"dock"`, because of the rename. One, the hotkey parsing check, asserted that `Ctrl+F1` is refused; B8 makes function keys valid, so it now asserts `Ctrl+F1` parses to `VK_F1`. Nothing else in them changed, and none was removed.
+- Six fixes were taken out one at a time and the suite re-run; it failed each time: decision 6, the identifier rename, the cache rule that a newer live read wins, journal validation, the shortcut modifier rule, and the note for a change that left everything out.
+- New coverage, by item:
+  - **R5 and decision 4 (61).** Fixture files in the shape 0.1.2, 0.2.0 and 0.2.1 wrote (`tests/Poise.Tests/fixtures`), each with settings and pending journal entries under old identifiers: settings load with every renamed identifier migrated and every other value unchanged; pending entries keep their tokens, order, owner, deadline, error and phase; the pending taskbar change restores to its recorded original through the renamed adapter; both files are backed up byte for byte before being rewritten; the rewritten journal still has `Version` 1; a second start migrates nothing. Also: an old name in a current journal, a journal written back by an older version, current files left untouched, a first start creating no files, aliases on the command line and in links, a settings file with no version, out-of-range values, an old and a new name together, settings from a newer version, a journal with null entries and null states (kept, marked, never written to the PC, forgettable), an unknown structure version still refused with the file untouched, and a later identifier scheme.
+  - **Decision 6 (23).** With three simulated microphones: a mute request after the default changed mutes the new default and records it; nothing is unmuted on the way; off, a timer and Restore Everything unmute all held devices together; a default the user muted themselves is not taken over; an unplugged first device does not block and stays pending; a link can add the new default but not shorten the mute or unmute; Recording Mode and manual ownership in both orders; an interrupted change still blocks; a first mute the user undid is dropped, not re-applied.
+  - **B4 (8).** An until time applies to the change that is on; the usual duration stays what it was and is used the next time; a past time is refused; a switch that is off is not changed; relative presets still work.
+  - **B8 (6).** Shift alone or no modifier is refused; F1 to F24 with their virtual keys; unsupported keys and two keys refused; existing letter and digit shortcuts unchanged; the message says what is wrong; default shortcuts valid.
+  - **R4 (12).** Lifetimes of each kind; an unseen problem waits for the flyout; when a message is also shown outside the flyout, and the limits on repeating it.
+  - **R1 (10).** Only adapters marked for it are read in the background; a pass never prepares or writes; a newer live read is not overwritten by a pass in flight; a read that throws becomes a failed state; journal writes are reported separately from settings saves.
+  - **R2 (6).** A note is passed on once, only on success, also when everything was left out, and from Recording Mode.
+  - **B6, B7 (7).** Flyout rectangle at 100%, 150% on a monitor to the right, 200%, left of the primary monitor, 1366x768 at 125%, a work area smaller than the flyout; Settings size on small work areas; a window outside the work area brought inside.
+  - **R6 (7).** The sign-in entry is written before the first change is applied, once; removed when nothing is pending; written for Recording Mode with no changes yet; retried when Windows refused; cleared at startup.
+
+### Reasoned from source only
+
+- **Migration against real files.** The fixtures are built from the data classes at each release, not copied from a PC. A real `%LOCALAPPDATA%\Poise` from 0.1.2, 0.2.0 or 0.2.1 has not been opened with 0.3.0.
+- **Decision 6 against real devices.** The real adapter's `PrepareAdditional` (which devices count as new) has not run; the runner has no capture device.
+- **B7 on mixed DPI.** The sequence (move, let the window adopt the new monitor's scale, then set the pixel rectangle) is what the source does; whether WPF renders at the right scale after it has not been seen. This is the one fix in this phase the plan marked *confirm on Windows*, and it is still unconfirmed.
+- **R2 elevated windows.** `Native.Elevated` and the skip have not been exercised: on the runner Poise itself is elevated, so nothing is skipped.
+- **R6 end to end.** That Windows restarts Poise after a crash (it only does so for a process that ran for a minute), and that the `RunOnce` entry starts Poise at the next sign-in and recovery then runs.
+- **R4 as seen by a person.** The notification call was made; nobody saw the balloon, its wording at 250 characters, or what clicking it does.
+- **B9, B10, B11 as behaviour.** CI checked the window style, the hooks and the flag. No click was sent to the backdrop, no focus change was staged, no dialog was opened.
+- **B8 at startup.** A real shortcut conflict when Poise starts has not been staged.
+- **R1 under load.** That the flyout stays responsive with a slow audio service is the point of the change and has not been measured.
+
+### Not run, needs a real Windows 11 machine
+
+- `tests/Verify-Release.ps1` (updated to use `taskbar`).
+- Two monitors at different scales: open the flyout on each in turn, and Settings on the smaller one. A 1366x768 display at 125% for Settings.
+- A PC with two microphones: mute, change the default in Sound settings, mute again, then off, and separately a timer. Unplug the first while muted.
+- An elevated window (Task Manager) open while turning on Hide Other Apps from a Poise that is not elevated.
+- Upgrade over a real 0.2.1 data folder with something pending; then start 0.2.1 again on the same folder.
+- Kill `Poise.exe` after a minute with the microphone muted and watch it come back; sign out and in with a change pending and "Open Poise at login" off.
+- Choose a WebP picture on a PC without the codec.
+- The smoke screenshots were uploaded as the `poise-smoke` artifact but not looked at.
+
 ## Poise 0.2.1 verification
 
 Written on Linux 2026-11-28; built, tested and smoke-walked on GitHub Actions `windows-latest` 2026-11-28 and 2026-11-29, once the repository was made public and Actions began starting jobs. Nobody has yet run 0.2.1 by hand on a Windows machine.
