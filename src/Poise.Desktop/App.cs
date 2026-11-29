@@ -280,7 +280,7 @@ public sealed class DesktopApp : Application
                         // What Windows manages itself is no longer a switch that can never be turned on. It is a
                         // shortcut into Windows Settings, and the reason is on that shortcut, where the keyboard reaches it.
                         Expect(state.Error?.Kind == FailureKind.Unavailable && Flyout.Row(d.Id) == null, $"{d.Id} is not listed as a switch ({choice})");
-                        Expect(Flyout.Shortcut(d.Id) is { Reachable: true } shortcut && shortcut.Help == state.Error!.Message && shortcut.Tip == state.Error.Message, $"{d.Id}'s reason is on its shortcut, reachable by keyboard ({choice})");
+                        Expect(Flyout.Shortcut(d.Id) is { Reachable: true } managed && managed.Help == state.Error!.Message && managed.Tip == state.Error.Message, $"{d.Id}'s reason is on its shortcut, reachable by keyboard ({choice})");
                         reasons++; continue;
                     }
                     if (Flyout.Row(d.Id) is not { } row) { Expect(false, $"{d.Id} has a row ({choice})"); continue; }
@@ -372,8 +372,74 @@ public sealed class DesktopApp : Application
         Flyout.Arrive(true); await Task.Delay(400); Expect(Flyout.IsVisible && Flyout.ContentOpacity == 1, "the opening transition ends fully shown");
         Flyout.Leave(true); await Task.Delay(400); Expect(!Flyout.IsVisible, "the closing transition ends hidden");
         Flyout.ShowAtTray(); await Pause(); Expect(Flyout.IsVisible && Flyout.ContentOpacity == 1 && Flyout.PlacementProblem() == null, "and it opens again, in place");
-        string[] pages = ["General", "Shortcuts", "Switches", "Taskbar & Tray", "Recording Mode", "About", "Welcome"];
-        for (int pass = 0; pass < 2; pass++) foreach (string page in pages) { Settings!.ShowPage(page); await Pause(); }
+        string[] pages = ["General", "Shortcuts", "Switches", "Taskbar & Tray", "Recording Mode", "Links and automation", "About", "Welcome"];
+        for (int pass = 0; pass < 2; pass++) foreach (string page in pages)
+        {
+            Settings!.ShowPage(page); await Pause();
+            // The navigation shows where you are; the first-run page is not one of its entries.
+            Expect(Settings.View.PageName == page && Settings.View.Page?.Name == (page == "Welcome" ? null : page), page + " is the selected page");
+        }
+        // Every setting is saved the moment it changes, and the window says so. Read back from the file, as the next start would.
+        var view = Settings!.View; string layoutBefore = Preferences.Layout;
+        view.Layout = "Compact"; Expect(Schema.LoadPreferences(Store, out _).Layout == "Compact" && view.Message.Contains("Compact") && !view.MessageIsProblem, "a changed setting is saved at once and confirmed in the window");
+        view.Layout = layoutBefore;
+        Settings.ShowPage("Recording Mode"); await Pause();
+        view.LimitText = "soon"; Expect(view.LimitProblem.Length > 0 && Preferences.RecordingMinutes == 0, "a time limit that is not a number is explained and not saved");
+        view.LimitText = "45"; Expect(view.LimitProblem == "" && Schema.LoadPreferences(Store, out _).RecordingMinutes == 45, "a valid time limit is saved as it is typed");
+        view.LimitText = "0"; Expect(Preferences.RecordingMinutes == 0, "and set back");
+        view.StartWithWindows = true; Expect(view.StartWithWindows && !view.MessageIsProblem, "Start with Windows can be turned on");
+        view.StartWithWindows = false; Expect(!view.StartWithWindows, "and off again, leaving no entry behind");
+        // Kept apps: added by name, shown as a chip with its own remove button, removed again.
+        view.RefreshRunningApps(); int running = view.RunningApps.Count;
+        view.TypedApp = "smokewalk.exe"; view.AddTyped.Execute(null); await Pause();
+        Expect(Preferences.KeptApps.Contains("smokewalk") && Settings.HasButton("Remove smokewalk") && view.TypedApp == "", "an app typed by name is kept and listed with a remove button");
+        view.KeptApps.Single(k => k.Name == "smokewalk").Remove.Execute(null); await Pause();
+        Expect(!Preferences.KeptApps.Contains("smokewalk") && !Settings.HasButton("Remove smokewalk") && Schema.LoadPreferences(Store, out _).KeptApps.Count == Preferences.KeptApps.Count, "and removed again");
+        // Shortcuts are entered by pressing them. Refusals say why and keep listening; a good one is saved and registered.
+        Settings.ShowPage("Shortcuts"); await Pause();
+        var shortcut = view.Hotkeys.Single(h => h.Id == "keepAwake"); int registered = hotkeys.Count;
+        shortcut.Listen.Execute(null); Expect(view.ListeningTo == shortcut && shortcut.Listening && hotkeys.Count == 0, "choosing a shortcut starts listening and suspends Poise's own shortcuts");
+        Expect(Settings.PressKey(System.Windows.Input.Key.LeftCtrl, System.Windows.Input.ModifierKeys.Control) && shortcut.Listening && shortcut.Problem == "", "a modifier on its own is waited through");
+        Expect(Settings.PressKey(System.Windows.Input.Key.A, System.Windows.Input.ModifierKeys.Alt) && shortcut.Listening && shortcut.Problem.Contains("menus"), "Alt with a letter is refused, with the reason: " + shortcut.Problem);
+        Expect(Settings.PressKey(System.Windows.Input.Key.A, System.Windows.Input.ModifierKeys.Shift) && shortcut.Listening && shortcut.Problem.Contains("typ"), "Shift with a letter is refused, with the reason");
+        Expect(Settings.PressKey(System.Windows.Input.Key.Home, System.Windows.Input.ModifierKeys.Control) && shortcut.Listening && shortcut.Problem.Contains("F1 to F24"), "a key that cannot be a shortcut is refused, with the reason");
+        Expect(Settings.PressKey(System.Windows.Input.Key.R, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt) && shortcut.Listening && shortcut.Problem.Contains("Recording Mode"), "a shortcut Poise already uses is refused");
+        Expect(Settings.PressKey(System.Windows.Input.Key.F9, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift) && !shortcut.Listening && shortcut.Keys == "Ctrl+Shift+F9" && Schema.LoadPreferences(Store, out _).Hotkeys.GetValueOrDefault("keepAwake") == "Ctrl+Shift+F9", "a good shortcut is saved as soon as it is pressed");
+        Expect(shortcut.HasProblem ? HotkeyProblems.ContainsKey("keepAwake") : hotkeys.Count == registered + 1 && hotkeys.ContainsValue("keepAwake"), "and is registered with Windows, or the row says why not: " + shortcut.Problem);
+        shortcut.Listen.Execute(null); Expect(Settings.PressKey(System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None) && !shortcut.Listening && shortcut.Keys == "Ctrl+Shift+F9" && Settings.IsVisible, "Esc cancels entering a shortcut without closing Settings");
+        shortcut.Clear.Execute(null); Expect(shortcut.Keys == "" && Preferences.Hotkeys.GetValueOrDefault("keepAwake") == "" && hotkeys.Count == registered, "Clear removes it");
+        // Order: the arrow buttons move a switch within its group and keyboard focus stays on the button.
+        OpenSettings("Switches"); await Task.Delay(200);
+        var screen = view.OrderGroups.First(g => g.Name == SwitchLook.Screen); var orderBefore = Preferences.Order.ToList(); var first = screen.Items[0]; var second = screen.Items[1];
+        Expect(!first.CanUp && first.CanDown && Settings.HasButton(first.DownName) && Settings.FocusMove(first.Id, "down"), "the first switch of a group can only move down");
+        first.Down.Execute(null); await Task.Delay(200);
+        Expect(screen.Items[1] == first && screen.Items[0] == second && Preferences.Order.IndexOf(second.Id) < Preferences.Order.IndexOf(first.Id) && Schema.LoadPreferences(Store, out _).Order.SequenceEqual(Preferences.Order), "Move down swaps it with the next one and saves the order");
+        Expect(Settings.FocusedMove(first.Id) == "down", $"keyboard focus stays on the button that moved it (it is on '{Settings.FocusedMove(first.Id)}')");
+        Expect(Settings.FocusMove(first.Id, "up"), "its Move up button takes focus"); first.Up.Execute(null); await Task.Delay(200);
+        Expect(screen.Items[0] == first && Settings.FocusedMove(first.Id) == "down", "moved back to the top, where Move up is no longer available, focus goes to Move down");
+        Expect(Preferences.Order.Count == orderBefore.Count && orderBefore.All(Preferences.Order.Contains), "no switch is dropped from the saved order, including the ones Windows manages");
+        // Dragging: the line that shows where a switch will land, and the drop itself. The pointer is not moved; these are the same calls the mouse handlers make.
+        var last = screen.Items[^1];
+        Expect(Settings.ShowDrop(first.Id, Settings.RowMiddle(last.Id) + 500) == screen.Items.Count && Settings.DropMark is { Shown: true, Width: > 100 } below && below.Top > Settings.RowMiddle(last.Id), "below the last row, the drop line is under it");
+        Expect(Settings.ShowDrop(first.Id, Settings.RowMiddle(second.Id) + 1) == 2 && Settings.DropMark.Top > Settings.RowMiddle(second.Id) && Settings.DropMark.Top < Settings.RowMiddle(screen.Items[2].Id), "just past the middle of the second row, the line is between the second and third");
+        Settings.CaptureAll(Path.Combine(output, "switches-drop-line.png"));
+        Expect(Settings.DropInto(first.Id, 2) && screen.Items[1] == first && !Settings.DropInto(first.Id, 1) && !Settings.DropInto(first.Id, 2), "dropping there moves it one place; dropping it where it already is changes nothing");
+        Settings.EndDrop(); Expect(!Settings.DropMark.Shown, "the line goes away");
+        Preferences.Order = orderBefore; SavePreferences(); Settings.ShowPage("Switches"); Flyout.Rebuild(); await Pause();
+        Expect(screen.Items[0] == first && screen.Items[1] == second, "the order is put back");
+        // Narrow: at 480 units wide the navigation is above the page and nothing sticks out of the window.
+        double wide = Settings.Width; var narrowProblems = new List<string>();
+        Settings.Width = 480; await Task.Delay(200); Expect(Settings.Narrow && Settings.ActualWidth <= 481, "at 480 wide, Settings uses its narrow layout");
+        foreach (string page in pages)
+        {
+            Settings.ShowPage(page); await Task.Delay(120);
+            Settings.CaptureAll(Path.Combine(output, "narrow", "settings-" + page.ToLowerInvariant().Replace(" & ", "-").Replace(' ', '-') + ".png"));
+            narrowProblems.AddRange(Inspect.Overflow(Settings.PageArea).Concat(Inspect.Overflow((FrameworkElement)Settings.Content)).Select(p => $"Settings, {page}, 480 wide: {p}"));
+            narrowProblems.AddRange(Inspect.All(Settings, $"Settings, {page}, 480 wide", out _));
+        }
+        foreach (string line in narrowProblems.Distinct()) Log.Write("view check: " + line);
+        Expect(narrowProblems.Count == 0, "Settings at 480 wide: " + string.Join("; ", narrowProblems.Distinct().Take(10)));
+        Settings.Width = wide; await Task.Delay(200); Expect(!Settings.Narrow, "and goes back to the wide layout");
         OpenSettings("Recording Mode"); await Task.Delay(200); Settings!.Capture(Path.Combine(output, "settings.png"));
         foreach (var page in new[] { ("Welcome", "welcome.png"), ("About", "about.png"), ("Taskbar & Tray", "taskbar-tray.png"), ("General", "general.png") })
         {
@@ -411,8 +477,24 @@ public sealed class DesktopApp : Application
             foreach (string page in pages)
             {
                 OpenSettings(page); await Task.Delay(150);
-                Settings!.Capture(Path.Combine(output, theme, "settings-" + page.ToLowerInvariant().Replace(" & ", "-").Replace(' ', '-') + ".png")); themeProblems.AddRange(Inspect.Unthemed(Settings).Select(p => $"Settings, {page}, {theme}: {p}"));
+                Settings!.CaptureAll(Path.Combine(output, theme, "settings-" + page.ToLowerInvariant().Replace(" & ", "-").Replace(' ', '-') + ".png")); themeProblems.AddRange(Inspect.All(Settings, $"Settings, {page}, {theme}", out int n)); controls += n;
             }
+            // What opens in a popup is a visual tree of its own: a drop-down list, a row's menu, a tooltip.
+            OpenSettings("Recording Mode"); await Pause();
+            var combo = Settings!.ResolutionCombo; combo.IsDropDownOpen = true; await Task.Delay(150);
+            if (combo.Template.FindName("PART_Popup", combo) is System.Windows.Controls.Primitives.Popup { Child: FrameworkElement list } && Inspect.Visuals(list).OfType<System.Windows.Controls.ComboBoxItem>().Any()) themeProblems.AddRange(Inspect.Popup(list, $"drop-down list, {theme}")); else themeProblems.Add($"drop-down list, {theme}: it did not open");
+            combo.IsDropDownOpen = false;
+            Flyout.ShowHome(); Flyout.ShowAtTray(); await Pause();
+            if (Flyout.ShelfMenu("keepAwake") is { } shelf)
+            {
+                shelf.Menu.PlacementTarget = shelf.Row; shelf.Menu.IsOpen = true; await Task.Delay(150);
+                themeProblems.AddRange(Inspect.Popup(shelf.Menu, $"row menu, {theme}"));
+                Expect(shelf.Menu.Items.Count == 3 && shelf.Menu.Items.OfType<System.Windows.Controls.MenuItem>().Count(i => i.IsChecked) == 1, "a row's menu offers the three places it can be listed, with the current one marked");
+                shelf.Menu.IsOpen = false;
+            }
+            else themeProblems.Add($"row menu, {theme}: the row has no menu");
+            var tip = new System.Windows.Controls.ToolTip { Content = "Why a switch cannot be used is shown like this, and wraps when it is long enough to need more than one line.", PlacementTarget = Flyout, IsOpen = true }; await Task.Delay(150);
+            themeProblems.AddRange(Inspect.Popup(tip, $"tooltip, {theme}")); tip.IsOpen = false;
         }
         ThemeOverride = null; ApplyTheme();
         foreach (string line in themeProblems.Distinct()) Log.Write("view check: " + line);
@@ -428,7 +510,7 @@ public sealed class DesktopApp : Application
         foreach (string id in states.Ids) Expect(states.Get(id) is { } cached && cached == Coordinator.Read(id), $"the background pass cached the current state of {id}");
         Expect(states.Ids.Count() >= 6 && !states.Covers("keyboardLock") && !states.Covers("keepAwake"), "slow switches are cached and Poise-owned ones are read live");
         if (failing) return;
-        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count(), chrome, controls }); Quit();
+        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count(), chrome, controls, runningApps = running }); Quit();
     }
     void Unhandled(Exception ex)
     {
@@ -593,17 +675,19 @@ public sealed class DesktopApp : Application
     {
         if (hotkeyWindow == null) { hotkeyWindow = new HwndSource(new HwndSourceParameters("Poise hotkeys") { ParentWindow = (nint)(-3) }); hotkeyWindow.AddHook(HotkeyMessage); }
         foreach (int id in hotkeys.Keys) Native.UnregisterHotKey(hotkeyWindow.Handle, id); hotkeys.Clear();
-        var errors = new List<string>(); int next = 1;
+        var errors = new List<string>(); int next = 1; HotkeyProblems.Clear();
         foreach (var pair in Preferences.Hotkeys)
         {
             if (string.IsNullOrWhiteSpace(pair.Value)) continue;
-            if (!Commands.TryHotkey(pair.Value, out uint modifiers, out uint key)) { errors.Add($"{Commands.HotkeyAction(pair.Key)} ({pair.Value}): {Commands.HotkeyProblem(pair.Value)}"); continue; }
-            if (!Native.RegisterHotKey(hotkeyWindow.Handle, next, modifiers | 0x4000, key)) errors.Add($"{Commands.HotkeyAction(pair.Key)}: {pair.Value} is already used by Windows or another app.");
+            if (!Commands.TryHotkey(pair.Value, out uint modifiers, out uint key)) { HotkeyProblems[pair.Key] = $"{pair.Value} cannot be used. {Commands.HotkeyProblem(pair.Value)}"; errors.Add($"{Commands.HotkeyAction(pair.Key)} ({pair.Value}): {Commands.HotkeyProblem(pair.Value)}"); continue; }
+            if (!Native.RegisterHotKey(hotkeyWindow.Handle, next, modifiers | 0x4000, key)) { HotkeyProblems[pair.Key] = $"{pair.Value} is already used by Windows or another app."; errors.Add($"{Commands.HotkeyAction(pair.Key)}: {pair.Value} is already used by Windows or another app."); }
             else hotkeys[next] = pair.Key;
             next++;
         }
         return errors;
     }
+    // Why each shortcut that is not working is not working, by action. Filled by RegisterHotkeys; Settings shows it beside the shortcut.
+    public Dictionary<string, string> HotkeyProblems { get; } = [];
     public void SuspendHotkeys()
     {
         if (hotkeyWindow != null) foreach (int id in hotkeys.Keys) Native.UnregisterHotKey(hotkeyWindow.Handle, id);

@@ -107,10 +107,13 @@ internal static class Inspect
                 if (string.IsNullOrWhiteSpace(name)) problems.Add($"{type} {(owner is null ? peer.GetClassName() : Where(owner))} has no accessible name");
             }
             if (Glyph(name)) problems.Add($"{type} exposes an icon glyph as its name or text");
+            // Nothing is listening for automation events in this process, so each peer's list of children may be
+            // left over from an earlier look at the view; ask for it afresh.
+            peer.ResetChildrenCache();
             foreach (var child in peer.GetChildren() ?? []) Walk(child, depth + 1);
         }
         var top = UIElementAutomationPeer.CreatePeerForElement(root);
-        if (top == null) problems.Add("the view has no automation peer"); else { top.ResetChildrenCache(); Walk(top, 0); }
+        if (top == null) problems.Add("the view has no automation peer"); else Walk(top, 0);
         interactive = count;
         return [.. problems.Distinct()];
     }
@@ -144,6 +147,15 @@ internal static class Inspect
     {
         window.UpdateLayout();
         return [.. Unthemed(window).Concat(HardCoded(window)).Concat(SmallText(window)).Concat(Keyboard(window)).Concat(Unnamed(window, out interactive)).Select(p => where + ": " + p)];
+    }
+    // The same for something shown in a popup (a drop-down list, a menu, a tooltip), which is a tree of its own.
+    public static List<string> Popup(FrameworkElement root, string where)
+    {
+        root.UpdateLayout();
+        var problems = Unthemed(root).Concat(HardCoded(root)).Concat(SmallText(root)).ToList();
+        if (root is Control control && !Skin.GetThemed(control)) problems.Add("default-styled " + Where(control));
+        if (!Visuals(root).Any()) problems.Add("nothing was shown");
+        return [.. problems.Select(p => where + ": " + p)];
     }
     // A picture of the window as WPF draws it, on the theme's background (what the DWM adds is not in it).
     public static void Capture(Window window, string path)

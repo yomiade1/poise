@@ -100,7 +100,7 @@ public sealed class ReflowRow : Panel
     protected override Size MeasureOverride(Size available)
     {
         if (InternalChildren.Count == 0) return default;
-        var label = InternalChildren[0]; var rest = InternalChildren.Cast<UIElement>().Skip(1).ToArray();
+        var label = InternalChildren[0]; var rest = InternalChildren.Cast<UIElement>().Skip(1).Where(c => c.Visibility != Visibility.Collapsed).ToArray();
         double width = double.IsInfinity(available.Width) ? 10000 : available.Width;
         double controls = 0, tallest = 0;
         foreach (var c in rest) { c.Measure(new Size(width, double.PositiveInfinity)); controls += c.DesiredSize.Width; tallest = Math.Max(tallest, c.DesiredSize.Height); }
@@ -117,7 +117,7 @@ public sealed class ReflowRow : Panel
     protected override Size ArrangeOverride(Size final)
     {
         if (InternalChildren.Count == 0) return final;
-        var label = InternalChildren[0]; var rest = InternalChildren.Cast<UIElement>().Skip(1).ToArray();
+        var label = InternalChildren[0]; var rest = InternalChildren.Cast<UIElement>().Skip(1).Where(c => c.Visibility != Visibility.Collapsed).ToArray();
         double controls = rest.Sum(c => c.DesiredSize.Width) + Gap * Math.Max(0, rest.Length - 1);
         if (stacked)
         {

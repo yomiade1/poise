@@ -170,6 +170,8 @@ public partial class FlyoutWindow : Window
         Capture(path);
         if (scroll.ScrollableHeight > 0 && scroll.Content is FrameworkElement content) Inspect.CaptureElement(content, path.Replace(".png", "-full.png"));
     }
+    // The right-click menu of a row, and the row it belongs to.
+    internal (ContextMenu Menu, FrameworkElement Row)? ShelfMenu(string id) => Parts(id).FirstOrDefault(e => e.ContextMenu != null) is { } row ? (row.ContextMenu!, row) : null;
     // An attention card's buttons, by accessible name.
     internal bool HasButton(string name) { UpdateLayout(); return Inspect.Visuals(this).OfType<Button>().Any(b => AutomationProperties.GetName(b) == name || b.Content as string == name); }
 }
