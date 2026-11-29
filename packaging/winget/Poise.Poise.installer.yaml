@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: Poise.Poise
+PackageVersion: {{Version}}
+MinimumOSVersion: 10.0.22000.0
+InstallerType: exe
+Scope: user
+InstallModes:
+- interactive
+- silent
+InstallerSwitches:
+  Silent: --quiet --close-app
+  SilentWithProgress: --quiet --close-app
+  InstallLocation: --target "<INSTALLPATH>"
+  Log: --error-file "<LOGPATH>"
+InstallerSuccessCodes:
+- 0
+UpgradeBehavior: install
+Protocols:
+- poise
+ProductCode: Poise
+ReleaseDate: {{ReleaseDate}}
+AppsAndFeaturesEntries:
+- DisplayName: Poise
+  Publisher: Poise
+  DisplayVersion: {{Version}}
+  ProductCode: Poise
+  InstallerType: exe
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/yomiade1/poise/releases/download/v{{Version}}/Poise-Setup-x64.exe
+  InstallerSha256: {{Sha256_x64}}
+- Architecture: arm64
+  InstallerUrl: https://github.com/yomiade1/poise/releases/download/v{{Version}}/Poise-Setup-arm64.exe
+  InstallerSha256: {{Sha256_arm64}}
+ManifestType: installer
+ManifestVersion: 1.6.0

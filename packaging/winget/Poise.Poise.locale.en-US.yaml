@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: Poise.Poise
+PackageVersion: {{Version}}
+PackageLocale: en-US
+Publisher: Poise
+PublisherUrl: https://github.com/yomiade1/poise
+PackageName: Poise
+PackageUrl: https://github.com/yomiade1/poise
+License: Proprietary
+ShortDescription: A clean screen, one click away. Desktop tools for a quieter workspace and cleaner recordings.
+Description: Poise lives in the Windows notification area. It hides desktop icons, other apps and the taskbar, puts a backdrop behind the window you show, mutes the microphone and alert sounds, keeps the PC awake, and puts everything back exactly as it was. Scenes turn several of these on together. Everything stays on the PC; no account and no network requests.
+Tags:
+- recording
+- presentation
+- focus
+- tray
+- screen
+ReleaseNotesUrl: https://github.com/yomiade1/poise/releases/tag/v{{Version}}
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0
