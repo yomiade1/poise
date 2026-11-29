@@ -244,7 +244,7 @@ Multiple scenes with migration from Recording Mode; on-screen confirmation, coun
 **Phase 4 — trust and distribution (0.6 → 1.0)**
 Link consent and policy keys (S2, S4); code signing, pinned CI actions, SBOM, checksums; installer that closes and relaunches Poise, with progress; winget manifest; ARM64; optional signed update check; string resources and first localization.
 
-*Status, 2026-11-29: done on `phase/4-trust` as 0.6.0, items 1–8 of the brief; item 9 (carried-over R1, R3, a scene's resolution on another display) not done. The CI run and commit are in `VALIDATION.md` (0.6.0). Not yet run by hand.*
+*Status, 2026-11-29: done on `phase/4-trust` as 0.6.0, items 1–8 of the brief; item 9 (carried-over R1, R3, a scene's resolution on another display) not done. Green on Windows CI, x64 and ARM64 (<https://github.com/yomiade1/poise/actions/runs/46266075931>, commit `1aaf287`, the last code commit; later commits change documents only). Not yet run by hand.*
 
 | Item | Commits | How it was checked |
 |---|---|---|
@@ -255,7 +255,7 @@ Link consent and policy keys (S2, S4); code signing, pinned CI actions, SBOM, ch
 | Installer | `feat(setup)` | `Verify-Release.ps1 -InstallerOnly` on CI keeps every earlier assertion and adds close, relaunch, `--no-launch`, uninstall with close; window stages in three themes via `--smoke`. |
 | ARM64 | `build(ci)` | `windows-11-arm` job: core suite native, smoke walk (asserts an Arm64 process and 64-bit struct sizes), installer checks. |
 | winget | `build:` | Manifests filled from the build into `artifacts/release/winget`; not validated with `winget` (no winget on the runner); not submitted. |
-| Localization | `i18n…`, `test(locale)`, `fix(locale)` | Every string by key; the core checks keys both ways; the locale walk (pseudo + RTL) over every view on x64 and ARM64, and the installer's window. |
+| Localization | `i18n…`, `test(locale)`, `fix(locale)`, `fix(rtl)` | Every string by key (five areas moved in parallel, English unchanged); the core checks keys both ways; the locale walk (pseudo + RTL, 96 views) on x64 and ARM64, and the installer's window. Its first run found 39 problems: list labels the check misread (fixed in the check, with the reason), a button sticking out at 480 wide (stacked rows now wrap), a cut picture line, and a rounding artefact. In the pictures I also found mirrored hex codes in RTL and the product name cut in Settings; both fixed, and the check now catches the second kind. |
 | Update check | `feat(update)` | Scaffolding only; 9 checks including "no network API in any source file". |
 
 - The core suite went from 371 to 491 checks. **No existing check was edited.** The string move kept every English sentence identical, so the literal comparisons in the core suite and the smoke walk pass as they were. Smoke steps added before consent existed now run with links set to "allow without asking" (the walk says so) and the new consent steps run in the default "ask" mode; the walk resets the link rate limit between groups of links, since it opens more in a few seconds than a person would.

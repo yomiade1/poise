@@ -2,10 +2,11 @@
 
 ## Poise 0.6.0 verification
 
-Written on Linux 2026-11-29; built, tested and smoke-walked on GitHub Actions `windows-latest` and `windows-11-arm`. Nobody has yet run 0.6.0 by hand. The runners' limits from 0.5.0 still apply, and neither has a browser opening `poise://` links, Group Policy, or winget.
+Written on Linux 2026-11-29; built, tested and smoke-walked on GitHub Actions `windows-latest` and `windows-11-arm`. Run <https://github.com/yomiade1/poise/actions/runs/46266075931> on `1aaf287`: core-tests, windows, arm64 and provenance all passed. Nobody has yet run 0.6.0 by hand. The runners' limits from 0.5.0 still apply, and neither has a browser opening `poise://` links, Group Policy, or winget.
 
 ### Proved on Windows (GitHub Actions, x64 and ARM64)
 
+- Screenshots looked at: the consent card (three themes, waiting and ready), the installer in every stage, Links and automation with and without policy, locked Settings and options pages, and the pseudo-locale and RTL passes of the flyout, options, Settings at 480, the feedback windows and the tray menu.
 - Everything the 0.5.0 walk proved, unchanged (its English text expectations are as they were).
 - Link consent: a link that would change something changes nothing until allowed; the card in three themes takes no focus, stays on top on the pointer's display, has no default or cancel button and no keyboard focus, and Allow is disabled until the delay has passed (an early Allow is ignored); a second link is refused while one waits; Allow once, Always allow (saved, used, listed, removable), Don't allow, the timeout; a scene named with what it turns on, started without the keyboard lock; the three modes saved; off ignores links silently and the command line still works; a flood is cut off after five; the keyboard reaches the card only through the open-Poise shortcut, landing on Don't allow, and Esc refuses.
 - Policy, applied through the same seam as at startup: DisableKeyboardLock (row, command line, coordinator, scene, Scenes page), DisableResolutionChange, DisableAutomation (refused with the reason; `show` still works), DisableLinks, forced LinkMode (no "always allow" offered), LockSettings (banner, every setting disabled on every page and on options pages, in three themes, switches still work), and back to none.
