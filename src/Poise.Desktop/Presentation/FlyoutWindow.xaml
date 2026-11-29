@@ -15,9 +15,9 @@
       <Style.Triggers><DataTrigger Binding="{Binding Tile}" Value="Warn"><Setter Property="Foreground" Value="{DynamicResource WarnText}"/></DataTrigger></Style.Triggers>
     </Style>
     <ContextMenu x:Key="ShelfMenu" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-      <MenuItem Header="Always shown" IsChecked="{Binding OnShelfShown, Mode=OneWay}" Command="{Binding ShelfShown}"/>
-      <MenuItem Header="Shown under More switches" IsChecked="{Binding OnShelfMore, Mode=OneWay}" Command="{Binding ShelfMore}"/>
-      <MenuItem Header="Hidden" IsChecked="{Binding OnShelfHidden, Mode=OneWay}" Command="{Binding ShelfHidden}"/>
+      <MenuItem Header="{p:Str Flyout.Shelf.Menu.Shown}" IsChecked="{Binding OnShelfShown, Mode=OneWay}" Command="{Binding ShelfShown}"/>
+      <MenuItem Header="{p:Str Flyout.Shelf.Menu.More}" IsChecked="{Binding OnShelfMore, Mode=OneWay}" Command="{Binding ShelfMore}"/>
+      <MenuItem Header="{p:Str Flyout.Shelf.Menu.Hidden}" IsChecked="{Binding OnShelfHidden, Mode=OneWay}" Command="{Binding ShelfHidden}"/>
     </ContextMenu>
     <!-- A switch as a row. Compact makes the row denser. -->
     <DataTemplate x:Key="Row">
@@ -30,7 +30,7 @@
         </StackPanel>
         <CheckBox Grid.Column="2" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=TwoWay}" IsEnabled="{Binding CanToggle}" Visibility="{Binding IsSwitch, Converter={StaticResource Vis}}"
                   AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Reason}" ToolTip="{Binding Reason, Converter={StaticResource Tip}}" ToolTipService.ShowOnDisabled="True"/>
-        <Button Grid.Column="2" Content="Start" MinHeight="44" Margin="0,0,4,0" Command="{Binding Act}" Visibility="{Binding IsAction, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding ActionName}"/>
+        <Button Grid.Column="2" Content="{p:Str Flyout.Row.Start}" MinHeight="44" Margin="0,0,4,0" Command="{Binding Act}" Visibility="{Binding IsAction, Converter={StaticResource Vis}}" AutomationProperties.Name="{Binding ActionName}"/>
         <Button Grid.Column="3" Tag="options" Style="{StaticResource IconButton}" Width="36" Command="{Binding Open}" Foreground="{DynamicResource Muted}"
                 AutomationProperties.Name="{Binding OptionsName}" AutomationProperties.HelpText="{Binding Reason}" ToolTip="{Binding Reason, Converter={StaticResource Tip}}"><p:Icon Text="&#xE76C;" FontSize="12"/></Button>
       </Grid>
@@ -71,7 +71,7 @@
           </Style></Border.Style>
           <TextBlock Text="{Binding Status}" FontSize="12"/>
         </Border>
-        <Button Grid.Column="3" Style="{StaticResource IconButton}" Command="{Binding OpenSettings}" AutomationProperties.Name="Open settings" ToolTip="Settings"><p:Icon Text="&#xE713;"/></Button>
+        <Button Grid.Column="3" Style="{StaticResource IconButton}" Command="{Binding OpenSettings}" AutomationProperties.Name="{p:Str Flyout.Settings.Name}" ToolTip="{p:Str Flyout.Settings.Tip}"><p:Icon Text="&#xE713;"/></Button>
       </Grid>
       <ScrollViewer x:Name="HomeScroll">
         <StackPanel Margin="16,0,6,12">
@@ -88,14 +88,14 @@
                     </StackPanel>
                   </DockPanel>
                   <WrapPanel Margin="0,10,0,0" Visibility="{Binding Confirming, Converter={StaticResource Vis}, ConverterParameter=not}">
-                    <Button Content="Retry" Command="{Binding Retry}" AutomationProperties.Name="{Binding RetryName}" Margin="0,0,8,0"/>
-                    <Button Content="Forget change" Command="{Binding Forget}" AutomationProperties.Name="{Binding ForgetName}"/>
+                    <Button Content="{p:Str Flyout.Attention.Retry}" Command="{Binding Retry}" AutomationProperties.Name="{Binding RetryName}" Margin="0,0,8,0"/>
+                    <Button Content="{p:Str Flyout.Attention.Forget}" Command="{Binding Forget}" AutomationProperties.Name="{Binding ForgetName}"/>
                   </WrapPanel>
                   <StackPanel Margin="0,10,0,0" Visibility="{Binding Confirming, Converter={StaticResource Vis}}">
                     <TextBlock Text="{Binding ConfirmText}" FontSize="13" TextWrapping="Wrap"/>
                     <WrapPanel Margin="0,8,0,0">
-                      <Button Content="Forget it" Command="{Binding Confirm}" Margin="0,0,8,0"/>
-                      <Button Content="Keep it" Command="{Binding Keep}"/>
+                      <Button Content="{p:Str Flyout.Forget.Confirm}" Command="{Binding Confirm}" Margin="0,0,8,0"/>
+                      <Button Content="{p:Str Flyout.Forget.Keep}" Command="{Binding Keep}"/>
                     </WrapPanel>
                   </StackPanel>
                 </StackPanel>
@@ -106,7 +106,7 @@
           <!-- Scenes: pick one, start or stop it, and read what it turns on. -->
           <Border Style="{StaticResource Card}" Margin="0,0,0,14">
             <StackPanel>
-              <ListBox x:Name="ScenePicker" Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" Margin="0,0,0,12" ItemsSource="{Binding SceneTabs}" SelectedItem="{Binding PickedScene, Mode=TwoWay}" IsEnabled="{Binding CanPickScene}" AutomationProperties.Name="Choose a scene">
+              <ListBox x:Name="ScenePicker" Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" Margin="0,0,0,12" ItemsSource="{Binding SceneTabs}" SelectedItem="{Binding PickedScene, Mode=TwoWay}" IsEnabled="{Binding CanPickScene}" AutomationProperties.Name="{p:Str Flyout.Scene.Choose}">
                 <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="{Binding SceneColumns}"/></ItemsPanelTemplate></ListBox.ItemsPanel>
                 <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/></DataTemplate></ListBox.ItemTemplate>
               </ListBox>
@@ -140,7 +140,7 @@
           </p:Repeater>
           <Button Style="{StaticResource Ghost}" Content="{Binding MoreText}" Command="{Binding More}" HorizontalAlignment="Left" MinHeight="44" Margin="0,-6,0,10" Visibility="{Binding HasMore, Converter={StaticResource Vis}}"/>
 
-          <TextBlock Style="{StaticResource GroupTitle}" Text="Managed by Windows" AutomationProperties.HeadingLevel="Level2"/>
+          <TextBlock Style="{StaticResource GroupTitle}" Text="{p:Str Flyout.Managed.Title}" AutomationProperties.HeadingLevel="Level2"/>
           <p:Repeater ItemsSource="{Binding Managed}">
             <p:Repeater.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></p:Repeater.ItemsPanel>
             <p:Repeater.ItemTemplate><DataTemplate>
@@ -156,8 +156,8 @@
     <!-- A switch's options -->
     <DockPanel x:Name="DetailView" Visibility="{Binding IsDetail, Converter={StaticResource Vis}}">
       <Border DockPanel.Dock="Top" Padding="8,10,12,2">
-        <Button x:Name="BackButton" Style="{StaticResource Ghost}" HorizontalAlignment="Left" MinHeight="44" Padding="8,0,12,0" Command="{Binding Back}" AutomationProperties.Name="Back to all switches">
-          <StackPanel Orientation="Horizontal"><p:Icon Text="&#xE76B;" FontSize="12" Margin="0,0,8,0"/><TextBlock Text="All switches"/></StackPanel>
+        <Button x:Name="BackButton" Style="{StaticResource Ghost}" HorizontalAlignment="Left" MinHeight="44" Padding="8,0,12,0" Command="{Binding Back}" AutomationProperties.Name="{p:Str Flyout.Back.Name}">
+          <StackPanel Orientation="Horizontal"><p:Icon Text="&#xE76B;" FontSize="12" Margin="0,0,8,0"/><TextBlock Text="{p:Str Flyout.Back}"/></StackPanel>
         </Button>
       </Border>
       <ScrollViewer x:Name="DetailScroll">
@@ -179,19 +179,19 @@
               <DockPanel>
                 <p:Icon DockPanel.Dock="Left" Text="&#xE7BA;" VerticalAlignment="Top" Margin="0,2,10,0"/>
                 <StackPanel>
-                  <TextBlock Text="Poise could not restore this change" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
+                  <TextBlock Text="{p:Str Flyout.Problem.Title}" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
                   <TextBlock Text="{Binding Problem}" FontSize="13" TextWrapping="Wrap"/>
                 </StackPanel>
               </DockPanel>
               <WrapPanel Margin="0,10,0,0" Visibility="{Binding Confirming, Converter={StaticResource Vis}, ConverterParameter=not}">
-                <Button Content="Try again" Command="{Binding Retry}" Margin="0,0,8,0"/>
-                <Button Content="Forget this change" Command="{Binding Forget}"/>
+                <Button Content="{p:Str Flyout.Problem.Retry}" Command="{Binding Retry}" Margin="0,0,8,0"/>
+                <Button Content="{p:Str Flyout.Problem.Forget}" Command="{Binding Forget}"/>
               </WrapPanel>
               <StackPanel Margin="0,10,0,0" Visibility="{Binding Confirming, Converter={StaticResource Vis}}">
                 <TextBlock Text="{Binding ConfirmText}" FontSize="13" TextWrapping="Wrap"/>
                 <WrapPanel Margin="0,8,0,0">
-                  <Button Content="Forget it" Command="{Binding Confirm}" Margin="0,0,8,0"/>
-                  <Button Content="Keep it" Command="{Binding Keep}"/>
+                  <Button Content="{p:Str Flyout.Forget.Confirm}" Command="{Binding Confirm}" Margin="0,0,8,0"/>
+                  <Button Content="{p:Str Flyout.Forget.Keep}" Command="{Binding Keep}"/>
                 </WrapPanel>
               </StackPanel>
             </StackPanel>
@@ -200,7 +200,7 @@
           <Border Style="{StaticResource Card}" Margin="0,0,0,14" Visibility="{Binding HasSettingsLink, Converter={StaticResource Vis}}">
             <StackPanel>
               <TextBlock Style="{StaticResource Body}" Text="{Binding Reason}" Visibility="{Binding Reason, Converter={StaticResource Vis}}" Margin="0,0,0,10"/>
-              <Button HorizontalAlignment="Left" Command="{Binding OpenSettings}" MinHeight="44" AutomationProperties.Name="Open Windows Settings">
+              <Button HorizontalAlignment="Left" Command="{Binding OpenSettings}" MinHeight="44" AutomationProperties.Name="{p:Str Flyout.WindowsSettings.Name}">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding SettingsLinkText}"/><p:Icon Text="&#xE8A7;" FontSize="12" Margin="8,0,0,0"/></StackPanel>
               </Button>
             </StackPanel>
@@ -209,13 +209,13 @@
           <!-- What Windows itself said about a switch that cannot be used. The caption above is the plain sentence. -->
           <Border Style="{StaticResource Card}" Margin="0,0,0,14" Visibility="{Binding ReasonDetail, Converter={StaticResource Vis}}">
             <StackPanel>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Details" AutomationProperties.HeadingLevel="Level2"/>
-              <TextBlock Style="{StaticResource Caption}" Text="What Windows reported. It is also in the log." Margin="0,2,0,6"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Details.Title}" AutomationProperties.HeadingLevel="Level2"/>
+              <TextBlock Style="{StaticResource Caption}" Text="{p:Str Flyout.Details.Hint}" Margin="0,2,0,6"/>
               <TextBlock x:Name="ReasonDetailText" Style="{StaticResource Mono}" FontSize="12" Foreground="{DynamicResource Muted}" Text="{Binding ReasonDetail}"/>
             </StackPanel>
           </Border>
 
-          <Button Style="{StaticResource Primary}" Content="Start screen saver" HorizontalAlignment="Left" Margin="0,0,0,14" Command="{Binding Row.Act}" Visibility="{Binding IsAction, Converter={StaticResource Vis}}"/>
+          <Button Style="{StaticResource Primary}" Content="{p:Str Flyout.ScreenSaver.Start}" HorizontalAlignment="Left" Margin="0,0,0,14" Command="{Binding Row.Act}" Visibility="{Binding IsAction, Converter={StaticResource Vis}}"/>
 
           <!-- Backdrop -->
           <TextBlock x:Name="ManagedNote" Style="{StaticResource Hint}" Text="{Binding ManagedNote}" Margin="0,0,0,10" Visibility="{Binding ManagedNote, Converter={StaticResource Vis}}"/>
@@ -226,29 +226,32 @@
               </Border>
               <TextBlock Style="{StaticResource Caption}" Text="{Binding PreviewNote}" Visibility="{Binding PreviewNote, Converter={StaticResource Vis}}" Margin="0,6,0,0"/>
               <TextBlock x:Name="PictureNote" Text="{Binding PictureProblem}" Visibility="{Binding PictureProblem, Converter={StaticResource Vis}}" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarnText}" Margin="0,8,0,0"/>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Look" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
-              <ListBox Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" ItemsSource="{Binding Looks}" SelectedItem="{Binding Look, Mode=TwoWay}" AutomationProperties.Name="Backdrop look"/>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Color" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Backdrop.Look}" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
+              <ListBox Style="{StaticResource Segmented}" ItemsSource="{Binding Looks}" SelectedItem="{Binding Look, Mode=TwoWay}" AutomationProperties.Name="{p:Str Flyout.Backdrop.Look.Name}">
+                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource SegmentTight}"><Setter Property="AutomationProperties.Name" Value="{Binding Converter={StaticResource ChoiceName}, ConverterParameter=Look}"/></Style></ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={StaticResource ChoiceName}, ConverterParameter=Look}"/></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Backdrop.Color}" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
               <p:Repeater ItemsSource="{Binding Swatches}">
                 <p:Repeater.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></p:Repeater.ItemsPanel>
                 <p:Repeater.ItemTemplate><DataTemplate><Button Style="{StaticResource SwatchButton}" Command="{Binding Pick}" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Hex}"/></DataTemplate></p:Repeater.ItemTemplate>
               </p:Repeater>
               <Grid Margin="0,6,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <TextBox Text="{Binding Color1, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="First color, such as #5145AC" ToolTip="First color"/>
-                <TextBox Grid.Column="2" Text="{Binding Color2, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Second color, used by Gradient and Mesh" ToolTip="Second color, used by Gradient and Mesh"/>
+                <TextBox Text="{Binding Color1, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{p:Str Flyout.Backdrop.Color1.Name}" ToolTip="{p:Str Flyout.Backdrop.Color1.Tip}"/>
+                <TextBox Grid.Column="2" Text="{Binding Color2, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{p:Str Flyout.Backdrop.Color2.Name}" ToolTip="{p:Str Flyout.Backdrop.Color2.Tip}"/>
               </Grid>
               <TextBlock Text="{Binding ColorProblem}" Visibility="{Binding ColorProblem, Converter={StaticResource Vis}}" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarnText}" Margin="0,6,0,0"/>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Direction of the gradient" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2"/>
-              <Slider Minimum="0" Maximum="360" LargeChange="15" SmallChange="1" Value="{Binding Angle, Mode=TwoWay}" AutomationProperties.Name="Direction of the gradient, in degrees"/>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Picture" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Backdrop.Angle}" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2"/>
+              <Slider Minimum="0" Maximum="360" LargeChange="15" SmallChange="1" Value="{Binding Angle, Mode=TwoWay}" AutomationProperties.Name="{p:Str Flyout.Backdrop.Angle.Name}"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Backdrop.Picture}" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
               <DockPanel>
-                <Button DockPanel.Dock="Left" Content="Choose picture…" Command="{Binding ChoosePicture}" MinHeight="44"/>
+                <Button DockPanel.Dock="Left" Content="{p:Str Flyout.Backdrop.Picture.Choose}" Command="{Binding ChoosePicture}" MinHeight="44"/>
                 <TextBlock Style="{StaticResource Caption}" Text="{Binding PictureName}" VerticalAlignment="Center" Margin="10,0,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
               </DockPanel>
-              <TextBlock Style="{StaticResource Caption}" Text="Blur of the picture or wallpaper" Margin="0,10,0,0"/>
-              <Slider Minimum="0" Maximum="50" LargeChange="5" SmallChange="1" Value="{Binding Blur, Mode=TwoWay}" AutomationProperties.Name="Blur of the picture or wallpaper"/>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Show on" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
+              <TextBlock Style="{StaticResource Caption}" Text="{p:Str Flyout.Backdrop.Blur}" Margin="0,10,0,0"/>
+              <Slider Minimum="0" Maximum="50" LargeChange="5" SmallChange="1" Value="{Binding Blur, Mode=TwoWay}" AutomationProperties.Name="{p:Str Flyout.Backdrop.Blur.Name}"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.ShowOn}" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
               <ComboBox x:Name="BackdropDisplays" ItemsSource="{Binding DisplayChoices}" SelectedItem="{Binding DisplayChoice, Mode=TwoWay}" AutomationProperties.Name="{Binding DisplaysName}"/>
             </StackPanel>
           </Border>
@@ -256,13 +259,16 @@
           <!-- Pointer spotlight -->
           <Border Style="{StaticResource Card}" Margin="0,0,0,14" IsEnabled="{Binding CanEdit}" Visibility="{Binding IsSpotlight, Converter={StaticResource Vis}}">
             <StackPanel>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Shape" Margin="0,0,0,6" AutomationProperties.HeadingLevel="Level2"/>
-              <ListBox Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" ItemsSource="{Binding Shapes}" SelectedItem="{Binding Shape, Mode=TwoWay}" AutomationProperties.Name="Spotlight shape"/>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Size" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2"/>
-              <Slider Minimum="50" Maximum="500" LargeChange="25" SmallChange="5" Value="{Binding Size, Mode=TwoWay}" AutomationProperties.Name="Spotlight size"/>
-              <TextBlock Style="{StaticResource CardTitle}" Text="How much the rest is dimmed" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2"/>
-              <Slider Minimum="0.1" Maximum="0.95" LargeChange="0.1" SmallChange="0.05" Value="{Binding Dim, Mode=TwoWay}" AutomationProperties.Name="How much the rest of the screen is dimmed"/>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Show on" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Spotlight.Shape}" Margin="0,0,0,6" AutomationProperties.HeadingLevel="Level2"/>
+              <ListBox Style="{StaticResource Segmented}" ItemsSource="{Binding Shapes}" SelectedItem="{Binding Shape, Mode=TwoWay}" AutomationProperties.Name="{p:Str Flyout.Spotlight.Shape.Name}">
+                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource SegmentTight}"><Setter Property="AutomationProperties.Name" Value="{Binding Converter={StaticResource ChoiceName}, ConverterParameter=Shape}"/></Style></ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Converter={StaticResource ChoiceName}, ConverterParameter=Shape}"/></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Spotlight.Size}" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2"/>
+              <Slider Minimum="50" Maximum="500" LargeChange="25" SmallChange="5" Value="{Binding Size, Mode=TwoWay}" AutomationProperties.Name="{p:Str Flyout.Spotlight.Size.Name}"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Spotlight.Dim}" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2"/>
+              <Slider Minimum="0.1" Maximum="0.95" LargeChange="0.1" SmallChange="0.05" Value="{Binding Dim, Mode=TwoWay}" AutomationProperties.Name="{p:Str Flyout.Spotlight.Dim.Name}"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.ShowOn}" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
               <ComboBox x:Name="SpotlightDisplays" ItemsSource="{Binding DisplayChoices}" SelectedItem="{Binding DisplayChoice, Mode=TwoWay}" AutomationProperties.Name="{Binding DisplaysName}"/>
             </StackPanel>
           </Border>
@@ -270,37 +276,40 @@
           <!-- One timer control: the usual duration, an end time for the change that is on, and more time. -->
           <Border Style="{StaticResource Card}" Margin="0,0,0,14" Visibility="{Binding HasTimer, Converter={StaticResource Vis}}">
             <StackPanel>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Turn off automatically" Margin="0,0,0,6" AutomationProperties.HeadingLevel="Level2"/>
-              <ListBox Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" ItemsSource="{Binding Presets}" SelectedItem="{Binding Preset, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" AutomationProperties.Name="Turn off automatically after"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Timer.Title}" Margin="0,0,0,6" AutomationProperties.HeadingLevel="Level2"/>
+              <ListBox Style="{StaticResource Segmented}" ItemsSource="{Binding Presets}" SelectedItem="{Binding Preset, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" AutomationProperties.Name="{p:Str Flyout.Timer.Presets.Name}">
+                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource SegmentTight}"><Setter Property="AutomationProperties.Name" Value="{Binding Value, Converter={StaticResource ChoiceName}, ConverterParameter=Preset}"/></Style></ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Value, Converter={StaticResource ChoiceName}, ConverterParameter=Preset}"/></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
               <TextBlock Style="{StaticResource Caption}" Text="{Binding TimerHint}" Margin="0,8,0,0"/>
-              <TextBlock Style="{StaticResource Caption}" Text="Or until a time of day, this once:" Margin="0,12,0,4"/>
+              <TextBlock Style="{StaticResource Caption}" Text="{p:Str Flyout.Timer.Until}" Margin="0,12,0,4"/>
               <WrapPanel>
-                <TextBox Width="76" Margin="0,0,6,6" Text="{Binding UntilText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Until time, such as 17:30"/>
-                <Button Content="Set" Margin="0,0,6,6" MinHeight="40" Command="{Binding SetUntil}" AutomationProperties.Name="Set until time"/>
-                <Button Content="Midnight" Margin="0,0,6,6" MinHeight="40" Command="{Binding Midnight}" AutomationProperties.Name="Until midnight"/>
-                <Button Content="Tomorrow 9:00" Margin="0,0,0,6" MinHeight="40" Command="{Binding Tomorrow}" AutomationProperties.Name="Until tomorrow morning"/>
+                <TextBox Width="76" Margin="0,0,6,6" Text="{Binding UntilText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{p:Str Flyout.Timer.Until.Box.Name}"/>
+                <Button Content="{p:Str Flyout.Timer.Until.Set}" Margin="0,0,6,6" MinHeight="40" Command="{Binding SetUntil}" AutomationProperties.Name="{p:Str Flyout.Timer.Until.Set.Name}"/>
+                <Button Content="{p:Str Flyout.Timer.Midnight}" Margin="0,0,6,6" MinHeight="40" Command="{Binding Midnight}" AutomationProperties.Name="{p:Str Flyout.Timer.Midnight.Name}"/>
+                <Button Content="{p:Str Flyout.Timer.Tomorrow}" Margin="0,0,0,6" MinHeight="40" Command="{Binding Tomorrow}" AutomationProperties.Name="{p:Str Flyout.Timer.Tomorrow.Name}"/>
               </WrapPanel>
               <WrapPanel Visibility="{Binding CanExtend, Converter={StaticResource Vis}}" Margin="0,6,0,0">
-                <TextBlock Style="{StaticResource Caption}" Text="Add time" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <Button Content="+15 min" Margin="0,0,6,0" MinHeight="40" Command="{Binding Extend15}" AutomationProperties.Name="Add 15 minutes"/>
-                <Button Content="+1 h" Margin="0,0,6,0" MinHeight="40" Command="{Binding Extend60}" AutomationProperties.Name="Add 1 hour"/>
-                <Button Content="+4 h" MinHeight="40" Command="{Binding Extend240}" AutomationProperties.Name="Add 4 hours"/>
+                <TextBlock Style="{StaticResource Caption}" Text="{p:Str Flyout.Timer.Add}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <Button Content="{p:Str Flyout.Timer.Add15}" Margin="0,0,6,0" MinHeight="40" Command="{Binding Extend15}" AutomationProperties.Name="{p:Str Flyout.Timer.Add15.Name}"/>
+                <Button Content="{p:Str Flyout.Timer.Add60}" Margin="0,0,6,0" MinHeight="40" Command="{Binding Extend60}" AutomationProperties.Name="{p:Str Flyout.Timer.Add60.Name}"/>
+                <Button Content="{p:Str Flyout.Timer.Add240}" MinHeight="40" Command="{Binding Extend240}" AutomationProperties.Name="{p:Str Flyout.Timer.Add240.Name}"/>
               </WrapPanel>
             </StackPanel>
           </Border>
 
           <Border Style="{StaticResource Card}" Margin="0,0,0,14" Padding="12,8" IsEnabled="{Binding CanEdit}" Visibility="{Binding IsManaged, Converter={StaticResource Vis}, ConverterParameter=not}">
             <StackPanel>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Show in the flyout" Margin="0,4,0,0" AutomationProperties.HeadingLevel="Level2"/>
-              <RadioButton Content="Always" IsChecked="{Binding ShelfShown, Mode=TwoWay}"/>
-              <RadioButton Content="Under More switches" IsChecked="{Binding ShelfMore, Mode=TwoWay}"/>
-              <RadioButton Content="Hidden" IsChecked="{Binding ShelfHidden, Mode=TwoWay}"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Shelf.Title}" Margin="0,4,0,0" AutomationProperties.HeadingLevel="Level2"/>
+              <RadioButton Content="{p:Str Flyout.Shelf.Always}" IsChecked="{Binding ShelfShown, Mode=TwoWay}"/>
+              <RadioButton Content="{p:Str Flyout.Shelf.More}" IsChecked="{Binding ShelfMore, Mode=TwoWay}"/>
+              <RadioButton Content="{p:Str Flyout.Shelf.Hidden}" IsChecked="{Binding ShelfHidden, Mode=TwoWay}"/>
             </StackPanel>
           </Border>
 
           <Border Style="{StaticResource Card}" Padding="12,8" IsEnabled="{Binding CanEdit}" Visibility="{Binding IsSwitch, Converter={StaticResource Vis}}">
             <StackPanel>
-              <TextBlock Style="{StaticResource CardTitle}" Text="Include in scenes" Margin="0,4,0,0" AutomationProperties.HeadingLevel="Level2"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Scenes.Title}" Margin="0,4,0,0" AutomationProperties.HeadingLevel="Level2"/>
               <p:Repeater x:Name="SceneList" ItemsSource="{Binding Memberships}">
                 <p:Repeater.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding Included, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}"/></DataTemplate></p:Repeater.ItemTemplate>
               </p:Repeater>
@@ -313,10 +322,10 @@
     <!-- Footer: what Poise is saying, and Restore with the number of things it would put back. -->
     <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,10,12,10">
       <DockPanel>
-        <Button DockPanel.Dock="Right" Command="{Binding Restore}" IsEnabled="{Binding CanRestore}" MinHeight="44" AutomationProperties.Name="{Binding RestoreLabel}" ToolTip="Put back everything Poise changed">
+        <Button DockPanel.Dock="Right" Command="{Binding Restore}" IsEnabled="{Binding CanRestore}" MinHeight="44" AutomationProperties.Name="{Binding RestoreLabel}" ToolTip="{p:Str Flyout.Restore.Tip}">
           <StackPanel Orientation="Horizontal"><p:Icon Text="&#xE7A7;" Margin="0,0,8,0"/><TextBlock Text="{Binding RestoreLabel}"/></StackPanel>
         </Button>
-        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Command="{Binding Dismiss}" Margin="0,0,4,0" Visibility="{Binding Message, Converter={StaticResource Vis}}" AutomationProperties.Name="Dismiss message" ToolTip="Dismiss"><p:Icon Text="&#xE711;" FontSize="12"/></Button>
+        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Command="{Binding Dismiss}" Margin="0,0,4,0" Visibility="{Binding Message, Converter={StaticResource Vis}}" AutomationProperties.Name="{p:Str Flyout.Message.Dismiss.Name}" ToolTip="{p:Str Flyout.Message.Dismiss.Tip}"><p:Icon Text="&#xE711;" FontSize="12"/></Button>
         <TextBlock x:Name="MessageText" Style="{StaticResource Caption}" Text="{Binding Message}" VerticalAlignment="Center" Margin="0,0,8,0" AutomationProperties.LiveSetting="Polite"/>
       </DockPanel>
     </Border>

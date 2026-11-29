@@ -128,7 +128,7 @@ public partial class FlyoutWindow : Window
     }
     void ChoosePicture()
     {
-        var dialog = new OpenFileDialog { Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*" };
+        var dialog = new OpenFileDialog { Filter = T.S("Flyout.Backdrop.Picture.Filter.Pictures") + "|*.png;*.jpg;*.jpeg;*.bmp;*.webp|" + T.S("Flyout.Backdrop.Picture.Filter.All") + "|*.*" };
         if (Modal(() => dialog.ShowDialog(this)) == true) view.Detail?.PictureChosen(dialog.FileName);
     }
 

@@ -100,7 +100,7 @@ public sealed class TrayMenu
         {
             if (id == "settings") Menu.Items.Add(new Separator());
             var item = new MenuItem { Header = text, InputGestureText = note, IsEnabled = enabled, Tag = id, FontWeight = id == "open" ? FontWeights.SemiBold : FontWeights.Normal };
-            AutomationProperties.SetName(item, note.Length > 0 ? $"{text}, {note}" : text);
+            AutomationProperties.SetName(item, note.Length > 0 ? T.F("TrayMenu.Item.Name", text, note) : text);
             item.Click += (_, _) => run(id);
             Menu.Items.Add(item);
         }
@@ -108,7 +108,7 @@ public sealed class TrayMenu
     public void Open()
     {
         Fill();
-        host ??= new Window { Title = "Poise menu", Width = 1, Height = 1, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent, ShowInTaskbar = false, Topmost = true };
+        host ??= new Window { Title = T.S("TrayMenu.Title"), Width = 1, Height = 1, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = System.Windows.Media.Brushes.Transparent, ShowInTaskbar = false, Topmost = true };
         nint handle = new WindowInteropHelper(host).EnsureHandle();
         Native.GetCursorPos(out var at);
         Native.SetWindowPos(handle, -1, at.X, at.Y, 1, 1, 0x10);
