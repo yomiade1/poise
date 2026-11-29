@@ -8,19 +8,28 @@ public sealed record SwitchLook(string Id, SwitchKind Kind, string Group, string
 {
     public const string Screen = "Screen", Pointer = "Pointer and keyboard", Sound = "Sound", Power = "Power", Windows = "Managed by Windows";
     public static readonly string[] Groups = [Screen, Pointer, Sound, Power];
+    // The constants above say which group a switch is in and never change; this is what a group is called on screen.
+    public static string GroupTitle(string group) => group switch
+    {
+        Screen => T.S("Group.Screen"), Pointer => T.S("Group.Pointer"), Sound => T.S("Group.Sound"), Power => T.S("Group.Power"), _ => group,
+    };
+    // What a row says while its switch is off. Each look is made with the key of that sentence (Hint.<id>), or
+    // with nothing; what is read back is the sentence itself.
+    readonly string hintKey = Hint;
+    public string Hint => hintKey.Length == 0 ? "" : T.S(hintKey);
     public static readonly SwitchLook[] All =
     [
-        new("desktopIcons", SwitchKind.Switch, Screen, "", "Files stay where they are"),
-        new("backdrop", SwitchKind.Switch, Screen, "", "A clean surface behind your window"),
-        new("otherApps", SwitchKind.Switch, Screen, "", "Minimizes every other app"),
-        new("taskbar", SwitchKind.Switch, Screen, "", "Shows again at the screen edge"),
-        new("darkMode", SwitchKind.Switch, Screen, "", "Windows and supported apps"),
-        new("spotlight", SwitchKind.Switch, Pointer, "", "Dims the screen around the pointer"),
-        new("keyboardLock", SwitchKind.Switch, Pointer, "", "Press Esc five times to unlock"),
-        new("microphone", SwitchKind.Switch, Sound, "", "Default and call microphones", "ms-settings:sound"),
-        new("alertSounds", SwitchKind.Switch, Sound, "", "System sounds only, media keeps playing", "ms-settings:sound"),
-        new("keepAwake", SwitchKind.Switch, Power, "", "Stops the display and PC from sleeping"),
-        new("screenSaver", SwitchKind.Action, Power, "", "Starts your Windows screen saver now"),
+        new("desktopIcons", SwitchKind.Switch, Screen, "", "Hint.desktopIcons"),
+        new("backdrop", SwitchKind.Switch, Screen, "", "Hint.backdrop"),
+        new("otherApps", SwitchKind.Switch, Screen, "", "Hint.otherApps"),
+        new("taskbar", SwitchKind.Switch, Screen, "", "Hint.taskbar"),
+        new("darkMode", SwitchKind.Switch, Screen, "", "Hint.darkMode"),
+        new("spotlight", SwitchKind.Switch, Pointer, "", "Hint.spotlight"),
+        new("keyboardLock", SwitchKind.Switch, Pointer, "", "Hint.keyboardLock"),
+        new("microphone", SwitchKind.Switch, Sound, "", "Hint.microphone", "ms-settings:sound"),
+        new("alertSounds", SwitchKind.Switch, Sound, "", "Hint.alertSounds", "ms-settings:sound"),
+        new("keepAwake", SwitchKind.Switch, Power, "", "Hint.keepAwake"),
+        new("screenSaver", SwitchKind.Action, Power, "", "Hint.screenSaver"),
         new("doNotDisturb", SwitchKind.Managed, Windows, "", "", "ms-settings:notifications", "Notifications"),
         new("nightLight", SwitchKind.Managed, Windows, "", "", "ms-settings:nightlight", "Night light"),
         new("adaptiveColor", SwitchKind.Managed, Windows, "", "", "ms-settings:display", "Display"),
