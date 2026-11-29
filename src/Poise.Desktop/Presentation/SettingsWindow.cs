@@ -73,13 +73,13 @@ public sealed class SettingsWindow : Window
         content.Children.Add(Ui.Card(Ui.Text("Desktop cleanup, a backdrop, focus tools, microphone mute and timers — with a record of what to restore.", 17)));
         Text("Start Recording Mode from the panel or with a shortcut. When you're finished, stop it to restore your previous settings.");
         Text("No account required. Your settings stay on this PC.");
-        content.Children.Add(Ui.Button("Get started", () => { app.Preferences.WelcomeDone = true; app.SavePreferences(); Close(); app.Panel.ShowAtTray(); }, true));
+        content.Children.Add(Ui.Button("Get started", () => { app.Preferences.WelcomeDone = true; app.SavePreferences(); Close(); app.Flyout.ShowAtTray(); }, true));
     }
     void General()
     {
         Text("Appearance", false); content.Children.Add(Ui.Choice(["System", "Light", "Dark"], app.Preferences.Theme, v => { app.Preferences.Theme = v; app.SavePreferences(); }));
-        Text("The dropdown", false); content.Children.Add(Ui.Choice(["List", "Compact", "Tiles"], app.Preferences.Layout, v => { app.Preferences.Layout = v; app.SavePreferences(); app.Panel.ShowHome(); }));
-        Check("Order by what you reach for", app.Preferences.UsageOrder, v => { app.Preferences.UsageOrder = v; app.Panel.ShowHome(); });
+        Text("The dropdown", false); content.Children.Add(Ui.Choice(["List", "Compact", "Tiles"], app.Preferences.Layout, v => { app.Preferences.Layout = v; app.SavePreferences(); app.Flyout.ShowHome(); }));
+        Check("Order by what you reach for", app.Preferences.UsageOrder, v => { app.Preferences.UsageOrder = v; app.Flyout.ShowHome(); });
         const string runPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         string command = $"\"{Environment.ProcessPath}\" --background";
         using (var key = Registry.CurrentUser.OpenSubKey(runPath))
@@ -110,7 +110,7 @@ public sealed class SettingsWindow : Window
             // This list must work for anything in the journal, including a resolution change and switches from
             // another version, so nothing here may depend on the entry being in the catalog.
             string id = entry.Switch; bool known = Catalog.Find(id) != null; string name = Catalog.Find(id)?.Name ?? id;
-            if (known) { var options = Ui.Button("Options", () => { app.Panel.ShowDetail(id); app.Panel.ShowAtTray(); }); AutomationProperties.SetName(options, name + " options"); DockPanel.SetDock(options, Dock.Right); row.Children.Add(options); }
+            if (known) { var options = Ui.Button("Options", () => { app.Flyout.ShowDetail(id); app.Flyout.ShowAtTray(); }); AutomationProperties.SetName(options, name + " options"); DockPanel.SetDock(options, Dock.Right); row.Children.Add(options); }
             if (entry.Error != null)
             {
                 var forget = Ui.Button("Forget", () =>
@@ -125,7 +125,7 @@ public sealed class SettingsWindow : Window
             if (entry.Error != null) Text(entry.Error);
         }
         content.Children.Add(Ui.Button("Restore Everything", () => { string? error = app.Coordinator.RestoreAll(); app.Report(error, "Everything restored."); MessageBox.Show(this, error ?? "Everything restored.", "Poise"); ShowPage(page); }));
-        content.Children.Add(Ui.Button("Start Learning Again", () => { app.Preferences.Uses.Clear(); app.SavePreferences(); app.Panel.ShowHome(); }));
+        content.Children.Add(Ui.Button("Start Learning Again", () => { app.Preferences.Uses.Clear(); app.SavePreferences(); app.Flyout.ShowHome(); }));
     }
     void Recording()
     {
@@ -159,17 +159,17 @@ public sealed class SettingsWindow : Window
             if (!Catalog.All.Any(d => d.Id == id)) continue;
             var d = Catalog.Get(id); var row = new DockPanel { AllowDrop = true, Margin = new Thickness(0, 4, 0, 4) };
             row.Children.Add(Ui.Icon(d, 28)); var label = Ui.Text(d.Name); label.Width = 145; label.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(label);
-            row.Children.Add(Ui.Choice(["Shown", "Under Show all", "Hidden"], app.Preferences.Shelves.GetValueOrDefault(id, "Shown"), v => { app.Preferences.Shelves[id] = v; app.SavePreferences(); app.Panel.ShowHome(); }));
+            row.Children.Add(Ui.Choice(["Shown", "Under Show all", "Hidden"], app.Preferences.Shelves.GetValueOrDefault(id, "Shown"), v => { app.Preferences.Shelves[id] = v; app.SavePreferences(); app.Flyout.ShowHome(); }));
             row.Children.Add(Ui.Button("↑", () => Move(id, -1))); row.Children.Add(Ui.Button("↓", () => Move(id, 1)));
             label.PreviewMouseMove += (_, e) => { if (e.LeftButton == MouseButtonState.Pressed) { dragging = id; DragDrop.DoDragDrop(label, id, DragDropEffects.Move); } };
-            row.Drop += (_, e) => { string? from = e.Data.GetData(typeof(string)) as string; if (from == null || from == id || !app.Preferences.Order.Contains(from)) return; app.Preferences.Order.Remove(from); int target = app.Preferences.Order.IndexOf(id); app.Preferences.Order.Insert(Math.Max(0, target), from); app.SavePreferences(); ShowPage(page); app.Panel.ShowHome(); };
+            row.Drop += (_, e) => { string? from = e.Data.GetData(typeof(string)) as string; if (from == null || from == id || !app.Preferences.Order.Contains(from)) return; app.Preferences.Order.Remove(from); int target = app.Preferences.Order.IndexOf(id); app.Preferences.Order.Insert(Math.Max(0, target), from); app.SavePreferences(); ShowPage(page); app.Flyout.ShowHome(); };
             content.Children.Add(row);
         }
     }
     void Move(string id, int delta)
     {
         int index = app.Preferences.Order.IndexOf(id), other = index + delta; if (index < 0 || other < 0 || other >= app.Preferences.Order.Count) return;
-        (app.Preferences.Order[index], app.Preferences.Order[other]) = (app.Preferences.Order[other], app.Preferences.Order[index]); app.SavePreferences(); ShowPage(page); app.Panel.ShowHome();
+        (app.Preferences.Order[index], app.Preferences.Order[other]) = (app.Preferences.Order[other], app.Preferences.Order[index]); app.SavePreferences(); ShowPage(page); app.Flyout.ShowHome();
     }
     void Shortcuts()
     {
@@ -202,7 +202,7 @@ public sealed class SettingsWindow : Window
         content.Children.Add(Ui.Card(Ui.Text("Choose which icons appear on the taskbar in Windows Settings. Turn on Hide Taskbar to keep the taskbar tucked away until you move to its edge.", 15)));
         Text("Your notification-area preferences are managed by Windows. Individual tray icons cannot be hidden from this app.");
         content.Children.Add(Ui.Button("Open taskbar settings", () => Process.Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true })));
-        content.Children.Add(Ui.Button("Hide Taskbar options", () => { app.Panel.ShowDetail("taskbar"); app.Panel.ShowAtTray(); }));
+        content.Children.Add(Ui.Button("Hide Taskbar options", () => { app.Flyout.ShowDetail("taskbar"); app.Flyout.ShowAtTray(); }));
     }
     void About()
     {

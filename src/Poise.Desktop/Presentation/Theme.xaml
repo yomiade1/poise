@@ -5,6 +5,8 @@
        Interactive boundaries use Ctl (3:1 on every surface); Line is for cards and separators only. -->
   <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
   <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas</FontFamily>
+  <p:VisConverter x:Key="Vis"/>
+  <p:NullIfEmptyConverter x:Key="Tip"/>
 
   <!-- Keyboard focus: a 2 px ring in the focus colour, 2 px clear of the control. WPF shows it for keyboard focus only. -->
   <Style x:Key="FocusRing">
@@ -373,6 +375,8 @@
       <ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger></ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <!-- For many choices in a narrow place (the flyout's timer presets). -->
+  <Style x:Key="SegmentTight" TargetType="ListBoxItem" BasedOn="{StaticResource Segment}"><Setter Property="Padding" Value="2,0"/><Setter Property="FontSize" Value="12"/></Style>
   <!-- The same control with segments as wide as their text, for places with room to spare. -->
   <Style x:Key="SegmentedAuto" TargetType="ListBox" BasedOn="{StaticResource Segmented}">
     <Setter Property="HorizontalAlignment" Value="Left"/>

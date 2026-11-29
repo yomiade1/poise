@@ -21,12 +21,12 @@ public sealed class DesktopApp : Application
     public Coordinator Coordinator { get; private set; } = null!;
     // What the flyout shows on its notice line. Messages are posted with Say or Report; see NoticeBoard for lifetimes.
     readonly NoticeBoard notices = new();
-    public string Notice => notices.Current(DateTimeOffset.UtcNow, Panel?.IsVisible == true)?.Text ?? "";
+    public string Notice => notices.Current(DateTimeOffset.UtcNow, Flyout?.IsVisible == true)?.Text ?? "";
     // For the smoke walk: the last message shown outside the flyout.
     internal string LastToast { get; private set; } = "";
     public void Say(NoticeKind kind, string? text)
     {
-        if (notices.Post(kind, text, DateTimeOffset.UtcNow, Panel?.IsVisible == true)) Toast(kind, text!);
+        if (notices.Post(kind, text, DateTimeOffset.UtcNow, Flyout?.IsVisible == true)) Toast(kind, text!);
         Updated?.Invoke();
     }
     // The outcome of an action: its error if it has one, otherwise the given confirmation (or nothing).
@@ -47,7 +47,7 @@ public sealed class DesktopApp : Application
         string line = text.ReplaceLineEndings(" "); if (line.Length > 250) line = line[..249] + "…";
         tray.ShowBalloonTip(10000, kind == NoticeKind.Error ? "Poise needs your attention" : "Poise", line, kind == NoticeKind.Error ? Forms.ToolTipIcon.Error : Forms.ToolTipIcon.Warning);
     }
-    public MainPanel Panel { get; private set; } = null!;
+    public FlyoutWindow Flyout { get; private set; } = null!;
     public SettingsWindow? Settings { get; private set; }
     public nint LastForeground { get; private set; }
     // The last window the user worked in that is not Poise or the taskbar. Kept current by a WinEvent hook, so
@@ -157,7 +157,7 @@ public sealed class DesktopApp : Application
             new Unavailable("adaptiveColor", "Adaptive color controls depend on your display hardware. Open Display Settings or your display manufacturer's app to see available options."),
             new Unavailable("doNotDisturb", "Use Windows notification settings to turn Do Not Disturb on. Automated control is unavailable in this build."),
             new Unavailable("headphones", "Connect headphones in Windows Bluetooth Settings. Battery information depends on the device and its driver."),
-            new Unavailable("screenSaver", "Screen Saver is a one-time action. Choose Start screen saver in its options.")];
+            new Unavailable("screenSaver", "Screen Saver is a one-time action, not a switch. Use Start screen saver in the flyout.")];
         states = new StateCache(adapters);
         try { Coordinator = new(Store, Preferences, adapters); }
         catch (JsonException ex)
@@ -191,8 +191,8 @@ public sealed class DesktopApp : Application
         }
         keyboard.Unlocked += () => { string? err = Coordinator.Set("keyboardLock", false); if (err != null) Say(NoticeKind.Error, err); else Updated?.Invoke(); };
         Coordinator.Changed += () => { Updated?.Invoke(); UpdateTray(); };
-        Panel = new MainPanel(this);
-        MainWindow = Panel;
+        Flyout = new FlyoutWindow(this);
+        MainWindow = Flyout;
         CreateTray();
         // A shortcut that could not be registered would otherwise do nothing, silently.
         if (RegisterHotkeys() is { Count: > 0 } conflicts) startup.Add("Some shortcuts are not working. Change them in Settings, Shortcuts.\n" + string.Join("\n", conflicts));
@@ -205,7 +205,7 @@ public sealed class DesktopApp : Application
             TrackForeground();
             string? err = Coordinator.Tick(DateTimeOffset.UtcNow); if (err != null) Say(NoticeKind.Error, err);
             // Changes made outside Poise are picked up off this thread, and only while someone is looking.
-            if (Panel.IsVisible) RefreshStates();
+            if (Flyout.IsVisible) RefreshStates();
             UpdateTray(); Updated?.Invoke();
         };
         timer.Start(); HookForeground();
@@ -227,7 +227,7 @@ public sealed class DesktopApp : Application
             });
         }
         else if (args.Contains("--command") || args.Contains("--uri")) Dispatcher.BeginInvoke(() => { string response = Execute(args); Output(args, response); if (args.Contains("--once")) { exitCode = ExitCode(response); Quit(); } });
-        else if (!args.Contains("--background")) Dispatcher.BeginInvoke(() => { Panel.ShowAtTray(); if (!Preferences.WelcomeDone) OpenSettings("Welcome"); });
+        else if (!args.Contains("--background")) Dispatcher.BeginInvoke(() => { Flyout.ShowAtTray(); if (!Preferences.WelcomeDone) OpenSettings("Welcome"); });
         return Run();
     }
     // Walks every view the way a user reaches it, each more than once, and checks the fixes that only show in the
@@ -238,48 +238,86 @@ public sealed class DesktopApp : Application
         static void Expect(bool ok, string what) { if (!ok) throw new InvalidOperationException("Smoke check failed: " + what); }
         static Task Pause() => Task.Delay(60);
         Directory.CreateDirectory(output);
-        Panel.ShowAtTray(); await Task.Delay(700);
-        string? misplaced = Panel.PlacementProblem(); Expect(misplaced == null, misplaced ?? "");
-        Panel.Capture(Path.Combine(output, "main.png"));
-        Panel.ShowDetail("backdrop"); await Task.Delay(200); Panel.Capture(Path.Combine(output, "backdrop.png"));
+        Flyout.ShowAtTray(); await Task.Delay(700);
+        string? misplaced = Flyout.PlacementProblem(); Expect(misplaced == null, misplaced ?? "");
+        Flyout.Capture(Path.Combine(output, "main.png"));
+        Flyout.ShowDetail("backdrop"); await Task.Delay(200); Flyout.Capture(Path.Combine(output, "backdrop.png"));
         // A picture Windows cannot decode is reported on the backdrop's options page; a good one is not.
         string look = Preferences.Look, picture = Preferences.Picture, broken = Path.Combine(output, "not-a-picture.png");
         File.WriteAllText(broken, "This file has a picture's name but is not a picture.");
-        Preferences.Look = "Picture"; Preferences.Picture = broken; Panel.ShowDetail("backdrop"); await Pause();
-        Expect(Panel.PictureProblem.Contains("could not open this picture"), "a picture that cannot be decoded is reported on the backdrop page");
-        Preferences.Picture = Path.Combine(output, "missing.png"); Panel.ShowDetail("backdrop"); await Pause();
-        Expect(Panel.PictureProblem.Contains("no longer there"), "a picture file that has gone is reported");
-        Preferences.Picture = Path.Combine(output, "main.png"); Panel.ShowDetail("backdrop"); await Pause();
-        Expect(Panel.PictureProblem == "", "a picture that decodes is not reported");
-        Preferences.Look = "Mesh"; Preferences.Picture = broken; Panel.ShowDetail("backdrop"); await Pause();
-        Expect(Panel.PictureProblem == "", "nothing is reported while the backdrop is not using a picture");
+        Preferences.Look = "Picture"; Preferences.Picture = broken; Flyout.ShowDetail("backdrop"); await Pause();
+        Expect(Flyout.PictureProblem.Contains("could not open this picture"), "a picture that cannot be decoded is reported on the backdrop page");
+        Preferences.Picture = Path.Combine(output, "missing.png"); Flyout.ShowDetail("backdrop"); await Pause();
+        Expect(Flyout.PictureProblem.Contains("no longer there"), "a picture file that has gone is reported");
+        Preferences.Picture = Path.Combine(output, "main.png"); Flyout.ShowDetail("backdrop"); await Pause();
+        Expect(Flyout.PictureProblem == "", "a picture that decodes is not reported");
+        Preferences.Look = "Mesh"; Preferences.Picture = broken; Flyout.ShowDetail("backdrop"); await Pause();
+        Expect(Flyout.PictureProblem == "", "nothing is reported while the backdrop is not using a picture");
         Preferences.Look = look; Preferences.Picture = picture;
-        // Back to the home view, then "Show all switches" and "Show less".
-        Panel.ShowHome(); await Pause(); Expect(Panel.RowCount > 0, "the home view has rows after coming back from a detail view");
-        Panel.ToggleAll(); await Task.Delay(200); Panel.Capture(Path.Combine(output, "main-all.png")); Expect(Panel.RowCount > 0, "Show all has rows");
-        Panel.ToggleAll(); await Pause(); Expect(Panel.RowCount > 0, "Show less has rows");
-        foreach (var d in Catalog.All) for (int pass = 0; pass < 2; pass++) { Panel.ShowDetail(d.Id); await Pause(); Panel.ShowHome(); await Pause(); }
+        // Back to the home view, then "More switches" and "Fewer switches".
+        Flyout.ShowHome(); await Pause(); Expect(Flyout.RowCount > 0, "the home view has rows after coming back from a detail view");
+        int listed = Catalog.All.Count(d => SwitchLook.Of(d.Id).Kind != SwitchKind.Managed);
+        Expect(Flyout.RowCount == listed && listed == 11, "every switch and the screen saver action has a row; what Windows manages does not");
+        SetShelf("keepAwake", "Under Show all"); SetShelf("spotlight", "Hidden"); await Pause();
+        Expect(Flyout.RowCount == listed - 2 && Flyout.Row("keepAwake") == null && Flyout.Row("spotlight") == null && Flyout.HasButton("More switches"), "a switch kept under More and a hidden one are not listed");
+        Flyout.ToggleAll(); await Task.Delay(200); Flyout.Capture(Path.Combine(output, "main-all.png")); Expect(Flyout.RowCount == listed - 1 && Flyout.Row("keepAwake") != null && Flyout.Row("spotlight") == null && Flyout.HasButton("Fewer switches"), "More switches lists the ones kept under it, and not the hidden one");
+        Flyout.ToggleAll(); await Pause(); Expect(Flyout.RowCount == listed - 2, "Fewer switches puts them away again");
+        SetShelf("keepAwake", "Shown"); SetShelf("spotlight", "Shown"); await Pause(); Expect(Flyout.RowCount == listed && !Flyout.HasButton("More switches"), "with nothing kept under More, the button is not offered");
+        foreach (var d in Catalog.All) for (int pass = 0; pass < 2; pass++) { Flyout.ShowDetail(d.Id); await Pause(); Flyout.ShowHome(); await Pause(); }
         string layout = Preferences.Layout;
         foreach (string choice in new[] { "Tiles", "Compact", "List", layout })
             for (int pass = 0; pass < 2; pass++)
             {
-                Preferences.Layout = choice; Panel.ShowHome(); await Pause();
+                Preferences.Layout = choice; Flyout.ShowHome(); await Pause();
                 // An unavailable switch says why in its row, and the reason is on a control the keyboard can reach.
-                Panel.ShowAtTray();
+                Flyout.ShowAtTray();
+                await Pause(); int reasons = 0;
                 foreach (var d in Catalog.All)
                 {
-                    var state = Coordinator.Read(d.Id); if (state.Error?.Kind != FailureKind.Unavailable || Panel.Row(d.Id) is not { } row) continue;
+                    var state = State(d.Id); var kind = SwitchLook.Of(d.Id).Kind;
+                    if (kind == SwitchKind.Managed)
+                    {
+                        // What Windows manages itself is no longer a switch that can never be turned on. It is a
+                        // shortcut into Windows Settings, and the reason is on that shortcut, where the keyboard reaches it.
+                        Expect(state.Error?.Kind == FailureKind.Unavailable && Flyout.Row(d.Id) == null, $"{d.Id} is not listed as a switch ({choice})");
+                        Expect(Flyout.Shortcut(d.Id) is { Reachable: true } shortcut && shortcut.Help == state.Error!.Message && shortcut.Tip == state.Error.Message, $"{d.Id}'s reason is on its shortcut, reachable by keyboard ({choice})");
+                        reasons++; continue;
+                    }
+                    if (Flyout.Row(d.Id) is not { } row) { Expect(false, $"{d.Id} has a row ({choice})"); continue; }
+                    if (kind == SwitchKind.Action) { Expect(!row.ToggleEnabled && row.OptionsReachable && Flyout.HasButton("Start screen saver"), $"{d.Id} is an action with a Start button, not a toggle ({choice})"); continue; }
+                    if (state.Ok) { Expect(row.ToggleEnabled && row.OptionsReachable && row.OptionsHelp == "", $"{d.Id} can be toggled ({choice})"); continue; }
+                    // A switch that cannot be used right now says why in its row, and the reason is on a control the keyboard can reach.
                     Expect(row.Caption == state.Error!.Message, $"{d.Id} shows why it is unavailable ({choice})");
                     Expect(!row.ToggleEnabled && row.OptionsReachable && row.OptionsHelp == state.Error.Message, $"{d.Id}'s reason is reachable by keyboard ({choice})");
+                    reasons++;
                 }
-                Expect(Catalog.All.Any(d => Coordinator.Read(d.Id).Error?.Kind == FailureKind.Unavailable && Panel.Row(d.Id) != null), "at least one unavailable switch was checked");
+                Expect(reasons >= 5, "the reasons of at least the five Windows-managed items were checked");
             }
+        // The toggle in a row, pressed through UI Automation as a screen reader would: the switch really turns on,
+        // and the row, the header and Restore say so.
+        Flyout.ShowHome(); Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.Status == "All clear" && Flyout.RestoreLabel == "Restore" && Flyout.Row("keepAwake") is { Caption: "Stops the display and PC from sleeping" }, "with nothing on, the flyout says All clear and the row says what the switch does");
+        Expect(Flyout.PressToggle("keepAwake") && Coordinator.Read("keepAwake").Value?.On == true, "pressing a row's toggle turns the switch on"); await Pause();
+        Expect(Flyout.Row("keepAwake") is { Caption: "On · off in 2 h" } && Flyout.Status == "1 active" && Flyout.RestoreLabel == "Restore 1", $"a switch that is on shows its state and end (caption '{Flyout.Row("keepAwake")?.Caption}', status '{Flyout.Status}')");
+        Expect(Flyout.PressToggle("keepAwake") && Coordinator.Read("keepAwake").Value?.On == false, "pressing it again turns the switch off"); await Pause();
+        Expect(Flyout.Row("keepAwake") is { Caption: "Stops the display and PC from sleeping" } && Flyout.Status == "All clear", "and the row and header go back");
+        // Recording Mode from its card: the card, and the caption of a switch it turned on.
+        Expect(Flyout.RecordCard is { Title: "Recording Mode", Button: "Start" } idle && idle.Summary.StartsWith("Turns on hide desktop icons, backdrop, keep awake and mute alert sounds."), "the Recording Mode card says what it turns on: " + Flyout.RecordCard.Summary);
+        string? recordingError = Coordinator.StartRecording(); Coordinator.TakeNote(); Flyout.Refresh(); await Pause();
+        Expect(Flyout.RecordCard is { Title: "Recording Mode is on", Button: "Stop" } && Flyout.Row("keepAwake") is { Caption: "On · Recording Mode" }, $"Recording Mode shows as on, and on the switches it turned on (start said: {recordingError ?? "nothing"})");
+        Flyout.CaptureAll(Path.Combine(output, "recording.png"));
+        Expect(Coordinator.StopRecording() == null && Coordinator.Journal.Entries.Count == 0, "stopping Recording Mode restores what it turned on"); Flyout.Refresh(); DismissNotice();
+        Expect(Flyout.RecordCard is { Title: "Recording Mode", Button: "Start" } && Flyout.Status == "All clear", "and the card goes back");
         // A pending change this version does not know: listed with Forget, never opened as a switch, forgettable by any spelling.
         Coordinator.Journal.Entries.Add(new JournalEntry { Switch = "retiredSwitch", Phase = "applied", Error = "This version of Poise cannot restore this change." });
         OpenSettings("General"); await Task.Delay(200);
         string? outside = Settings!.PlacementProblem(); Expect(outside == null, outside ?? "");
         Expect(Settings!.HasButton("Forget retiredSwitch") && Settings.HasButton("Try again retiredSwitch"), "Settings offers Try again and Forget for an unknown pending change");
-        Panel.ShowDetail("retiredSwitch"); await Pause();
+        Flyout.ShowDetail("retiredSwitch"); await Pause();
+        // The same change is at the top of the flyout, with Retry and Forget, whatever its name is.
+        Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.HasButton("Retry retiredSwitch") && Flyout.HasButton("Forget retiredSwitch") && Flyout.Status == "1 active", "the flyout offers Retry and Forget for a change that needs restoring");
+        Flyout.CaptureAll(Path.Combine(output, "attention.png"));
         using (var forgot = JsonDocument.Parse(Execute(["--command", "forget", "RETIREDSWITCH"])))
             Expect(forgot.RootElement.GetProperty("ok").GetBoolean() && Coordinator.Journal.Entries.Count == 0, "the forget command clears an unknown pending change");
         Expect(!JsonDocument.Parse(Execute(["--uri", "poise://forget/retiredSwitch"])).RootElement.GetProperty("ok").GetBoolean(), "links still cannot forget");
@@ -306,8 +344,8 @@ public sealed class DesktopApp : Application
         }
         // The backdrop takes clicks itself; only the spotlight lets them through. Uses the real overlays for a moment.
         var overlays = resources.OfType<OverlayAdapter>().ToDictionary(o => o.Id);
-        Panel.ShowAtTray(); await Pause();
-        Expect(Panel.HidesWhenDeactivated && Panel.Modal(() => !Panel.HidesWhenDeactivated) && Panel.HidesWhenDeactivated, "the flyout stays open under a dialog it opened, and closes on a click away as before");
+        Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.HidesWhenDeactivated && Flyout.Modal(() => !Flyout.HidesWhenDeactivated) && Flyout.HidesWhenDeactivated, "the flyout stays open under a dialog it opened, and closes on a click away as before");
         Expect(ForegroundHooks == 2, "Windows reports foreground changes to Poise as they happen");
         Expect(Coordinator.Set("backdrop", true) == null && overlays["backdrop"].Shown && !overlays["backdrop"].ClickThrough, "a click on the backdrop does not reach the window underneath");
         Expect(Coordinator.Set("spotlight", true) == null && overlays["spotlight"].Shown && overlays["spotlight"].ClickThrough, "the spotlight still lets clicks through");
@@ -315,16 +353,25 @@ public sealed class DesktopApp : Application
         DismissNotice();
         Expect(Coordinator.Journal.Entries.Count == 0, "the walk leaves nothing pending");
         // A problem raised while the flyout is closed is shown from the tray icon and is still there when the flyout opens.
-        Panel.Hide(); await Task.Delay(NoticeBoard.MinimumGap + TimeSpan.FromMilliseconds(500));
+        Flyout.Hide(); await Task.Delay(NoticeBoard.MinimumGap + TimeSpan.FromMilliseconds(500));
         const string problem = "Smoke walk: a problem raised while the flyout was closed.";
         Say(NoticeKind.Error, problem);
         Expect(LastToast == problem, "a problem raised while the flyout is closed is shown from the tray icon");
         Say(NoticeKind.Success, "Smoke walk: a confirmation nobody saw.");
-        Panel.ShowAtTray(); await Pause();
-        Expect(Panel.NoticeText == "Smoke walk: a confirmation nobody saw.", "the flyout shows the newest message first");
+        Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.NoticeText == "Smoke walk: a confirmation nobody saw.", "the flyout shows the newest message first");
         Say(NoticeKind.Error, "Smoke walk: a problem raised while the flyout was open.");
-        Expect(LastToast == problem && Panel.NoticeText == "Smoke walk: a problem raised while the flyout was open.", "a problem raised while the flyout is open appears in it and not from the tray");
-        DismissNotice(); Expect(Panel.NoticeText == "", "a notice can be dismissed");
+        Expect(LastToast == problem && Flyout.NoticeText == "Smoke walk: a problem raised while the flyout was open.", "a problem raised while the flyout is open appears in it and not from the tray");
+        DismissNotice(); Expect(Flyout.NoticeText == "", "a notice can be dismissed");
+        // Window chrome. First with the system backdrop allowed, to see what this Windows grants; then solid, for
+        // the screenshots, which WPF renders and which cannot include what the Desktop Window Manager draws.
+        Chrome.SolidOnly = false; Chrome.Refresh(Flyout); string chrome = Chrome.GetState(Flyout); Log.Write("flyout chrome: " + chrome); await Pause();
+        Expect(!Flyout.AllowsTransparency && (Environment.OSVersion.Version.Build < 22000 || chrome.Contains("rounded corners")) && (chrome.Contains("system backdrop") || chrome.Contains("solid background")), "the flyout is an ordinary window with corners and backdrop from Windows: " + chrome);
+        Chrome.SolidOnly = true; Chrome.Refresh(Flyout); Expect(Chrome.GetState(Flyout).Contains("solid background"), "the solid fallback can be chosen");
+        // The open and close transitions run to their end and leave the flyout as it was.
+        Flyout.Arrive(true); await Task.Delay(400); Expect(Flyout.IsVisible && Flyout.ContentOpacity == 1, "the opening transition ends fully shown");
+        Flyout.Leave(true); await Task.Delay(400); Expect(!Flyout.IsVisible, "the closing transition ends hidden");
+        Flyout.ShowAtTray(); await Pause(); Expect(Flyout.IsVisible && Flyout.ContentOpacity == 1 && Flyout.PlacementProblem() == null, "and it opens again, in place");
         string[] pages = ["General", "Shortcuts", "Switches", "Taskbar & Tray", "Recording Mode", "About", "Welcome"];
         for (int pass = 0; pass < 2; pass++) foreach (string page in pages) { Settings!.ShowPage(page); await Pause(); }
         OpenSettings("Recording Mode"); await Task.Delay(200); Settings!.Capture(Path.Combine(output, "settings.png"));
@@ -332,20 +379,35 @@ public sealed class DesktopApp : Application
         {
             Settings.ShowPage(page.Item1); await Task.Delay(200); Settings.Capture(Path.Combine(output, page.Item2));
         }
-        Panel.ShowHome(); await Pause();
+        Flyout.ShowHome(); await Pause();
         // Themes. The three sets of colours define the same tokens and meet the contrast rules; the high-contrast
         // set is whatever Windows' system colours are on this machine. Then every view is shown in each theme.
         var themeProblems = new List<string>();
         foreach (string theme in Skin.Themes) themeProblems.AddRange(Contrast.Problems(theme, Skin.Colours(Skin.Load(theme))));
         Expect(themeProblems.Count == 0, "theme colours: " + string.Join("; ", themeProblems));
+        int controls = 0;
         foreach (string theme in Skin.Themes)
         {
             ThemeOverride = theme; ApplyTheme(); Expect(Skin.Current == theme, theme + " theme is applied");
-            Panel.ShowHome(); Panel.ShowAtTray(); await Task.Delay(150);
-            Panel.Capture(Path.Combine(output, theme, "flyout.png")); themeProblems.AddRange(Inspect.Unthemed(Panel).Select(p => $"flyout, {theme}: {p}"));
-            Panel.ShowDetail("backdrop"); await Task.Delay(150);
-            Panel.Capture(Path.Combine(output, theme, "flyout-backdrop.png")); themeProblems.AddRange(Inspect.Unthemed(Panel).Select(p => $"backdrop options, {theme}: {p}"));
-            Panel.ShowHome();
+            // The flyout: each layout, a change that needs restoring, and every options page.
+            foreach (string choice in new[] { "Tiles", "Compact", "List" })
+            {
+                Preferences.Layout = choice; Flyout.ShowHome(); Flyout.ShowAtTray(); await Task.Delay(150);
+                Flyout.CaptureAll(Path.Combine(output, theme, $"flyout-{choice.ToLowerInvariant()}.png")); themeProblems.AddRange(Inspect.All(Flyout, $"flyout, {choice}, {theme}", out int n)); controls += n;
+            }
+            Preferences.Layout = layout;
+            Coordinator.Journal.Entries.Add(new JournalEntry { Switch = "microphone", Phase = "applied", Error = "The microphone Poise muted was unplugged, so it could not be unmuted. Reconnect it and retry, or forget this change." });
+            Flyout.ShowHome(); Flyout.Refresh(); await Task.Delay(150);
+            Flyout.CaptureAll(Path.Combine(output, theme, "flyout-attention.png")); themeProblems.AddRange(Inspect.All(Flyout, $"flyout with a change to restore, {theme}", out _));
+            Flyout.ShowDetail("microphone"); await Task.Delay(150);
+            Flyout.CaptureAll(Path.Combine(output, theme, "options-microphone-attention.png")); themeProblems.AddRange(Inspect.All(Flyout, $"microphone options with a change to restore, {theme}", out _));
+            Expect(Coordinator.Forget("microphone") == null, "the staged change is forgotten");
+            foreach (var d in Catalog.All)
+            {
+                Flyout.ShowDetail(d.Id); await Task.Delay(100);
+                Flyout.CaptureAll(Path.Combine(output, theme, $"options-{d.Id}.png")); themeProblems.AddRange(Inspect.All(Flyout, $"{d.Id} options, {theme}", out int n)); controls += n;
+            }
+            Flyout.ShowHome();
             foreach (string page in pages)
             {
                 OpenSettings(page); await Task.Delay(150);
@@ -353,7 +415,9 @@ public sealed class DesktopApp : Application
             }
         }
         ThemeOverride = null; ApplyTheme();
-        Expect(themeProblems.Count == 0, "default-styled controls: " + string.Join("; ", themeProblems.Distinct()));
+        foreach (string line in themeProblems.Distinct()) Log.Write("view check: " + line);
+        Expect(themeProblems.Count == 0, $"{themeProblems.Distinct().Count()} problems in the views (default styles, colours outside the theme, small text, keyboard reach, accessible names): " + string.Join("; ", themeProblems.Distinct().Take(12)));
+        Expect(controls > 300, "the view checks looked at the controls: " + controls);
         // Windows accepts a restart-after-crash registration and a one-time sign-in entry from this process.
         // Both are removed again at once; the walk itself registers neither.
         Expect(Native.RegisterApplicationRestart("--background", 4 | 8) == 0 && Native.UnregisterApplicationRestart() == 0, "Windows accepts the restart-after-crash registration");
@@ -364,7 +428,7 @@ public sealed class DesktopApp : Application
         foreach (string id in states.Ids) Expect(states.Get(id) is { } cached && cached == Coordinator.Read(id), $"the background pass cached the current state of {id}");
         Expect(states.Ids.Count() >= 6 && !states.Covers("keyboardLock") && !states.Covers("keepAwake"), "slow switches are cached and Poise-owned ones are read live");
         if (failing) return;
-        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count() }); Quit();
+        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count(), chrome, controls }); Quit();
     }
     void Unhandled(Exception ex)
     {
@@ -449,13 +513,34 @@ public sealed class DesktopApp : Application
     public void Toggle(string id)
     {
         if (closing) return;
+        // The screen saver is something to start, not something that is on or off.
+        if (SwitchLook.Of(id).Kind == SwitchKind.Action) { StartScreenSaver(); return; }
         var read = Coordinator.Read(id);
-        if (!read.Ok) { Panel.ShowDetail(id); return; }
+        if (!read.Ok) { Flyout.ShowDetail(id); return; }
         bool on = !read.Value!.On;
         // An until time chosen while the switch was off applies to this one change, then is forgotten.
         DateTimeOffset? end = on && nextUntil.Remove(id, out var chosen) && chosen > DateTimeOffset.Now ? chosen : null;
         ReportChange(Coordinator.Set(id, on, minutes: Preferences.Minutes.GetValueOrDefault(id), until: end));
     }
+    public void StartScreenSaver()
+    {
+        if (closing) return;
+        // WM_SYSCOMMAND, SC_SCREENSAVE, to the window the user was working in.
+        Flyout.Hide(); Native.SendMessageTimeout(Native.GetForegroundWindow(), 0x112, 0xF140, null, 2, 1500, out _);
+    }
+    // Opens a Windows Settings page, a folder or a document with whatever Windows uses for it.
+    public void OpenLink(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+    // Where a switch is listed in the flyout: "Shown", "Under Show all" (under More switches) or "Hidden".
+    public void SetShelf(string id, string shelf)
+    {
+        if (Preferences.Shelves.GetValueOrDefault(id, "Shown") == shelf) return;
+        Preferences.Shelves[id] = shelf; SavePreferences(); Flyout.Rebuild(); Updated?.Invoke();
+    }
+    // Something the views show has changed without the Coordinator having changed anything.
+    public void Refresh() => Updated?.Invoke();
+    internal bool Unattended => unattended;
+    // The seconds left before Recording Mode starts, while it is counting down.
+    public int? CountdownLeft { get; private set; }
     readonly Dictionary<string, DateTimeOffset> nextUntil = [];
     public void Until(string id, DateTime end)
     {
@@ -470,12 +555,13 @@ public sealed class DesktopApp : Application
         counting = true; countdown = new();
         try
         {
-            if (Preferences.Countdown) for (int i = 3; i > 0; i--) { Say(NoticeKind.Info, $"Get ready… {i}   ·   Click Start again to cancel"); await Task.Delay(1000, countdown.Token); }
+            if (Preferences.Countdown) for (int i = 3; i > 0; i--) { CountdownLeft = i; Say(NoticeKind.Info, $"Get ready… {i}   ·   Choose Cancel to stop"); await Task.Delay(1000, countdown.Token); }
+            CountdownLeft = null;
             ReportChange(closing ? null : Coordinator.StartRecording());
         }
         catch (OperationCanceledException) { Say(NoticeKind.Info, "Recording Mode cancelled. Nothing was changed."); }
         catch (Exception ex) { Say(NoticeKind.Error, ex.Message); }
-        finally { counting = false; countdown.Dispose(); countdown = null; Updated?.Invoke(); }
+        finally { counting = false; CountdownLeft = null; countdown.Dispose(); countdown = null; Updated?.Invoke(); }
     }
     public void OpenSettings(string page = "General")
     {
@@ -487,13 +573,13 @@ public sealed class DesktopApp : Application
         using var exeIcon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
         tray = new Forms.NotifyIcon { Icon = exeIcon is null ? System.Drawing.SystemIcons.Application : (System.Drawing.Icon)exeIcon.Clone(), Visible = true, Text = "Poise" };
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open Poise", null, (_, _) => Panel.ShowAtTray());
+        menu.Items.Add("Open Poise", null, (_, _) => Flyout.ShowAtTray());
         menu.Items.Add("Recording Mode", null, (_, _) => ToggleRecording());
         menu.Items.Add("Restore Everything", null, (_, _) => Report(Coordinator.RestoreAll(), "Everything restored."));
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add("Quit", null, (_, _) => Quit()); tray.ContextMenuStrip = menu;
-        tray.BalloonTipClicked += (_, _) => Panel.ShowAtTray();
-        tray.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; if ((Forms.Control.ModifierKeys & Forms.Keys.Alt) != 0) ToggleRecording(); else if (Panel.IsVisible) Panel.Hide(); else Panel.ShowAtTray(); };
+        tray.BalloonTipClicked += (_, _) => Flyout.ShowAtTray();
+        tray.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; if ((Forms.Control.ModifierKeys & Forms.Keys.Alt) != 0) ToggleRecording(); else if (Flyout.IsVisible) Flyout.Dismiss(); else if (!Flyout.ClosedJustNow) Flyout.ShowAtTray(); };
     }
     void UpdateTray()
     {
@@ -525,7 +611,7 @@ public sealed class DesktopApp : Application
     }
     nint HotkeyMessage(nint hwnd, int msg, nint w, nint l, ref bool handled)
     {
-        if (msg == 0x312 && hotkeys.TryGetValue((int)w, out string? id)) { handled = true; if (id == "recording") ToggleRecording(); else if (id == "panel") Panel.ShowAtTray(); else Toggle(id); } return 0;
+        if (msg == 0x312 && hotkeys.TryGetValue((int)w, out string? id)) { handled = true; if (id == "recording") ToggleRecording(); else if (id == "panel") Flyout.ShowAtTray(); else Toggle(id); } return 0;
     }
     public string Execute(string[] args)
     {
@@ -552,7 +638,7 @@ public sealed class DesktopApp : Application
             }
             else switch (command)
             {
-                case "show": Panel.ShowAtTray(); break;
+                case "show": Flyout.ShowAtTray(); break;
                 case "settings": OpenSettings(); break;
                 case "recording-start":
                     int? limit = null;

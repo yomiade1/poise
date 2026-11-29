@@ -37,7 +37,9 @@ internal static class Inspect
         [.. Visuals(root).OfType<Control>().Where(c => c.GetType() != typeof(ContentControl) && c.GetType() != typeof(ItemsControl) && c is not Window and not UserControl && !Skin.GetThemed(c))
             .Select(c => "default-styled " + Where(c)).Distinct()];
     // Colours that are not one of the current theme's tokens. Transparent is not a colour. Elements marked
-    // Skin.OwnColor (and what is inside them) show the user's own colours and are skipped.
+    // Skin.OwnColor (and what is inside them) show the user's own colours and are skipped. What is looked at is
+    // what draws: borders, panels, shapes and text. A control's own colour properties only matter through the
+    // parts of its template, which are these.
     public static List<string> HardCoded(DependencyObject root)
     {
         var allowed = Contrast.Tokens.Select(Skin.Of).Select(c => (c.R, c.G, c.B)).ToHashSet();
@@ -55,7 +57,6 @@ internal static class Inspect
                 if (child is UIElement { IsVisible: false } || Skin.GetOwnColor(child)) continue;
                 switch (child)
                 {
-                    case Control c: Check(c, "Background", c.Background); Check(c, "BorderBrush", c.BorderThickness == default ? null : c.BorderBrush); Check(c, "Foreground", c.Foreground); break;
                     case Border b: Check(b, "Background", b.Background); Check(b, "BorderBrush", b.BorderThickness == default ? null : b.BorderBrush); break;
                     case TextBlock t: Check(t, "Foreground", t.Foreground); Check(t, "Background", t.Background); break;
                     case Panel p: Check(p, "Background", p.Background); break;
@@ -124,6 +125,28 @@ internal static class Inspect
             if (box.Right > limit || box.Left < -1) problems.Add($"{Where(e)} spans {box.Left:0} to {box.Right:0} in an area {area.ActualWidth:0} wide");
         }
         return [.. problems.Distinct().Take(8)];
+    }
+    // A picture of one element at its full size, including what a scroll viewer around it would cut off.
+    public static void CaptureElement(FrameworkElement element, string path, double margin = 16)
+    {
+        element.UpdateLayout();
+        int width = Math.Max(1, (int)Math.Ceiling(element.ActualWidth + 2 * margin)), height = Math.Max(1, (int)Math.Ceiling(element.ActualHeight + 2 * margin));
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new SolidColorBrush(Skin.Of("Bg")), null, new Rect(0, 0, width, height));
+            dc.DrawRectangle(new VisualBrush(element) { Stretch = Stretch.None }, null, new Rect(margin, margin, element.ActualWidth, element.ActualHeight));
+        }
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        using var stream = File.Create(path); encoder.Save(stream);
+    }
+    // Everything the smoke walk checks in one view.
+    public static List<string> All(Window window, string where, out int interactive)
+    {
+        window.UpdateLayout();
+        return [.. Unthemed(window).Concat(HardCoded(window)).Concat(SmallText(window)).Concat(Keyboard(window)).Concat(Unnamed(window, out interactive)).Select(p => where + ": " + p)];
     }
     // A picture of the window as WPF draws it, on the theme's background (what the DWM adds is not in it).
     public static void Capture(Window window, string path)
