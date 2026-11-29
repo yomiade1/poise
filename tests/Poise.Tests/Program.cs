@@ -463,7 +463,31 @@ try
     rec.StopRecording(); refuse = true; rec.Set("keepAwake", true); int beforeRetry = written.Count; refuse = false; rec.SetDeadline("keepAwake", 5);
     Check(written.Count == beforeRetry + 1 && written.Last() == recoverCommand, "an entry Windows refused is tried again at the next journal write");
     rec.RestoreAll(); Check(written.Last() == null, "and removed again after restore");
-    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement and sign-in recovery.");
+    // 0.4.0. The flyout's caption always says something: the reason, the state and its owner or end, or what the switch does.
+    var capOn = Result<Snapshot>.Success(new("x", "1", true)); var capOff = Result<Snapshot>.Success(new("x", "0", false)); var capNow = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+    Check(SwitchCaption.Describe(Result<Snapshot>.Fail(FailureKind.Native, "No microphone is connected."), new JournalEntry { Error = "x" }, capNow, "hint") == "No microphone is connected." && SwitchCaption.Describe(capOn, new JournalEntry { Error = "x" }, capNow, "hint") == "Needs restoring" && SwitchCaption.Describe(capOff, new JournalEntry { Error = "x" }, capNow, "hint") == "Needs restoring", "the new caption puts the reason first, then a change that needs restoring");
+    Check(SwitchCaption.Describe(capOn, null, capNow, "hint") == "On" && SwitchCaption.Describe(capOff, null, capNow, "Files stay where they are") == "Files stay where they are" && SwitchCaption.Describe(capOff, null, capNow) == "", "on says On, and off says what the switch does");
+    Check(SwitchCaption.Describe(capOn, new JournalEntry { Owner = "recording" }, capNow) == "On · Recording Mode" && SwitchCaption.Describe(capOn, new JournalEntry { Owner = "manual" }, capNow) == "On" && SwitchCaption.Describe(capOn, new JournalEntry { Owner = "recording", Deadline = capNow.AddMinutes(30) }, capNow) == "On · off in 30 min", "a switch that is on says who turned it on, or when it ends");
+    Check(SwitchCaption.Describe(capOn, new JournalEntry { Deadline = capNow.AddHours(2) }, capNow) == "On · off in 2 h" && SwitchCaption.Describe(capOn, new JournalEntry { Deadline = capNow.AddMinutes(95) }, capNow) == "On · off in 1 h 35 min" && SwitchCaption.Describe(capOn, new JournalEntry { Deadline = capNow.AddSeconds(20) }, capNow) == "On · off in 1 min" && SwitchCaption.Describe(capOn, new JournalEntry { Deadline = capNow.AddMinutes(-3) }, capNow) == "On · off in 0 min", "time left reads in hours and minutes and never rounds a running timer down to nothing");
+    Check(SwitchCaption.Span(TimeSpan.FromMinutes(59)) == "59 min" && SwitchCaption.Span(TimeSpan.FromMinutes(60)) == "1 h" && SwitchCaption.Span(TimeSpan.FromMinutes(240)) == "4 h" && SwitchCaption.Span(TimeSpan.FromMinutes(61)) == "1 h 1 min", "spans of time");
+
+    // 0.4.0. Theme colours meet WCAG 2.2 AA: 4.5:1 for text, 3:1 for control boundaries, state fills and focus rings.
+    Check(Math.Abs(Contrast.Ratio("#000000", "#FFFFFF") - 21) < 0.001 && Math.Abs(Contrast.Ratio("#FFFFFF", "#000000") - 21) < 0.001 && Contrast.Ratio("#777777", "#777777") == 1 && Math.Abs(Contrast.Ratio("#767676", "#FFFFFF") - 4.54) < 0.01 && Math.Abs(Contrast.Ratio("#FF0000FF", "#FFFFFF") - 8.59) < 0.01, "contrast ratios match the WCAG formula");
+    var passing = Contrast.Tokens.ToDictionary(t => t, t => t is "Bg" or "Surface" or "Raised" or "Accent" or "WarnBg" ? "#000000" : "#FFFFFF"); passing["OnAccent"] = "#000000"; passing["Accent"] = "#FFFFFF";
+    Check(Contrast.Problems("t", passing).Count == 0, "a theme whose pairs all have enough contrast passes");
+    var failing = new Dictionary<string, string>(passing) { ["Muted"] = "#555555" }; failing.Remove("Focus"); failing["Extra"] = "#123456";
+    var found = Contrast.Problems("t", failing);
+    Check(found.Count(p => p.Contains("Muted")) == 3 && found.Any(p => p.Contains("no colour for Focus")) && found.Any(p => p.Contains("Extra")) && found.Count == 5, "low contrast, a missing token and an unknown token are each reported");
+    string repo = AppContext.BaseDirectory; while (repo != null && !File.Exists(Path.Combine(repo, "Poise.slnx"))) repo = Path.GetDirectoryName(repo)!;
+    Check(repo != null, "the token files are found from the test's folder");
+    foreach (string theme in new[] { "Dark", "Light" })
+    {
+        string xaml = File.ReadAllText(Path.Combine(repo!, "src", "Poise.Desktop", "Presentation", $"Tokens.{theme}.xaml"));
+        var colours = System.Text.RegularExpressions.Regex.Matches(xaml, "<SolidColorBrush x:Key=\"(\\w+)\" Color=\"(#[0-9A-Fa-f]{6})\"/>").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
+        var problems = Contrast.Problems(theme, colours);
+        Check(problems.Count == 0 && colours.Count == Contrast.Tokens.Length && System.Text.RegularExpressions.Regex.Matches(xaml, "x:Key=").Count == colours.Count, theme + " theme colours: " + (problems.Count == 0 ? "every token is defined once as an opaque colour" : string.Join("; ", problems)));
+    }
+    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement, sign-in recovery, flyout captions and theme contrast.");
 }
 finally { Directory.Delete(root, true); }
 

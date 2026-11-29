@@ -39,8 +39,9 @@ public sealed class MainPanel : Window
         footer.Children.Add(Ui.Button("Quit", app.Quit)); DockPanel.SetDock(footer, Dock.Bottom); shell.Children.Add(footer);
         var center = new StackPanel(); notice.Margin = new Thickness(2, 0, 2, 8); center.Children.Add(notice); center.Children.Add(body);
         scroll = new ScrollViewer { Content = center }; shell.Children.Add(scroll);
-        Content = new Border { Child = shell, Background = (Brush)app.Resources["Background"], CornerRadius = new CornerRadius(18), BorderBrush = Ui.Brush("#42434F"), BorderThickness = new Thickness(1) };
-        ((Border)Content).SetResourceReference(Border.BackgroundProperty, "Background");
+        Content = new Border { Child = shell, CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1) };
+        ((Border)Content).SetResourceReference(Border.BackgroundProperty, "Bg"); ((Border)Content).SetResourceReference(Border.BorderBrushProperty, "Line");
+        Style = (Style)app.FindResource("WindowBase"); Background = Brushes.Transparent;
         // A notice goes away by itself after a while; clicking it dismisses it at once.
         notice.Cursor = Cursors.Hand; notice.ToolTip = "Click to dismiss"; notice.MouseLeftButtonUp += (_, _) => app.DismissNotice();
         app.Updated += Refresh;
@@ -162,7 +163,6 @@ public sealed class MainPanel : Window
             }
             counts.Text = $"{on} on  ·  {available - on} off";
             var journal = app.Coordinator.Journal; recordButton.Content = journal.Recording ? "Stop" : "Start";
-            recordButton.Background = journal.Recording ? Ui.Brush("#FF7DA7") : Ui.Brush("#BBE96A");
             recordCaption.Text = journal.Recording ? journal.RecordingEnd is DateTimeOffset recordingEnd ? $"{Math.Max(0, (recordingEnd - DateTimeOffset.UtcNow).TotalMinutes):0} min left" : "On until you stop it" : $"{app.Preferences.Recording.Count} things, one click";
         }
         finally { refreshing = false; }

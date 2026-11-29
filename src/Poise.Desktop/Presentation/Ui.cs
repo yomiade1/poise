@@ -16,7 +16,7 @@ internal static class Ui
     public static Button Button(string text, Action action, bool accent = false)
     {
         var b = new Button { Content = text }; AutomationProperties.SetName(b, text);
-        if (accent) { b.Background = Brush("#BBE96A"); b.Foreground = Brush("#1D2415"); b.FontWeight = FontWeights.SemiBold; }
+        if (accent) b.Style = (Style)Application.Current.FindResource("Primary");
         b.Click += (_, _) => action(); return b;
     }
     public static SolidColorBrush Brush(string color) => new((Color)ColorConverter.ConvertFromString(color));
@@ -27,7 +27,8 @@ internal static class Ui
     }
     public static FrameworkElement Icon(SwitchDefinition d, int size = 32)
     {
-        return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(9), Background = Brush(d.Color), Child = new TextBlock { Text = d.Glyph, FontSize = size * 0.6, Foreground = Brush("#20212B"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, Margin = new Thickness(0, 0, 10, 0) };
+        var tile = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Child = new Icon { Text = SwitchLook.Of(d.Id).Glyph, FontSize = size * 0.5 }, Margin = new Thickness(0, 0, 10, 0) };
+        tile.SetResourceReference(Border.BackgroundProperty, "Raised"); tile.SetResourceReference(Border.BorderBrushProperty, "Line"); return tile;
     }
     public static ComboBox Choice(IEnumerable<string> values, string selected, Action<string> changed)
     {
@@ -45,7 +46,6 @@ internal static class Ui
     }
     public static void Capture(Window window, string path)
     {
-        window.UpdateLayout(); var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32); bitmap.Render(window);
-        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap)); using var stream = File.Create(path); encoder.Save(stream);
+        Inspect.Capture(window, path);
     }
 }

@@ -217,6 +217,7 @@ public sealed class DesktopApp : Application
         SessionEnding += (_, _) => { closing = true; try { if (Coordinator.RestoreAll() is string error) Log.Write("sign-out restore: " + error); } catch (Exception ex) { Log.Write("sign-out restore failed: " + ex); } finally { closing = false; } };
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
         SystemEvents.UserPreferenceChanged += UserPreferenceChanged;
+        SystemParameters.StaticPropertyChanged += HighContrastChanged;
         if (smoke)
         {
             Dispatcher.BeginInvoke(async () =>
@@ -287,6 +288,11 @@ public sealed class DesktopApp : Application
         if (Coordinator.Set("keyboardLock", true) is string lockError) { linkGuard = "not exercised: " + lockError; Coordinator.RestoreAll(); }
         else
         {
+            // The window shown while the keyboard is locked is on the theme like everything else.
+            await Pause();
+            var lockWindow = Windows.OfType<KeyboardLockWindow>().Single(); Inspect.Capture(lockWindow, Path.Combine(output, "keyboard-lock.png"));
+            var lockProblems = Inspect.Unthemed(lockWindow).Concat(Inspect.HardCoded(lockWindow)).Concat(Inspect.SmallText(lockWindow)).Concat(Inspect.Keyboard(lockWindow)).Concat(Inspect.Unnamed(lockWindow, out int lockControls)).ToList();
+            Expect(lockProblems.Count == 0 && lockControls == 1, "the keyboard-lock window: " + string.Join("; ", lockProblems));
             foreach (string link in new[] { "poise://restore", "poise://recording-stop", "poise://off/keyboardLock", "poise://toggle/keyboardLock" })
             {
                 // As if Recording Mode had locked it, so recording-stop is asked to undo it.
@@ -327,6 +333,27 @@ public sealed class DesktopApp : Application
             Settings.ShowPage(page.Item1); await Task.Delay(200); Settings.Capture(Path.Combine(output, page.Item2));
         }
         Panel.ShowHome(); await Pause();
+        // Themes. The three sets of colours define the same tokens and meet the contrast rules; the high-contrast
+        // set is whatever Windows' system colours are on this machine. Then every view is shown in each theme.
+        var themeProblems = new List<string>();
+        foreach (string theme in Skin.Themes) themeProblems.AddRange(Contrast.Problems(theme, Skin.Colours(Skin.Load(theme))));
+        Expect(themeProblems.Count == 0, "theme colours: " + string.Join("; ", themeProblems));
+        foreach (string theme in Skin.Themes)
+        {
+            ThemeOverride = theme; ApplyTheme(); Expect(Skin.Current == theme, theme + " theme is applied");
+            Panel.ShowHome(); Panel.ShowAtTray(); await Task.Delay(150);
+            Panel.Capture(Path.Combine(output, theme, "flyout.png")); themeProblems.AddRange(Inspect.Unthemed(Panel).Select(p => $"flyout, {theme}: {p}"));
+            Panel.ShowDetail("backdrop"); await Task.Delay(150);
+            Panel.Capture(Path.Combine(output, theme, "flyout-backdrop.png")); themeProblems.AddRange(Inspect.Unthemed(Panel).Select(p => $"backdrop options, {theme}: {p}"));
+            Panel.ShowHome();
+            foreach (string page in pages)
+            {
+                OpenSettings(page); await Task.Delay(150);
+                Settings!.Capture(Path.Combine(output, theme, "settings-" + page.ToLowerInvariant().Replace(" & ", "-").Replace(' ', '-') + ".png")); themeProblems.AddRange(Inspect.Unthemed(Settings).Select(p => $"Settings, {page}, {theme}: {p}"));
+            }
+        }
+        ThemeOverride = null; ApplyTheme();
+        Expect(themeProblems.Count == 0, "default-styled controls: " + string.Join("; ", themeProblems.Distinct()));
         // Windows accepts a restart-after-crash registration and a one-time sign-in entry from this process.
         // Both are removed again at once; the walk itself registers neither.
         Expect(Native.RegisterApplicationRestart("--background", 4 | 8) == 0 && Native.UnregisterApplicationRestart() == 0, "Windows accepts the restart-after-crash registration");
@@ -373,14 +400,19 @@ public sealed class DesktopApp : Application
     // 0: the command succeeded. 2: it ran and reported an error (see the JSON "error").
     static int ExitCode(string response) { try { using var doc = JsonDocument.Parse(response); return doc.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean() ? 0 : 2; } catch (JsonException) { return 2; } }
     void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => { RefreshOverlays(); Say(NoticeKind.Info, "Display configuration changed. Screen overlays were refreshed."); });
-    void UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(() => { if (Preferences.Theme == "System") ApplyTheme(); });
+    void UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(() => ApplyTheme(true));
     public static string? Arg(string[] args, string key) { int i = Array.IndexOf(args, key); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
-    public void ApplyTheme()
+    public void ApplyTheme(bool systemChanged = false)
     {
-        bool light = Preferences.Theme == "Light";
-        if (Preferences.Theme == "System") { using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"); light = k?.GetValue("AppsUseLightTheme") is not int v || v != 0; }
-        foreach (var pair in light ? new[] { ("Background", "#F2F2F7"), ("Surface", "#FFFFFF"), ("Raised", "#E5E6ED"), ("Text", "#20212A"), ("Muted", "#626575"), ("Line", "#D5D7E0") } : new[] { ("Background", "#18191F"), ("Surface", "#23242C"), ("Raised", "#2D2E39"), ("Text", "#F3F2F7"), ("Muted", "#A2A3B3"), ("Line", "#343540") }) Resources[pair.Item1] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(pair.Item2));
+        bool systemLight; using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")) systemLight = k?.GetValue("AppsUseLightTheme") is not int v || v != 0;
+        // High contrast always wins over the user's choice. Its colours are Windows' own and can change while
+        // the theme's name does not, so a change reported by Windows re-reads them.
+        string theme = ThemeOverride ?? Skin.Choose(Preferences.Theme, SystemParameters.HighContrast, systemLight);
+        if (theme != Skin.Current || (systemChanged && theme == "Contrast")) Skin.Apply(this, theme);
     }
+    // For the smoke walk, which shows every view in each theme.
+    internal string? ThemeOverride;
+    void HighContrastChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName == nameof(SystemParameters.HighContrast)) Dispatcher.BeginInvoke(() => ApplyTheme(true)); }
     public void SavePreferences() { Coordinator.SavePreferences(); ApplyTheme(); }
     public void RefreshOverlays() { foreach (var overlay in resources.OfType<OverlayAdapter>()) overlay.Refresh(); }
     // --- Switch states for display (R1) ---
@@ -599,7 +631,7 @@ public sealed class DesktopApp : Application
     }
     void Teardown()
     {
-        quitting = true; stopping.Cancel(); timer.Stop(); foreach (nint hook in foregroundHooks) Native.UnhookWinEvent(hook); foregroundHooks.Clear(); SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= UserPreferenceChanged;
+        quitting = true; stopping.Cancel(); timer.Stop(); foreach (nint hook in foregroundHooks) Native.UnhookWinEvent(hook); foregroundHooks.Clear(); SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= UserPreferenceChanged; SystemParameters.StaticPropertyChanged -= HighContrastChanged;
         if (hotkeyWindow != null) { foreach (int key in hotkeys.Keys) Native.UnregisterHotKey(hotkeyWindow.Handle, key); hotkeyWindow.Dispose(); }
         foreach (var r in resources) { try { r.Dispose(); } catch (Exception ex) { Log.Write("dispose: " + ex); } }
         tray?.Dispose(); mutex?.ReleaseMutex(); mutex?.Dispose(); Shutdown(exitCode);

@@ -1,0 +1,13 @@
+<Window x:Class="Poise.KeyboardLockWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:p="clr-namespace:Poise"
+        Title="Keyboard locked" Style="{StaticResource WindowBase}" Width="360" SizeToContent="Height" Topmost="True" ShowInTaskbar="False" WindowStyle="None" ResizeMode="NoResize">
+  <Border BorderBrush="{DynamicResource Ctl}" BorderThickness="1" Padding="20">
+    <StackPanel>
+      <StackPanel Orientation="Horizontal">
+        <p:Icon Text="&#xE765;" FontSize="20" Margin="0,0,10,0"/>
+        <TextBlock Text="Keyboard locked" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1"/>
+      </StackPanel>
+      <TextBlock Style="{StaticResource Lead}" Text="Press Esc five times to unlock, or use the mouse." Margin="0,8,0,14"/>
+      <Button x:Name="Unlock" Content="Unlock now" HorizontalAlignment="Left" MinHeight="44"/>
+    </StackPanel>
+  </Border>
+</Window>

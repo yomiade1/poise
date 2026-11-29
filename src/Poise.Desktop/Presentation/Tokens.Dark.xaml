@@ -1,0 +1,18 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- The dark theme. One brush per token, nothing else: the core suite reads this file and checks every
+       pair in Poise.Contrast against WCAG 2.2 AA. High contrast has no file; it is built from the Windows
+       system colours when it is applied (see Skin.cs). -->
+  <SolidColorBrush x:Key="Bg" Color="#1C1D22"/>
+  <SolidColorBrush x:Key="Surface" Color="#26272E"/>
+  <SolidColorBrush x:Key="Raised" Color="#31323B"/>
+  <SolidColorBrush x:Key="Line" Color="#3D3E49"/>
+  <SolidColorBrush x:Key="Ctl" Color="#8F91A0"/>
+  <SolidColorBrush x:Key="Text" Color="#F4F4F7"/>
+  <SolidColorBrush x:Key="Muted" Color="#B4B6C4"/>
+  <SolidColorBrush x:Key="Accent" Color="#C3F070"/>
+  <SolidColorBrush x:Key="OnAccent" Color="#18210A"/>
+  <SolidColorBrush x:Key="Focus" Color="#C3F070"/>
+  <SolidColorBrush x:Key="WarnBg" Color="#3A2C12"/>
+  <SolidColorBrush x:Key="WarnLine" Color="#B98A2E"/>
+  <SolidColorBrush x:Key="WarnText" Color="#FFD98A"/>
+</ResourceDictionary>

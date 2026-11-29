@@ -1,0 +1,172 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Color = System.Windows.Media.Color;
+
+namespace Poise;
+
+// The theme: which set of colour tokens is in use, and the marks the smoke walk reads to tell a control that
+// Poise styled from one that still has the look Windows gives it by default.
+public static class Skin
+{
+    // Set by every style in Theme.xaml. A visible control without it is using a default template.
+    public static readonly DependencyProperty ThemedProperty = DependencyProperty.RegisterAttached("Themed", typeof(bool), typeof(Skin), new PropertyMetadata(false));
+    public static bool GetThemed(DependencyObject o) => (bool)o.GetValue(ThemedProperty);
+    public static void SetThemed(DependencyObject o, bool value) => o.SetValue(ThemedProperty, value);
+    // Set on the few elements whose colour is the user's own data (backdrop swatches and preview), which is
+    // why it is not a token.
+    public static readonly DependencyProperty OwnColorProperty = DependencyProperty.RegisterAttached("OwnColor", typeof(bool), typeof(Skin), new PropertyMetadata(false));
+    public static bool GetOwnColor(DependencyObject o) => (bool)o.GetValue(OwnColorProperty);
+    public static void SetOwnColor(DependencyObject o, bool value) => o.SetValue(OwnColorProperty, value);
+
+    public static readonly string[] Themes = ["Dark", "Light", "Contrast"];
+    public static string Current { get; private set; } = "";
+    static ResourceDictionary? tokens;
+    // The theme to use: high contrast whenever Windows has it on, whatever the user chose; otherwise their
+    // choice, where "System" follows the Windows app mode.
+    public static string Choose(string preference, bool highContrast, bool systemLight) =>
+        highContrast ? "Contrast" : preference == "Light" || (preference == "System" && systemLight) ? "Light" : "Dark";
+    public static ResourceDictionary Load(string theme) => theme == "Contrast" ? FromSystemColors()
+        : new ResourceDictionary { Source = new Uri($"/Poise;component/Presentation/Tokens.{theme}.xaml", UriKind.Relative) };
+    // High contrast themes are the user's own colours. Each token maps to the system colour with the same job,
+    // so text is always the theme's text colour on the theme's background and nothing relies on a tint.
+    static ResourceDictionary FromSystemColors()
+    {
+        var d = new ResourceDictionary();
+        void Set(string key, Color c) { var b = new SolidColorBrush(System.Windows.Media.Color.FromRgb(c.R, c.G, c.B)); b.Freeze(); d[key] = b; }
+        Set("Bg", SystemColors.WindowColor); Set("Surface", SystemColors.WindowColor); Set("Raised", SystemColors.WindowColor);
+        Set("Line", SystemColors.WindowTextColor); Set("Ctl", SystemColors.WindowTextColor);
+        Set("Text", SystemColors.WindowTextColor); Set("Muted", SystemColors.WindowTextColor);
+        Set("Accent", SystemColors.HighlightColor); Set("OnAccent", SystemColors.HighlightTextColor);
+        Set("Focus", SystemColors.HotTrackColor);
+        Set("WarnBg", SystemColors.WindowColor); Set("WarnLine", SystemColors.WindowTextColor); Set("WarnText", SystemColors.WindowTextColor);
+        return d;
+    }
+    // Swaps the one token dictionary. Everything in Theme.xaml and the views refers to tokens dynamically.
+    public static void Apply(Application app, string theme)
+    {
+        var next = Load(theme);
+        var merged = app.Resources.MergedDictionaries;
+        if (tokens != null) merged[merged.IndexOf(tokens)] = next; else merged.Insert(0, next);
+        tokens = next; Current = theme;
+        foreach (Window w in app.Windows) Chrome.Refresh(w);
+    }
+    public static Color Of(string token) => ((SolidColorBrush)Application.Current.Resources[token]).Color;
+    public static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+    // The colours of a theme as the contrast check wants them.
+    public static Dictionary<string, string> Colours(ResourceDictionary d) => d.Keys.Cast<object>().ToDictionary(k => k.ToString()!, k => Hex(((SolidColorBrush)d[k]).Color));
+}
+
+// A glyph from Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (the same code points, older drawings).
+// Icons here are decoration beside a name, so they are left out of the UI Automation tree.
+public sealed class Icon : TextBlock
+{
+    static readonly FontFamily Family = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+    public Icon()
+    {
+        FontFamily = Family; FontSize = 16; TextWrapping = TextWrapping.NoWrap; IsHitTestVisible = false; Focusable = false;
+        HorizontalAlignment = HorizontalAlignment.Center; VerticalAlignment = VerticalAlignment.Center; TextAlignment = TextAlignment.Center;
+    }
+    protected override AutomationPeer? OnCreateAutomationPeer() => null;
+}
+
+// A row with a label on the left and a control on the right, which puts the control under the label when the
+// two no longer fit side by side. This is what lets Settings work in a 480-unit-wide window.
+public sealed class ReflowRow : Panel
+{
+    public static readonly DependencyProperty GapProperty = DependencyProperty.Register(nameof(Gap), typeof(double), typeof(ReflowRow), new FrameworkPropertyMetadata(12.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+    public double Gap { get => (double)GetValue(GapProperty); set => SetValue(GapProperty, value); }
+    // The least width the label keeps before the control moves below it.
+    public static readonly DependencyProperty LabelMinProperty = DependencyProperty.Register(nameof(LabelMin), typeof(double), typeof(ReflowRow), new FrameworkPropertyMetadata(200.0, FrameworkPropertyMetadataOptions.AffectsMeasure));
+    public double LabelMin { get => (double)GetValue(LabelMinProperty); set => SetValue(LabelMinProperty, value); }
+    bool stacked;
+    protected override Size MeasureOverride(Size available)
+    {
+        if (InternalChildren.Count == 0) return default;
+        var label = InternalChildren[0]; var rest = InternalChildren.Cast<UIElement>().Skip(1).ToArray();
+        double width = double.IsInfinity(available.Width) ? 10000 : available.Width;
+        double controls = 0, tallest = 0;
+        foreach (var c in rest) { c.Measure(new Size(width, double.PositiveInfinity)); controls += c.DesiredSize.Width; tallest = Math.Max(tallest, c.DesiredSize.Height); }
+        controls += Gap * Math.Max(0, rest.Length - 1);
+        stacked = rest.Length > 0 && width < LabelMin + Gap + controls;
+        if (stacked)
+        {
+            label.Measure(new Size(width, double.PositiveInfinity));
+            return new Size(Math.Min(width, Math.Max(label.DesiredSize.Width, controls)), label.DesiredSize.Height + Gap * 0.5 + tallest);
+        }
+        label.Measure(new Size(Math.Max(0, width - controls - (rest.Length > 0 ? Gap : 0)), double.PositiveInfinity));
+        return new Size(double.IsInfinity(available.Width) ? label.DesiredSize.Width + Gap + controls : width, Math.Max(label.DesiredSize.Height, tallest));
+    }
+    protected override Size ArrangeOverride(Size final)
+    {
+        if (InternalChildren.Count == 0) return final;
+        var label = InternalChildren[0]; var rest = InternalChildren.Cast<UIElement>().Skip(1).ToArray();
+        double controls = rest.Sum(c => c.DesiredSize.Width) + Gap * Math.Max(0, rest.Length - 1);
+        if (stacked)
+        {
+            label.Arrange(new Rect(0, 0, final.Width, label.DesiredSize.Height));
+            double x = 0, y = label.DesiredSize.Height + Gap * 0.5;
+            foreach (var c in rest) { double w = Math.Min(c.DesiredSize.Width, Math.Max(0, final.Width - x)); c.Arrange(new Rect(x, y, w, Math.Max(0, final.Height - y))); x += w + Gap; }
+            return final;
+        }
+        label.Arrange(new Rect(0, 0, Math.Max(0, final.Width - controls - (rest.Length > 0 ? Gap : 0)), final.Height));
+        double right = final.Width - controls;
+        foreach (var c in rest) { c.Arrange(new Rect(Math.Max(0, right), 0, c.DesiredSize.Width, final.Height)); right += c.DesiredSize.Width + Gap; }
+        return final;
+    }
+}
+
+// Window chrome from the Desktop Window Manager: rounded corners, a border in the theme's line colour, a title
+// bar that matches the theme, and (for the flyout) the system backdrop behind a tint. None of it needs a
+// layered window, which is what AllowsTransparency made of the flyout and why it had no shadow.
+public static class Chrome
+{
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+    [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(nint hwnd, ref Margins margins);
+    [StructLayout(LayoutKind.Sequential)] struct Margins { public int Left, Right, Top, Bottom; }
+    // Whether a window asked for the system backdrop, and what Windows said. For the smoke walk and the log.
+    public static readonly DependencyProperty BackdropProperty = DependencyProperty.RegisterAttached("Backdrop", typeof(bool), typeof(Chrome), new PropertyMetadata(false));
+    public static bool GetBackdrop(DependencyObject o) => (bool)o.GetValue(BackdropProperty);
+    public static void SetBackdrop(DependencyObject o, bool value) => o.SetValue(BackdropProperty, value);
+    public static readonly DependencyProperty StateProperty = DependencyProperty.RegisterAttached("State", typeof(string), typeof(Chrome), new PropertyMetadata(""));
+    public static string GetState(DependencyObject o) => (string)o.GetValue(StateProperty);
+    // Set for the smoke walk, whose screenshots are rendered by WPF and cannot include what the DWM draws.
+    public static bool SolidOnly { get; set; }
+    static int ColorRef(Color c) => c.R | c.G << 8 | c.B << 16;
+    // Call once the window has a handle, and again whenever the theme changes.
+    public static void Refresh(Window window)
+    {
+        nint hwnd = new WindowInteropHelper(window).Handle; if (hwnd == 0) return;
+        bool contrast = Skin.Current == "Contrast";
+        int dark = Skin.Current == "Dark" ? 1 : 0, round = 2, border = ColorRef(Skin.Of(contrast ? "Text" : "Line")), caption = ColorRef(Skin.Of("Bg")), text = ColorRef(Skin.Of("Text"));
+        var state = new List<string>();
+        // Each attribute is tried on its own: an older Windows refuses the ones it does not know and keeps the rest.
+        DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));                                              // DWMWA_USE_IMMERSIVE_DARK_MODE
+        if (DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int)) == 0) state.Add("rounded corners");      // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND
+        if (DwmSetWindowAttribute(hwnd, 34, ref border, sizeof(int)) == 0) state.Add("border");              // DWMWA_BORDER_COLOR
+        if (!contrast) { DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int)); DwmSetWindowAttribute(hwnd, 36, ref text, sizeof(int)); } // DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR
+        bool material = false;
+        if (GetBackdrop(window) && HwndSource.FromHwnd(hwnd) is { CompositionTarget: { } target })
+        {
+            // DWMWA_SYSTEMBACKDROP_TYPE: 3 is the acrylic used by transient surfaces such as flyouts; 1 turns it off.
+            // Not in high contrast, and not on a Windows that does not know the attribute (before 22H2). With
+            // transparency effects turned off in Windows, the DWM itself draws a plain colour instead.
+            int type = !contrast && !SolidOnly && Environment.OSVersion.Version.Build >= 22621 && SystemParameters.IsGlassEnabled ? 3 : 1;
+            material = type == 3 && DwmSetWindowAttribute(hwnd, 38, ref type, sizeof(int)) == 0;
+            if (!material && type == 3) { type = 1; DwmSetWindowAttribute(hwnd, 38, ref type, sizeof(int)); }
+            var margins = material ? new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 } : new Margins();
+            if (material && DwmExtendFrameIntoClientArea(hwnd, ref margins) != 0) material = false;
+            var bg = Skin.Of("Bg");
+            // With the backdrop, the window's own background is a tint that still carries most of the colour, so
+            // text contrast stays close to the token values. Without it, the background is the solid token.
+            target.BackgroundColor = material ? Colors.Transparent : bg;
+            var fill = new SolidColorBrush(material ? System.Windows.Media.Color.FromArgb(0xD9, bg.R, bg.G, bg.B) : bg); fill.Freeze();
+            window.Background = fill;
+            state.Add(material ? "system backdrop" : "solid background");
+        }
+        window.SetValue(StateProperty, string.Join(", ", state));
+    }
+}

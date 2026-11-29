@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Poise.Windows;
@@ -27,14 +25,9 @@ internal sealed class KeyboardLockAdapter : Adapter, IDisposable
         if (!state.On) { Dispose(); return; }
         if (hook != 0) return;
         Start();
-        var stack = new StackPanel { Margin = new Thickness(20) };
-        stack.Children.Add(new TextBlock { Text = "⌨  Keyboard locked", Foreground = Brushes.White, FontSize = 18, FontWeight = FontWeights.SemiBold });
-        stack.Children.Add(new TextBlock { Text = "Press Esc five times to unlock", Foreground = Brushes.LightGray, Margin = new Thickness(0, 8, 0, 12) });
-        var unlock = new Button { Content = "Unlock now", Padding = new Thickness(12, 6, 12, 6) };
-        unlock.Click += (_, _) => Release(); stack.Children.Add(unlock);
-        hud = new Window { Title = "Keyboard locked", Width = 350, Height = 165, Topmost = true, ShowInTaskbar = false, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Background = new SolidColorBrush(Color.FromRgb(30, 32, 39)), Content = stack };
+        hud = new KeyboardLockWindow(Release);
         hud.Closed += (_, _) => { if (hook != 0) Release(); };
-        var area = SystemParameters.WorkArea; hud.Left = area.Left + (area.Width - hud.Width) / 2; hud.Top = area.Bottom - 215; hud.Show();
+        hud.Show();
     }
     void Start()
     {

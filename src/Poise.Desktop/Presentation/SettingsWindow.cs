@@ -26,7 +26,7 @@ public sealed class SettingsWindow : Window
         Width = width; Height = height; MinWidth = Math.Min(680, width); MinHeight = Math.Min(360, height);
         // WPF centres using the scale it started with, which can be another monitor's. Check the result.
         Loaded += (_, _) => KeepInWorkArea();
-        SetResourceReference(BackgroundProperty, "Background"); SetResourceReference(ForegroundProperty, "Text");
+        Style = (Style)app.FindResource("WindowBase"); SourceInitialized += (_, _) => Chrome.Refresh(this);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var grid = new Grid(); grid.ColumnDefinitions.Add(new() { Width = new GridLength(190) }); grid.ColumnDefinitions.Add(new());
         var nav = new StackPanel { Margin = new Thickness(16, 25, 12, 16) }; var brand = Ui.Text("P  Poise", 23); brand.Margin = new Thickness(8, 0, 0, 24); nav.Children.Add(brand);

@@ -78,6 +78,22 @@ public static class SwitchCaption
         : pending?.Error != null ? "Needs restoration"
         : pending?.Deadline is DateTimeOffset end ? $"Off in {Math.Max(0, (end - now).TotalMinutes):0} min"
         : state.Value!.On ? "On" : "";
+    // The caption of the 0.4.0 flyout. It always says something: why a switch is unavailable, that a change
+    // needs restoring, that it is on and who turned it on or when it ends, or, when off, what the switch does.
+    public static string Describe(Result<Snapshot> state, JournalEntry? pending, DateTimeOffset now, string hint = "") =>
+        state.Error != null ? state.Error.Message
+        : pending?.Error != null ? "Needs restoring"
+        : !state.Value!.On ? hint
+        : pending?.Deadline is DateTimeOffset end ? "On · off in " + Span(end - now)
+        : pending?.Owner == "recording" ? "On · Recording Mode"
+        : "On";
+    // "45 min", "2 h", "1 h 30 min". Rounded up to the minute, so a change with seconds left does not say 0.
+    public static string Span(TimeSpan left)
+    {
+        int minutes = (int)Math.Ceiling(Math.Max(0, left.TotalMinutes) - 1e-9);
+        if (minutes < 60) return minutes + " min";
+        return minutes % 60 == 0 ? minutes / 60 + " h" : $"{minutes / 60} h {minutes % 60} min";
+    }
 }
 public sealed class SettingsSaveException(Exception inner) : IOException("Your settings could not be saved: " + inner.Message, inner);
 public static class Failures
