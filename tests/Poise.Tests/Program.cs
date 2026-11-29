@@ -392,6 +392,27 @@ try
     board.Post(NoticeKind.Error, "Needs attention.", t0, false); board.Post(NoticeKind.Success, null, t0, false);
     Check(board.Current(t0, false)?.Text == "Needs attention.", "an empty message does not clear a problem nobody has seen");
     board.Dismiss(); Check(board.Current(t0, true) == null && !board.Post(NoticeKind.Info, "Display configuration changed.", t0, false) && !board.Post(NoticeKind.Success, "Restored.", t0, false), "a notice can be dismissed, and brief kinds are never shown outside the flyout");
+
+    // R1. Slow switches are read by a background pass into a cache; the pass only ever reads.
+    var slowA = new ReadFake("microphone"); var slowB = new ReadFake("alertSounds"); var uiOwned = new Fake(store);
+    var cache = new StateCache([slowA, uiOwned, slowB]);
+    Check(cache.Get("microphone") == null && cache.Covers("microphone") && !cache.Covers("keepAwake") && cache.Ids.SequenceEqual(["microphone", "alertSounds"]), "only adapters marked for background reading are cached");
+    Check(cache.Refresh() && cache.Get("microphone")!.Value!.On == false && cache.Get("alertSounds") != null && cache.Get("keepAwake") == null, "a pass publishes what it read, and leaves UI-owned switches to be read live");
+    Check(!cache.Refresh() && slowA.Reads == 2 && slowA.Others == 0 && slowB.Others == 0 && uiOwned.Writes == 0, "a pass with nothing new reports no change, and never prepares or writes");
+    slowA.State = new("mic", "1", true);
+    Check(cache.Get("microphone")!.Value!.On == false && cache.Refresh() && cache.Get("microphone")!.Value!.On, "the cache keeps the last value until a pass sees the change");
+    // The UI thread changed a switch while a pass was reading it: the pass must not put the older value back.
+    slowA.DuringRead = () => { slowA.DuringRead = null; cache.Put("microphone", Result<Snapshot>.Success(new("mic", "live", false))); };
+    cache.Refresh();
+    Check(cache.Get("microphone")!.Value!.Value == "live", "a live read made during a pass is not overwritten by that pass");
+    Check(cache.Refresh() && cache.Get("microphone")!.Value!.Value == "1", "the next pass replaces it as usual");
+    cache.Put("keepAwake", Result<Snapshot>.Success(new("x", "1", true)));
+    Check(cache.Get("keepAwake") == null, "a UI-owned switch is never cached, so it cannot go stale");
+    slowA.Throw = true;
+    Check(cache.Refresh() && cache.Get("microphone")!.Error != null && cache.Get("alertSounds")!.Ok && slowB.Reads == slowA.Reads, "a read that throws becomes a failed state and does not stop the rest of the pass");
+    var (events, _, _) = Create("journal-event"); int journalWrites = 0, anyChange = 0; events.JournalChanged += () => journalWrites++; events.Changed += () => anyChange++;
+    events.SavePreferences(); Check(journalWrites == 0 && anyChange == 1, "saving settings does not report a journal write");
+    events.Set("keepAwake", true); Check(journalWrites > 0 && anyChange == journalWrites + 1, "every journal write is reported, alongside the existing change event"); events.RestoreAll();
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }
@@ -462,4 +483,17 @@ sealed class MicFake : ISwitchAdapter, ITargetedRead, IMovingTarget
         for (int i = 0; i < ids.Length; i++) { bool mute = target.Value[i] == '1'; if (Muted[ids[i]] && !mute) Unmutes++; if (!Muted[ids[i]] && mute) Mutes++; Muted[ids[i]] = mute; }
         return Result<Snapshot>.Success(Of(ids));
     }
+}
+
+// A switch that is slow to read and safe to read from another thread.
+sealed class ReadFake(string id) : ISwitchAdapter, IBackgroundRead
+{
+    public string Id => id;
+    public Snapshot State = new("mic", "0", false);
+    public int Reads, Others;
+    public bool Throw;
+    public Action? DuringRead;
+    public Result<Snapshot> Read() { Reads++; var seen = State; DuringRead?.Invoke(); if (Throw) throw new TimeoutException("the audio service did not answer"); return Result<Snapshot>.Success(seen); }
+    public Result<Change> Prepare(bool on) { Others++; return Result<Change>.Success(new(State, State)); }
+    public Result<Snapshot> Write(Snapshot state) { Others++; return Read(); }
 }

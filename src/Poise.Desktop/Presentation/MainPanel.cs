@@ -52,6 +52,8 @@ public sealed class MainPanel : Window
     public void Capture(string path) => Ui.Capture(this, path);
     public void ShowAtTray()
     {
+        // Ask for the PC's current state before showing it, but never wait long for Windows on this thread.
+        if (!IsVisible) app.RefreshStates(queue: true).Wait(150);
         var screen = Forms.Screen.FromPoint(Forms.Cursor.Position); var area = screen.WorkingArea;
         Height = Math.Min(730, area.Height * 0.88); Show();
         var source = PresentationSource.FromVisual(this); var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
@@ -125,7 +127,7 @@ public sealed class MainPanel : Window
             int on = 0, available = 0;
             foreach (var d in Catalog.All)
             {
-                var state = app.Coordinator.Read(d.Id); if (state.Ok) { available++; if (state.Value!.On) on++; }
+                var state = app.State(d.Id); if (state.Ok) { available++; if (state.Value!.On) on++; }
                 if (rows.TryGetValue(d.Id, out var row))
                 {
                     string? reason = state.Error?.Message;
@@ -153,7 +155,7 @@ public sealed class MainPanel : Window
         var toggle = MakeToggle(id); DockPanel.SetDock(toggle, Dock.Right); heading.Children.Add(toggle); var title = Ui.Text(d.Name, 22); title.FontWeight = FontWeights.SemiBold; heading.Children.Add(title); body.Children.Add(heading);
         body.Children.Add(Ui.Text(d.Description, 13, true));
         var caption = Ui.Text("", 11, true); body.Children.Add(caption); rows[id] = (toggle, caption, null);
-        var state = app.Coordinator.Read(id);
+        var state = app.State(id);
         if (app.Coordinator.Pending(id) is { Error: string problem })
         {
             // A change Poise cannot restore by itself (a device unplugged, a different version's record).
@@ -232,7 +234,7 @@ public sealed class MainPanel : Window
     }
     void RefreshBackdrop()
     {
-        if (app.Coordinator.Read("backdrop").Value?.On != true) return;
+        if (app.State("backdrop").Value?.On != true) return;
         app.RefreshOverlays();
     }
 }

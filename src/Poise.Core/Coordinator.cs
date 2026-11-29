@@ -1,6 +1,7 @@
 namespace Poise;
 
-// All calls belong to the UI host thread; adapters and persistence have one owner.
+// All calls belong to the UI host thread; adapters and persistence have one owner. The one exception is
+// StateCache.Refresh, which only reads adapters marked IBackgroundRead and never comes through here.
 public sealed class Coordinator
 {
     readonly Dictionary<string, ISwitchAdapter> adapters;
@@ -12,6 +13,8 @@ public sealed class Coordinator
     public Journal Journal { get; }
     public Preferences Preferences { get; }
     public event Action? Changed;
+    // Raised whenever the journal was written, which is every time Poise may have changed something on the PC.
+    public event Action? JournalChanged;
     public Coordinator(FileStore store, Preferences preferences, IEnumerable<ISwitchAdapter> adapters)
     {
         this.store = store; Preferences = preferences; this.adapters = adapters.ToDictionary(a => a.Id);
@@ -28,7 +31,7 @@ public sealed class Coordinator
     // Switches a poise:// link may turn on but must never turn off, directly or as a side effect.
     public static readonly IReadOnlySet<string> LinkGuarded = new HashSet<string> { "microphone", "keyboardLock" };
     const string LinkRefusal = "Links cannot unmute the microphone or unlock the keyboard. Use the Poise window.";
-    void Save() { store.Save("journal.json", Journal); Changed?.Invoke(); }
+    void Save() { store.Save("journal.json", Journal); JournalChanged?.Invoke(); Changed?.Invoke(); }
     static DateTimeOffset? DeadlineFor(int minutes) => minutes > 0 ? DateTimeOffset.UtcNow.AddMinutes(minutes) : null;
     // minutes is a duration from now (0: no end). until, when given, is an absolute end for this change only.
     public string? Set(string id, bool on, string owner = "manual", int minutes = 0, bool fromLink = false, DateTimeOffset? until = null)

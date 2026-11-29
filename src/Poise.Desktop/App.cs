@@ -132,12 +132,14 @@ public sealed class DesktopApp : Application
             new Unavailable("doNotDisturb", "Use Windows notification settings to turn Do Not Disturb on. Automated control is unavailable in this build."),
             new Unavailable("headphones", "Connect headphones in Windows Bluetooth Settings. Battery information depends on the device and its driver."),
             new Unavailable("screenSaver", "Screen Saver is a one-time action. Choose Start screen saver in its options.")];
+        states = new StateCache(adapters);
         try { Coordinator = new(Store, Preferences, adapters); }
         catch (JsonException ex)
         {
             // The journal is what lets Poise undo its changes, so it is never replaced or guessed at.
             throw new InvalidDataException($"The restoration journal could not be read ({ex.Message}). Nothing was changed. It is kept at {Path.Combine(Store.Root, "journal.json")}; the previous version is journal.json.bak in the same folder.", ex);
         }
+        journalShape = Shape(); Coordinator.JournalChanged += NoteJournalChange;
         bool interrupted = Coordinator.Journal.Recording || Coordinator.Journal.Entries.Count > 0;
         if (interrupted)
         {
@@ -160,6 +162,8 @@ public sealed class DesktopApp : Application
             var w = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(w, out uint pid);
             if (w != 0 && pid != Environment.ProcessId && Native.Class(w) is not "Shell_TrayWnd" and not "Shell_SecondaryTrayWnd") LastForeground = w;
             string? err = Coordinator.Tick(DateTimeOffset.UtcNow); if (err != null) Say(NoticeKind.Error, err);
+            // Changes made outside Poise are picked up off this thread, and only while someone is looking.
+            if (Panel.IsVisible) RefreshStates();
             UpdateTray(); Updated?.Invoke();
         };
         timer.Start();
@@ -259,8 +263,12 @@ public sealed class DesktopApp : Application
             Settings.ShowPage(page.Item1); await Task.Delay(200); Settings.Capture(Path.Combine(output, page.Item2));
         }
         Panel.ShowHome(); await Pause();
+        // The background pass has read every slow switch, and what it cached is what a live read says now.
+        await RefreshStates(queue: true);
+        foreach (string id in states.Ids) Expect(states.Get(id) is { } cached && cached == Coordinator.Read(id), $"the background pass cached the current state of {id}");
+        Expect(states.Ids.Count() >= 6 && !states.Covers("keyboardLock") && !states.Covers("keepAwake"), "slow switches are cached and Poise-owned ones are read live");
         if (failing) return;
-        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard }); Quit();
+        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count() }); Quit();
     }
     void Unhandled(Exception ex)
     {
@@ -306,6 +314,37 @@ public sealed class DesktopApp : Application
     }
     public void SavePreferences() { Coordinator.SavePreferences(); ApplyTheme(); }
     public void RefreshOverlays() { foreach (var overlay in resources.OfType<OverlayAdapter>()) overlay.Refresh(); }
+    // --- Switch states for display (R1) ---
+    // The flyout, Settings and command replies show switch states from here. Slow switches come from a cache
+    // that a background pass keeps current; see StateCache for who owns what. A switch Poise itself has just
+    // changed is read live once, on this thread, so its row never shows the value from before the change.
+    StateCache states = null!;
+    readonly HashSet<string> changedByPoise = [];
+    HashSet<(Guid Token, string Phase, string Switch)> journalShape = [];
+    Task statePass = Task.CompletedTask;
+    HashSet<(Guid, string, string)> Shape() => [.. Coordinator.Journal.Entries.Select(e => (e.Token, e.Phase, e.Switch))];
+    void NoteJournalChange()
+    {
+        var now = Shape();
+        foreach (var (_, _, id) in now.Except(journalShape).Concat(journalShape.Except(now)).ToArray()) changedByPoise.Add(id);
+        journalShape = now;
+    }
+    public Result<Snapshot> State(string id)
+    {
+        if (!states.Covers(id)) return Coordinator.Read(id);
+        if (changedByPoise.Remove(id) || states.Get(id) is null) states.Put(id, Coordinator.Read(id));
+        return states.Get(id)!;
+    }
+    // Starts a background pass, or returns the one under way. With queue, the returned pass is one that starts
+    // after this call, for callers that need to see the PC as it is now. Call on the UI thread.
+    public Task RefreshStates(bool queue = false)
+    {
+        if (!statePass.IsCompleted && !queue) return statePass;
+        return statePass = statePass.ContinueWith(_ =>
+        {
+            if (states.Refresh() && !stopping.IsCancellationRequested) Dispatcher.BeginInvoke(() => Updated?.Invoke());
+        }, TaskScheduler.Default);
+    }
     public void Toggle(string id)
     {
         if (closing) return;
@@ -430,7 +469,7 @@ public sealed class DesktopApp : Application
                 default: throw new ArgumentException("Commands: show, settings, list, status, on, off, toggle, recording-start, recording-stop, restore, forget, quit.");
             }
             if (fromLink && error != null) Say(NoticeKind.Error, "A poise:// link: " + error);
-            return JsonSerializer.Serialize(new { ok = error == null, error, recording = Coordinator.Journal.Recording, end = Coordinator.Journal.RecordingEnd, switches = Catalog.All.Select(d => new { d.Id, d.Name, state = Coordinator.Read(d.Id) }), pending = Coordinator.Journal.Entries.Count }, FileStore.Json);
+            return JsonSerializer.Serialize(new { ok = error == null, error, recording = Coordinator.Journal.Recording, end = Coordinator.Journal.RecordingEnd, switches = Catalog.All.Select(d => new { d.Id, d.Name, state = State(d.Id) }), pending = Coordinator.Journal.Entries.Count }, FileStore.Json);
         }
         catch (Exception ex)
         {
@@ -451,6 +490,10 @@ public sealed class DesktopApp : Application
                 if (size < 2 || size > 8192) continue;
                 byte[] body = new byte[size]; await pipe.ReadExactlyAsync(body, deadline.Token).ConfigureAwait(false);
                 var args = JsonSerializer.Deserialize<string[]>(body) ?? [];
+                // Reply with the PC as it is now, without reading it on the UI thread. If Windows is slow to
+                // answer, the reply carries the last known states rather than hanging the caller.
+                try { await (await Dispatcher.InvokeAsync(() => RefreshStates(queue: true))).WaitAsync(TimeSpan.FromSeconds(3), stopping.Token).ConfigureAwait(false); }
+                catch (TimeoutException) { }
                 string response = await Dispatcher.InvokeAsync(() => Execute(args));
                 byte[] bytes = Encoding.UTF8.GetBytes(response); await pipe.WriteAsync(BitConverter.GetBytes(bytes.Length), deadline.Token); await pipe.WriteAsync(bytes, deadline.Token);
             }

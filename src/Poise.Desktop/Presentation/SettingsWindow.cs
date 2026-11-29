@@ -114,7 +114,7 @@ public sealed class SettingsWindow : Window
         Text("Changes are written down before they are applied, then restored in reverse. Existing settings and later changes you make are respected.");
         foreach (var d in Catalog.All)
         {
-            var state = app.Coordinator.Read(d.Id);
+            var state = app.State(d.Id);
             var check = new CheckBox { Content = d.Name + (state.Ok ? "" : "  ·  unavailable"), IsChecked = app.Preferences.Recording.Contains(d.Id), ToolTip = state.Error?.Message };
             check.Click += (_, _) => { if (check.IsChecked == true) { if (!app.Preferences.Recording.Contains(d.Id)) app.Preferences.Recording.Add(d.Id); } else app.Preferences.Recording.Remove(d.Id); app.SavePreferences(); }; content.Children.Add(check);
         }
@@ -194,7 +194,7 @@ public sealed class SettingsWindow : Window
         Text("Your settings and restoration history are stored locally on this PC. No account required. No analytics or background network requests.");
         content.Children.Add(Ui.Button("Copy diagnostic report", () =>
         {
-            string report = JsonSerializer.Serialize(new { application = "Poise " + ProductInfo.Version, os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.Recording, pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.Coordinator.Read(d.Id).Ok }) }, FileStore.Json); Clipboard.SetText(report); MessageBox.Show("Diagnostic report copied. It lists switch availability and pending changes, including any error messages, which can mention device or file names. Review it before sharing.");
+            string report = JsonSerializer.Serialize(new { application = "Poise " + ProductInfo.Version, os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.Recording, pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.State(d.Id).Ok }) }, FileStore.Json); Clipboard.SetText(report); MessageBox.Show("Diagnostic report copied. It lists switch availability and pending changes, including any error messages, which can mention device or file names. Review it before sharing.");
         }));
         content.Children.Add(Ui.Button("Open data folder", () => Process.Start(new ProcessStartInfo(app.Store.Root) { UseShellExecute = true })));
         Text("Problems are recorded in the logs folder inside the data folder. The log never leaves this PC.");

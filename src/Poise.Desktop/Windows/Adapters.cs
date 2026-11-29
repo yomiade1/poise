@@ -61,13 +61,15 @@ internal sealed class PowerAdapter() : Adapter("keepAwake"), IDisposable
         Native.PowerClearRequest(handle, 0); Native.PowerClearRequest(handle, 1); Native.CloseHandle(handle); handle = 0;
     }
 }
-internal sealed class TaskbarAdapter() : Adapter("taskbar")
+// Read() here and in the other adapters marked IBackgroundRead uses no instance state, or only state that is
+// replaced as a whole, so the background reader may call it while the UI thread prepares or writes.
+internal sealed class TaskbarAdapter() : Adapter("taskbar"), IBackgroundRead
 {
     protected override Snapshot Observe() { if (Native.FindWindow("Shell_TrayWnd", null) == 0) throw new InvalidOperationException("The Windows taskbar is unavailable in this desktop session."); var bar = Native.Bar(); var flags = (long)Native.SHAppBarMessage(4, ref bar); return new("windows-taskbar-state", flags.ToString(), (flags & 1) != 0); }
     public override Result<Change> Prepare(bool on) => Guard(() => { var b = Observe(); long value = long.Parse(b.Value); var a = new Snapshot(b.Identity, (on ? value | 1 : value & ~1L).ToString(), on); return new Change(b, a); });
     protected override void Apply(Snapshot target) { var b = Native.Bar(); b.Param = (nint)long.Parse(target.Value); Native.SHAppBarMessage(10, ref b); }
 }
-internal sealed class DesktopIconsAdapter() : Adapter("desktopIcons"), ITargetedRead
+internal sealed class DesktopIconsAdapter() : Adapter("desktopIcons"), ITargetedRead, IBackgroundRead
 {
     static nint View()
     {
@@ -92,7 +94,7 @@ internal sealed class DesktopIconsAdapter() : Adapter("desktopIcons"), ITargeted
         Native.ShowWindow(w, target.On ? 0 : 5);
     }
 }
-internal sealed class ThemeAdapter() : Adapter("darkMode")
+internal sealed class ThemeAdapter() : Adapter("darkMode"), IBackgroundRead
 {
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     static readonly string[] Names = ["AppsUseLightTheme", "SystemUsesLightTheme"];
@@ -113,16 +115,19 @@ internal sealed class ThemeAdapter() : Adapter("darkMode")
     }
 }
 internal sealed record WindowState(long Handle, string Identity, bool Minimized);
-internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs) : Adapter("otherApps"), ICompositeRestore
+internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs) : Adapter("otherApps"), ICompositeRestore, IBackgroundRead
 {
-    List<WindowState> targets = [];
-    bool applied;
+    // What Poise minimized, and whether that is in effect. Replaced as a whole and never edited in place,
+    // so a read on the background thread always sees one consistent pair.
+    sealed record Held(IReadOnlyList<WindowState> Targets, bool Applied);
+    volatile Held held = new([], false);
     // true: the recorded window; false: provably a different window or none; null: identity cannot be read now.
     static bool? Matches(WindowState t) => Native.Matches((nint)t.Handle, t.Identity);
     protected override Snapshot Observe()
     {
-        var states = targets.Select(t => t with { Minimized = Matches(t) == true && Native.IsIconic((nint)t.Handle) }).ToArray();
-        return new("owned-window-set", JsonSerializer.Serialize(states), applied && states.Any(t => t.Minimized));
+        var now = held;
+        var states = now.Targets.Select(t => t with { Minimized = Matches(t) == true && Native.IsIconic((nint)t.Handle) }).ToArray();
+        return new("owned-window-set", JsonSerializer.Serialize(states), now.Applied && states.Any(t => t.Minimized));
     }
     // Skip windows a user would not think of as an app window: other virtual desktops and suspended Store apps
     // (cloaked), tool palettes, and windows that never take focus.
@@ -146,7 +151,7 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
             try { using var p = Process.GetProcessById((int)pid); if (prefs.KeptApps.Contains(p.ProcessName, StringComparer.OrdinalIgnoreCase) || p.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)) return true; found.Add(new(w.ToInt64(), Native.Identity(w), false)); } catch (Exception ex) when (ex is Win32Exception or ArgumentException or InvalidOperationException) { }
             return true;
         }, 0);
-        targets = found; applied = false;
+        held = new(found, false);
         var before = Observe();
         return new Change(before, new(before.Identity, JsonSerializer.Serialize(found.Select(t => t with { Minimized = true }).ToArray()), found.Count > 0));
     });
@@ -169,7 +174,7 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
         // SW_SHOWMINNOACTIVE leaves focus where it is; SW_SHOWNOACTIVATE brings a window back at its last size.
         foreach (var row in live) Native.ShowWindowAsync((nint)row.Handle, row.Minimized ? 7 : 4);
         Settle(live);
-        targets = rows; applied = state.On;
+        held = new(rows, state.On);
     }
     public Result<bool> Restore(Change change) => Guard(() =>
     {
@@ -186,6 +191,6 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
         }
         Settle(restore);
         if (restore.Any(r => Matches(r) == true && Native.IsIconic((nint)r.Handle))) throw new InvalidOperationException("A window did not restore. It may be busy; retry Restore Everything.");
-        targets = []; applied = false; return true;
+        held = new([], false); return true;
     });
 }

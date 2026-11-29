@@ -1,5 +1,5 @@
 namespace Poise.Windows;
-internal sealed class MicrophoneAdapter() : Adapter("microphone"), ITargetedRead, IMovingTarget
+internal sealed class MicrophoneAdapter() : Adapter("microphone"), ITargetedRead, IMovingTarget, IBackgroundRead
 {
     protected override Snapshot Observe() => Audio.Microphone();
     public override Result<Change> Prepare(bool on) => Guard(() =>
@@ -22,7 +22,7 @@ internal sealed class MicrophoneAdapter() : Adapter("microphone"), ITargetedRead
         return new Change(before, before.On ? before : before with { Value = new string('1', before.Value.Length), On = true });
     });
 }
-internal sealed class AlertsAdapter() : Adapter("alertSounds"), ITargetedRead
+internal sealed class AlertsAdapter() : Adapter("alertSounds"), ITargetedRead, IBackgroundRead
 {
     protected override Snapshot Observe() => Audio.Alerts();
     protected override void Apply(Snapshot target) => Audio.Alerts(target.Identity, target.On);
