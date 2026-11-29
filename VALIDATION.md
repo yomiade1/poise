@@ -1,5 +1,72 @@
 # Validation
 
+## Poise 0.4.0 verification
+
+Written on Linux 2026-11-29; built, tested and smoke-walked on GitHub Actions `windows-latest` the same day. Nobody has yet run 0.4.0 by hand on a Windows machine, and no person or screen reader has used the new shell. The hosted runner has one display at 100%, no microphone, runs everything elevated, and is not in a high-contrast theme.
+
+### Proved on Windows (GitHub Actions, hosted runner)
+
+- Run for the last code commit, both jobs green: <https://github.com/yomiade1/poise/actions/runs/46220765040> (commit `6eab0c6`). The runs for `86324bd` (tokens and templates, old views) and `15c796c` (flyout and Settings) are green too. The run for `c732eeb` failed in the smoke walk's accessible-name pass and was fixed by `d6b1c91`; see "What the screenshots and failures changed".
+- `Build.ps1 -Test -Publish` succeeded: build, 272 core checks, self-contained app and installer published.
+- `tests/Smoke.ps1` passed on the published `Poise.exe`. Everything the 0.3.0 walk did still passes through the same hooks (`app.Flyout` was `app.Panel`): placement, the picture problem, both overlays' click-through, the foreground hooks, the modal guard, notices and the tray notification, restart and sign-in registration, the state cache, the link guard on the real keyboard lock, the unknown pending change in Settings and through `forget`. New in this walk:
+  - **Rows.** 11 rows (ten switches and the screen saver action). A switch kept under More and a hidden one leave the list; More switches and Fewer switches list and unlist the first and never the second. In each layout, twice: a switch whose state cannot be read (on the runner, Mute Microphone and Mute Alert Sounds) has its reason as its caption, a disabled toggle, and the reason as help text on its keyboard-reachable options button; a switch that can be used has an enabled toggle; the five Windows-managed items have no row and a shortcut that is keyboard-reachable and carries the reason as help text and tooltip.
+  - **State through the real controls.** Keep Awake's toggle was pressed through its UI Automation toggle pattern: the switch turned on, the row said "On · off in 2 h", the header "1 active", Restore "Restore 1"; pressed again, all went back. Recording Mode was started: the card said "Recording Mode is on" with Stop, and Keep Awake's row said "On · Recording Mode"; stopping restored everything.
+  - **Attention.** A pending change this version does not know was offered Retry and Forget at the top of the flyout as well as in Settings.
+  - **Chrome.** The flyout is not a layered window. Windows granted "rounded corners, border, system backdrop" (logged and in `smoke-result.json`); the solid fallback was then selected for the screenshots. The open and close transitions were run to their end and left the flyout fully shown, then hidden, then back in place.
+  - **Themes and views.** In dark, light and high contrast (forced; on the runner its colours are the ordinary system colours): the flyout in three layouts, with a change to restore, and all 16 options pages; all eight Settings pages; the keyboard-lock window; a combo box's list, a row's menu and a tooltip. Each view fails the walk on: a control whose style did not come from `Theme.xaml`; a border, panel, shape or text colour that is not one of the theme's 13 tokens (backdrop swatches and preview excepted); text under 12; a button, toggle, text box, combo box, slider or list item that cannot take keyboard focus or has no focus ring; an element UI Automation can act on that has no name; a list with no name; an icon glyph exposed as text. 1,427 interactive elements were looked at across the views.
+  - **Contrast.** The live colours of all three themes passed the 23 pairs in `Poise.Contrast` (4.5:1 for text, 3:1 for control boundaries, state fills and focus rings).
+  - **Settings.** The navigation's selected page follows the page shown. A changed layout, a typed time limit, a kept app, a shortcut and an order change were each read back from `preferences.json` through `Schema.LoadPreferences`. A time limit that is not a number was explained and not saved. Shortcut entry: listening suspends Poise's shortcuts; Alt+A, Shift+A, Ctrl+Home and Ctrl+Alt+R (taken by Recording Mode) were each refused with their reason while still listening; Ctrl+Shift+F9 was saved and registered with Windows; Esc cancelled without closing Settings; Clear removed it. Move down and Move up changed the order within the group, saved it, kept every identifier in the saved order, and left focus on the button used (or on its neighbour at the top). The drop line was placed below the last row and between the second and third rows, and a drop moved the switch one place.
+  - **480 wide.** With Settings 480 units wide, the narrow layout was in use and on none of the eight pages did any element extend past the page area or the window; the view checks above passed there too.
+- 150 screenshots are in the `poise-smoke` artifact: per theme, every flyout view (window, and full length where it scrolls) and every Settings page; Settings at 480 wide; the keyboard-lock window; Recording Mode on; the attention card; the drop line.
+
+### What I looked at in the screenshots, and what it changed
+
+Downloaded and viewed from the runs for `86324bd`, `c732eeb`, `15c796c` and `6eab0c6`: the flyout home view in List, Compact and Tiles (dark; Tiles also in high contrast; List in light); with Recording Mode on; with the attention card (dark and high contrast); the options pages for Backdrop (dark and light, full length), Keep Awake (dark, high contrast), Mute Microphone with a change to restore, Screen Saver and Do Not Disturb; Settings General (dark, high contrast, and 480 wide), Recording Mode (dark full length, 480 wide), Switches (dark, high contrast, 480 wide, and with the drop line), Shortcuts (dark, light, 480 wide), Taskbar & Tray (high contrast), Links and automation (dark), About and Welcome (light); the keyboard-lock window.
+
+Fixed because of them:
+
+- The combo box arrow was drawn in the middle of the box, over the text. Every icon inside a template was also 16 high whatever the template said. Cause: `Icon` set size and alignment in its constructor, which outranks a template's own values (`6eab0c6`).
+- "Links and automation" was cut at the right edge of the navigation pane when selected (bold). The pane is wider (`6eab0c6`).
+- The flyout could open scrolled part-way down, hiding the top of the Recording Mode card or an attention card. It opens at the top (`d6b1c91`).
+- Settings screenshots had an empty band at the bottom, the height of the title bar. A capture artifact, fixed in the capture (`6eab0c6`).
+
+Fixed because the walk failed (`c732eeb`): a plain `ItemsControl` gives UI Automation one "data item" per entry, named after its class. A screen reader would have read those. The lists are now a `Repeater` that adds nothing to the automation tree (`d6b1c91`).
+
+Not looked at: most options pages in light and high contrast, Settings pages other than those listed in each theme, and the 480-wide pages for Taskbar & Tray, Links, About and Welcome. They passed the automated checks only.
+
+### Proved by running the core suite
+
+- **272 checks pass** (the 250 from 0.3.0 plus 22 new), on Linux locally and in the `core-tests` job, and on Windows inside `Build.ps1 -Test`.
+- **Three of the 250 existing checks were edited**, all because item 9 reverses what they asserted. "F1 to F24 map to their virtual keys with any accepted modifier" used `Alt+F4` and now uses `Alt+Shift+F4`. "letter and digit shortcuts, including the defaults, parse as before" used `Alt+7` (modifiers 1) and now uses `Alt+Shift+7` (modifiers 5). "a refused shortcut says what is wrong with it" expected the text for `Shift+A` to contain "Ctrl, Alt or Win" and now expects "Ctrl or Win". None was removed or otherwise weakened. The suite's closing summary line names two more topics.
+- New coverage:
+  - **B8 tightened (4), written first and seen to fail.** Alt with one key is refused (letter, digit, function key, any letter case); Alt with another modifier is accepted; Ctrl or Win alone is enough; plain Alt and plain Shift each give their own reason.
+  - **Captions (5).** Reason first, then "Needs restoring"; "On"; what the switch does when off; "On · Recording Mode"; "On · off in 2 h", "1 h 35 min", never rounded down to nothing; spans of time.
+  - **Contrast (6).** The WCAG formula against known values; a passing and a failing set of colours; a missing and an unknown token; and `Tokens.Dark.xaml` and `Tokens.Light.xaml` themselves, read from the source tree: every token defined once, opaque, every pair passing.
+  - **0.3.0 files (7).** A fixture written by 0.3.0's own `FileStore` (`tests/Poise.Tests/fixtures/0.3.0`): settings and journal load with every value, are not rewritten and not backed up; shelves keep their stored names; a shortcut the new rule refuses (`Alt+T`) stays in the file and is reported by its action's name; pending changes read correctly in the new captions.
+
+### Reasoned from source only
+
+- **High contrast for real.** The mapping from Windows system colours is exercised with the runner's ordinary colours. No real high-contrast theme was on, so nothing shows that the result is legible in Aquatic, Desert, Dusk or Night sky, or that switching the theme while Poise runs re-themes it.
+- **Screen readers.** The names, help text, headings and live regions are what UI Automation is given, read in-process from the automation peers. Narrator and NVDA have not been run. Whether the message area is actually announced, and how the grouped rows read, is unknown.
+- **The system backdrop.** Windows accepted the attribute on the runner. Nobody has seen it, on any hardware; the tint over it (85% of the background colour) has not been checked for legibility over a busy desktop.
+- **The transitions.** They ran; nobody has seen them, and that they are skipped when Windows' animation setting is off follows from the source.
+- **B7 on mixed DPI.** The placement sequence is unchanged and passed at one scale on one display. The window is now an ordinary (not layered) window; whether WPF renders it at the right scale after the move to another monitor has still not been seen.
+- **Dragging with a mouse.** The threshold, capture, Esc and lost-capture paths were not driven; only the drop line's placement and the drop.
+- **Keyboard focus as seen.** Focus rings are WPF focus visuals on every control; that they are visible in each theme is from the token contrast, not from a picture (WPF draws them only for real keyboard focus).
+- **Shortcut entry from the keyboard.** The walk calls the same method the window's key handler calls. Real key presses, including the Win key and Alt, were not sent.
+- **The picker of running apps.** It listed one app on the runner. Its contents on a real desktop were not looked at.
+- **Start with Windows** was turned on and off on the runner; the refusal path (a policy) was not staged.
+
+### Not run, needs a real Windows 11 machine
+
+- `tests/Verify-Release.ps1`.
+- Narrator and NVDA through the flyout and every Settings page.
+- Each built-in high-contrast theme, turned on while Poise is running and before it starts.
+- Two monitors at different scales, and 100/150/200%: the flyout on each; Settings at 480 wide on each.
+- The flyout over a busy desktop with transparency effects on and off; Windows 11 before 22H2 and Windows 10 for the solid fallback.
+- Tab order and arrow keys by hand through the flyout and Settings; drag reorder with a mouse and with touch.
+- Everything listed under 0.3.0 below that is still open.
+
 ## Poise 0.3.0 verification
 
 Written on Linux 2026-11-29; built, tested and smoke-walked on GitHub Actions `windows-latest` the same day. Nobody has yet run 0.3.0 by hand on a Windows machine. The hosted runner has one display at 100%, no microphone, and runs everything elevated; those three facts limit what CI could show below.

@@ -33,9 +33,9 @@ The restoration core is the strongest part of the codebase: intent is journaled 
 |---|---|---|---|
 | B4 | **Fixed in 0.3.0 (`592076d`).** "Until midnight / tomorrow / custom time" is stored as the switch's permanent default duration. Choosing "tomorrow 09:00" once makes every later toggle run for that many minutes. | `MainPanel.cs:198` (`SetUntil` writes `Preferences.Minutes`) | Apply an absolute deadline to the current entry only; keep relative presets as the default. |
 | B5 | **Fixed in 0.2.1 (`7eb1d38`).** The reason a switch is disabled is never shown: the tooltip is set on a disabled control, which WPF does not display, and the control cannot take keyboard focus. | `MainPanel.cs:122` | Show the reason as the row caption; keep the row focusable. |
-| B6 | **Fixed in 0.3.0 (`a16c517`), without the reflow, which is part of the new shell.** Settings opens 840×700 and centres. On a 1366×768 display at 125% (1093×614 effective) the window is taller than the screen and its title bar can be off-screen. | `SettingsWindow.cs:20` | Clamp to the work area on open; lower the minimum size; make the layout reflow (see prototype). |
+| B6 | **Fixed in 0.3.0 (`a16c517`); the reflow was added in 0.4.0 (`15c796c`): Settings works down to 480 wide.** Settings opens 840×700 and centres. On a 1366×768 display at 125% (1093×614 effective) the window is taller than the screen and its title bar can be off-screen. | `SettingsWindow.cs:20` | Clamp to the work area on open; lower the minimum size; make the layout reflow (see prototype). |
 | B7 | **Changed in 0.3.0 (`a16c517`, `cd9f3f5`); checked at one scale on CI, not yet on a mixed-DPI setup.** The flyout is positioned with the DPI transform of the monitor it was last on, not the one it is moving to. On mixed-DPI setups it lands in the wrong place or at the wrong size. *Confirm on Windows.* | `MainPanel.cs` `ShowAtTray` | Use `GetDpiForMonitor` for the target monitor; position with `SetWindowPos` in pixels. |
-| B8 | **Fixed in 0.3.0 (`e9ffddb`).** Hotkey registration failures at startup are discarded, so a conflicting shortcut silently does nothing. `Shift+A` or `Alt+A` is accepted as a global hotkey and would swallow ordinary typing. Function keys are rejected. | `App.cs:121`, `Commands.cs:73` | Surface conflicts; require Ctrl, Alt or Win; allow F1–F24. |
+| B8 | **Fixed in 0.3.0 (`e9ffddb`); tightened in 0.4.0 (`cf3eb23`): Ctrl or Win, or Alt with another modifier.** Hotkey registration failures at startup are discarded, so a conflicting shortcut silently does nothing. `Shift+A` or `Alt+A` is accepted as a global hotkey and would swallow ordinary typing. Function keys are rejected. | `App.cs:121`, `Commands.cs:73` | Surface conflicts; require Ctrl, Alt or Win; allow F1–F24. |
 | B9 | **Fixed in 0.3.0 (`26ea94f`).** The backdrop is click-through. Clicking what looks like empty backdrop activates a hidden window underneath, which then jumps in front. | `Overlays.cs:66` (`WS_EX_TRANSPARENT` applied to both overlays) | Keep click-through for the spotlight only. |
 | B10 | **Fixed in 0.3.0 (`89a4740`).** The backdrop follows focus with up to 1.25 s lag, because it polls `LastForeground`, which the app updates once a second. | `Overlays.cs:30`, `App.cs:122` | `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)`. |
 | B11 | **Fixed in 0.3.0 (`8742e34`).** Choosing a picture closes the flyout while the file dialog is open (the dialog is not a WPF owned window, so `Deactivated` hides the panel). The `MessageBox` in "Forget this change" has the same effect. | `MainPanel.cs:46` | Suppress auto-hide while a modal is open. |
@@ -191,6 +191,24 @@ R1, R2, R4, R5, R6; B4, B6, B7, B8, B9, B10, B11, B13. Background state snapshot
 
 **Phase 2 — new UI shell (0.4)**
 Token-based theme (dark, light, high contrast), full control templates, XAML views, system backdrop and corners, Fluent icons. Flyout and settings rebuilt to the prototype. Reclassify Windows-managed items. Auto-save everywhere. Accessibility pass against WCAG 2.2 AA with Narrator and NVDA.
+
+*Status, 2026-11-29: complete on `phase/2-shell`; green on Windows CI (<https://github.com/yomiade1/poise/actions/runs/46220765040>, commit `6eab0c6`). Not yet run by hand, and not yet used with a screen reader or a real high-contrast theme.*
+
+| Item | Commit | How it was checked |
+|---|---|---|
+| Inventory of the 0.3.0 interface | `a522e8c`, ticked in `6eab0c6` | `docs/PHASE-2-INVENTORY.md`: 78 lines, all present in 0.4.0; moved, renamed and changed ones are marked. |
+| Shortcut rule (owner's clarification of B8) | `cf3eb23` | 4 core checks written first; 3 existing checks edited. Entered through Settings on Windows CI. |
+| Tokens, three themes, control templates, keyboard-lock window | `86324bd` | 6 core checks on the token files; on Windows CI the live colours of all three themes, and no default-styled control in any view. |
+| Flyout: structure, captions, chrome, transitions, view-model | `c732eeb`, `d6b1c91` | 5 core checks on captions; on Windows CI rows, state through a UI Automation toggle, Recording Mode, the attention card, DWM attributes accepted, transitions run. |
+| Settings: navigation, reflow, save on change, shortcut entry, kept apps, reorder | `15c796c` | On Windows CI: each read back from the settings file; nothing sticks out at 480 wide; focus after a move; the drop line. |
+| Accessibility | `c732eeb`, `d6b1c91`, `15c796c` | On Windows CI, in every view and theme: names, list names, no glyph as text, keyboard reach, focus rings, text of at least 12; contrast from the tokens. No screen reader was run. |
+| Icons, wording | `86324bd`, `c732eeb`, `15c796c` | Seen in the CI screenshots. |
+| 0.3.0 files load unchanged | `6eab0c6` | 7 core checks on a fixture written by 0.3.0's own code. |
+
+- The core suite went from 250 to 272 checks.
+- Reclassified: Tray Icons, Night light, Adaptive Color, Do Not Disturb and Headphones are shortcuts into Windows Settings; Screen Saver is an action. Their identifiers, CLI behaviour and place in saved settings are unchanged.
+- The order of switches now applies within each group. The saved `Order` list still holds every identifier.
+- Phase 3 should know: `FlyoutViewModel` has one Recording Mode card with a marked place for the scene picker; `Attention` and `PendingChange` already work for any journal entry and are the start of the recovery centre; `DesktopApp.Toast` and the WinForms tray menu are untouched placeholders; `Skin.Apply` re-themes every open window, so a HUD or a themed tray menu only needs to use the tokens; `Chrome.Refresh` gives any window corners, border and (with `Chrome.Backdrop`) the system backdrop; `Inspect` holds the view checks to run on any new window; `DesktopApp.CountdownLeft` is what a countdown HUD would show.
 
 **Phase 3 — scenes and feedback (0.5)**
 Multiple scenes with migration from Recording Mode; on-screen confirmation, countdown and keyboard-lock progress; state-aware tray icon and themed tray menu; recovery centre; running-app picker; per-display targeting.

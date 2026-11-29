@@ -1,12 +1,12 @@
 # Implementation status
 
-0.3.0 preview, 2026-11-29. Windows desktop utility. Source and artifacts are under `poise-windows`.
+0.4.0 preview, 2026-11-29. Windows desktop utility. Source and artifacts are under `poise-windows`.
 
 | Product area | Status |
 |---|---|
-| Tray, compact flyout, detail navigation, settings | Implemented |
-| List / Compact / Tiles, shelves, custom/use order, reorder | Implemented |
-| Themes, login preference, hotkeys (Ctrl, Alt or Win required; letters, digits, F1 to F24; conflicts reported at startup and on save), kept-app preferences | Implemented |
+| Tray, flyout, options pages, Settings (XAML views bound to view-models; dark, light and high-contrast themes from one set of tokens; full control templates) | Implemented; exercised on Windows CI in every theme, not yet used by a person |
+| List / Compact / Tiles; where each switch is listed (always, under More switches, hidden); order within groups by buttons or dragging, or by use | Implemented |
+| Appearance, start with Windows, shortcuts (Ctrl or Win, or Alt with another modifier; letters, digits, F1 to F24; entered by pressing them; conflicts reported on the row and at startup), kept apps with a picker of running apps | Implemented; the shortcut rule has regression tests |
 | Journaling, reverse restoration, restart and sign-out recovery, partial failure retention, timers, reconciliation of changes undone outside Poise, Try again and Forget for any pending change, until times that apply to the current change only | Implemented with regression tests |
 | Data files: version check, validation and repair on load, migration of the five renamed identifiers with the original files kept, fixtures from 0.1.2, 0.2.0 and 0.2.1 | Implemented with regression tests |
 | Notices: kinds and lifetimes; problems raised while the flyout is closed shown from the tray icon | Implemented with regression tests; tray notification exercised on Windows CI |
@@ -20,12 +20,32 @@
 | Automation | Current-user IPC; CLI commands print JSON and return exit codes; installed URI handler limited to safe actions, and unable to unmute the microphone or unlock the keyboard by any route (regression tests) |
 | Failure handling | Unhandled exceptions are logged; known-harmless ones are reported, anything else restores every change, tells the user and exits |
 | Distribution | Self-contained x64 app and per-user EXE installer; signing supported by Build.ps1 but no certificate yet; GitHub Actions build |
-| Windows-managed controls | Settings links and actionable availability messages |
+| Windows-managed controls | A row of shortcuts into Windows Settings, each carrying its reason |
+| Accessibility | Names, help text, headings, live regions, focus rings and keyboard reach on every control, checked on CI through the automation peers; contrast checked from the token values. Not yet tried with Narrator or NVDA |
 | Product copy | Standalone onboarding, About, Taskbar & Tray and feature descriptions |
 
 Not implemented: automatic recording detection, direct tray icon management, Night light/adaptive color/DND control, headphone connection and battery controls, screen eyedropper and automatic updates. Timers offer relative presets, midnight, tomorrow 09:00 and a custom time of day. No licensing backend is required.
 
-Full UI Automation/screen-reader acceptance, the Windows 11 build matrix, ARM64, multi-monitor mixed DPI/HDR, third-party screen-share output, headphone hardware and code signing remain unverified. This preview is not a production-readiness or universal-compatibility claim.
+Screen-reader acceptance with Narrator and NVDA, real high-contrast themes, the Windows 11 build matrix, ARM64, multi-monitor mixed DPI/HDR, third-party screen-share output, headphone hardware and code signing remain unverified. This preview is not a production-readiness or universal-compatibility claim.
+
+## 0.4.0
+
+Phase 2 of `docs/REVIEW-AND-PLAN.md`: the new shell. Built, tested and smoke-walked on GitHub Actions `windows-latest`; not run by hand, and not used with a screen reader or a real high-contrast theme. `VALIDATION.md` says what CI proved, which screenshots were looked at, and what needs a person. `docs/PHASE-2-INVENTORY.md` lists everything the 0.3.0 interface offered and where each thing is now.
+
+No change to the data formats. Settings and journals from 0.3.0 are read as they are (fixture and checks). The shelf names on disk are still `Shown`, `Under Show all` and `Hidden`; only what the screen calls them changed. A shortcut saved by 0.3.0 that the stricter rule refuses stays in the file and is reported until it is changed.
+
+Core changes, all additive except the shortcut rule: `Commands.HotkeyProblem` (item 9), `SwitchCaption.Describe` and `Span`, and `Contrast`.
+
+Done differently from the prototype, or left for later:
+
+- One mode, Recording Mode. The card has room for the scene picker; nothing that does not work is shown. The prototype's "Scenes" page is the Recording Mode page.
+- The prototype's link-consent choices, "Confirm changes on screen" and "Show status on the tray icon" are later phases and are not shown.
+- Layouts (List, Compact, Tiles), ordering by use, Taskbar & Tray, About and Welcome are not in the prototype; they are kept because 0.3.0 has them.
+- Buttons and fields have a boundary in the control colour (3:1), where the prototype's buttons use the fainter line colour.
+- The toggle's knob does not slide; it changes side.
+- Keyboard focus after a move, and the drop line, are checked on CI. Dragging itself is not.
+- The tray menu, the tray notification and the installer are unchanged and still use Windows' default look (Phase 3 and Phase 4).
+- Still message boxes, because they block a decision or there is no window to show them in: Poise cannot start; Poise has to close after an unexpected failure; quitting while some changes could not be restored.
 
 ## 0.3.0
 
