@@ -2,30 +2,34 @@
 
 ## Poise 0.2.1 verification
 
-Written 2026-11-28 on Linux. **The 0.2.1 app has not been built or run on Windows.** Read this section as three separate lists.
+Written on Linux 2026-11-28; built, tested and smoke-walked on GitHub Actions `windows-latest` 2026-11-28 and 2026-11-29, once the repository was made public and Actions began starting jobs. Nobody has yet run 0.2.1 by hand on a Windows machine.
 
-### Proved by running
+### Proved on Windows (GitHub Actions, hosted runner)
 
-- Core regression suite (`tests/Poise.Tests`), run on Linux with the pinned 10.0.403 SDK and `-p:EnableWindowsTargeting=true`: **110 checks passed** (62 existing, unchanged, plus 48 new). It was run after each fix commit and at the branch head; every commit builds with 0 warnings and passes.
-- Each fix was taken out in turn and the suite re-run: the new checks for B2 (reconcile), S1 (timer takeover) and S1 (restore and recording-stop) fail without their fix.
-- New coverage. B2: a change undone outside Poise can be turned on again; a value changed outside becomes the new baseline; an externally chosen "on" is left alone; a failed attempt that changed nothing can be retried; an intact change is not rewritten; ambiguous interrupted changes, unexplained identity changes and partly undone window sets still block. B3: `forget` resolves `recordingResolution` and identifiers from other versions in any letter case, still resolves aliases, refuses unknown names; Try again restores only the named change; a stuck resolution blocks recording until forgotten and recording works afterwards. B5: an unavailable switch's caption is its reason; all other captions are unchanged. B12: which failures are treated as harmless, and that a journal write failure never is. S1: a link's `restore` and `recording-stop` leave the microphone muted and the keyboard locked; a link cannot add, shorten or clear the timer of an existing mute; the user's own restore, stop, off and timer change still work; a link can still mute, with or without a timer, and manage other switches.
+- Head run, both jobs green: <https://github.com/yomiade1/poise/actions/runs/46214692787> (commit `36e33be`, same tree as `36e7d52`).
+- `Build.ps1 -Test -Publish` succeeded: build, core suite, self-contained app and installer published. No pipeline fix was needed once jobs started.
+- `tests/Smoke.ps1` passed on the published `Poise.exe`: home, a detail view, home, Show all, Show less, every switch's options twice, each layout twice, every settings page twice, with all eight screenshots written. In that run an unavailable switch showed its reason in its row and on a keyboard-reachable control in every layout (B5); an unknown pending change was offered Try again and Forget in Settings and was cleared by the `forget` command path (B3); and `poise://restore`, `recording-stop`, `off` and `toggle` each left the real keyboard lock on, after which the user's own off unlocked it (S1; the log line is "link guard on the real keyboard lock: exercised").
+- **B1 reproduced, then shown fixed.** Commit `5ba6a5c` put the 0.2.0 defect back on purpose. Its run failed in the smoke walk at the first return to the home view with `System.InvalidOperationException: Specified element is already the logical child of another element. Disconnect it first.` at `MainPanel.ShowHome()`: <https://github.com/yomiade1/poise/actions/runs/46214669883>. The next commit restores the fix and is the green head run.
+- **B12, unattended path.** In that same failing run the new handler logged the exception, the process exited with code 3 and wrote no `smoke-result.json`, and `Smoke.ps1` failed the step. Under 0.2.0's handler the exception was swallowed.
 
-### Reasoned from source or compiled only
+### Proved by running the core suite
 
-- `src/Poise.Desktop` compiles on Linux with `-p:EnableWindowsTargeting=true`, 0 warnings. It cannot start there.
-- B1. The cause (three elements reused across `ShowHome` calls) and the fix (they are created with the view) were established by reading. The exception was never observed.
-- B3 and B5 in the UI: the Settings pending list with Try again and Forget, the row caption, and the options button's help text and tooltip.
-- B12: the handler, the dialog, the restore-then-exit path and exit code 3.
-- S1: the three places `App.Execute` passes "this came from a link" to the core.
-- `Poise.Setup` was not touched and not built.
+- **110 checks pass** (62 existing, unchanged, plus 48 new), on Linux locally and in the `core-tests` job, and on Windows inside `Build.ps1 -Test`.
+- The B2 and S1 fixes were each taken out and the suite re-run: their new checks fail without them.
+- New coverage. B2: a change undone outside Poise can be turned on again; a value changed outside becomes the new baseline; an externally chosen "on" is left alone; a failed attempt that changed nothing can be retried; an intact change is not rewritten; ambiguous interrupted changes, unexplained identity changes and partly undone window sets still block. B3: `forget` resolves `recordingResolution` and identifiers from other versions in any letter case, still resolves aliases, refuses unknown names; Try again restores only the named change; a stuck resolution blocks recording until forgotten. B5: an unavailable switch's caption is its reason; all other captions are unchanged. B12: which failures are treated as harmless, and that a journal write failure never is. S1: a link's `restore` and `recording-stop` leave the microphone muted and the keyboard locked; a link cannot add, shorten or clear the timer of an existing mute; the user's own restore, stop, off and timer change still work; a link can still mute and manage other switches.
 
-### Not run, needs Windows
+### Still reasoned from source only
 
-- **GitHub Actions.** The workflow now triggers on `phase/**` and its actions are pinned to commit SHAs, but no job has ever started for this repository: every run so far (four on `main` from 2026-11-18 and each push to `phase/0-stabilize`) ends within about four seconds of creation with no runner, no steps and no log, for both the `windows-latest` job and the new `ubuntu-latest` job. That points at the account's or repository's Actions settings (for a private repository, usually billing or a spending limit) rather than the workflow. Example: <https://github.com/yomiade1/poise/actions/runs/46172436066>.
-- `Build.ps1 -Test -Publish` on Windows.
-- `tests/Smoke.ps1` (new). It runs the extended `--smoke` walk: home, a detail view, home, Show all, Show less, every switch's options twice, each layout twice, every settings page twice. It checks that an unavailable switch shows its reason in a row and on a keyboard-reachable control, that an unknown pending change is offered Try again and Forget and can be forgotten from the command path, and that `poise://restore`, `recording-stop`, `off` and `toggle` leave the real keyboard lock on. Any unhandled exception ends the process with a non-zero exit code and no `smoke-result.json`. It has never run.
+- B12 for a person at the keyboard: the dialog, and "restore everything, then exit" with changes actually active. The smoke run had nothing to restore and suppresses the dialog.
+- B12's harmless list in the running app (a failed settings save, a busy clipboard, a Settings page that will not open) keeping the app open.
+- S1 against a real microphone. The hosted runner has no capture device; the microphone routes are covered by the core suite with a simulated adapter, and the real-device check used the keyboard lock.
+- B2 against real Windows state (dark mode changed in Settings, windows alt-tabbed back).
+
+### Not run, needs a real Windows 11 machine
+
 - `tests/Verify-Release.ps1` (one new assertion for the smoke result) and the hardware list from 0.2.0 below.
-- By hand: Esc and the back button from a detail view; the shelf context menu; Narrator reading an unavailable row; a real `poise://restore` from a browser with the microphone muted.
+- By hand: Esc and the back button from a detail view; the shelf context menu; Narrator reading an unavailable row; a real `poise://restore` from a browser with the microphone muted; forcing an unexpected exception to see the dialog.
+- The smoke screenshots were uploaded as the `poise-smoke` artifact but not looked at.
 
 ## Poise 0.2.0 verification
 
