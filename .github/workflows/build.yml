@@ -28,6 +28,11 @@ jobs:
       - name: UI smoke walk
         shell: pwsh
         run: ./tests/Smoke.ps1 -Output (Join-Path $env:RUNNER_TEMP 'smoke')
+      # Installs, upgrades with Poise running (asked to close, restored, started again) and uninstalls, in a
+      # scratch folder with its own data folder.
+      - name: Installer checks
+        shell: pwsh
+        run: ./tests/Verify-Release.ps1 -InstallerOnly
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

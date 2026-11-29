@@ -30,7 +30,12 @@ public static class Skin
     public static string Choose(string preference, bool highContrast, bool systemLight) =>
         highContrast ? "Contrast" : preference == "Light" || (preference == "System" && systemLight) ? "Light" : "Dark";
     public static ResourceDictionary Load(string theme) => theme == "Contrast" ? FromSystemColors()
-        : new ResourceDictionary { Source = new Uri($"/Poise;component/Presentation/Tokens.{theme}.xaml", UriKind.Relative) };
+        : new ResourceDictionary { Source = new Uri($"/{Assembly};component/Presentation/Tokens.{theme}.xaml", UriKind.Relative) };
+    // The theme files are compiled into whichever program shows them: Poise itself, and its installer.
+    static readonly string Assembly = typeof(Skin).Assembly.GetName().Name!;
+    public static Uri ThemeUri => new($"/{Assembly};component/Presentation/Theme.xaml", UriKind.Relative);
+    // Set while nobody is watching (an unattended run): nothing animates.
+    public static bool Still { get; set; }
     // High contrast themes are the user's own colours. Each token maps to the system colour with the same job,
     // so text is always the theme's text colour on the theme's background and nothing relies on a tint.
     static ResourceDictionary FromSystemColors()
@@ -84,7 +89,7 @@ public static class Knob
     public static readonly DependencyProperty OnProperty = DependencyProperty.RegisterAttached("On", typeof(bool?), typeof(Knob), new PropertyMetadata(false, (o, e) => { if (o is FrameworkElement knob) Move(knob, e.NewValue as bool? == true, knob.IsLoaded && Motion); }));
     public static bool? GetOn(DependencyObject o) => (bool?)o.GetValue(OnProperty);
     public static void SetOn(DependencyObject o, bool? value) => o.SetValue(OnProperty, value);
-    static bool Motion => SystemParameters.ClientAreaAnimation && Application.Current is not DesktopApp { Unattended: true };
+    static bool Motion => SystemParameters.ClientAreaAnimation && !Skin.Still;
     // Where the knob is now, in units from its off position. For the smoke walk.
     internal static double Offset(FrameworkElement knob) => knob.RenderTransform is TranslateTransform t ? t.X : 0;
     internal static void Move(FrameworkElement knob, bool on, bool animate, double milliseconds = 130)

@@ -1,1 +1,18 @@
-<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><UseWPF>true</UseWPF><AssemblyName>Poise-Setup</AssemblyName><ApplicationManifest>../Poise.Desktop/app.manifest</ApplicationManifest><ApplicationIcon>../Poise.Desktop/app.ico</ApplicationIcon><PayloadZip Condition="'$(PayloadZip)' == ''">../../artifacts/Poise-Windows-x64.zip</PayloadZip></PropertyGroup><ItemGroup><EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip"/></ItemGroup></Project>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><UseWPF>true</UseWPF><AssemblyName>Poise-Setup</AssemblyName>
+    <ApplicationManifest>../Poise.Desktop/app.manifest</ApplicationManifest><ApplicationIcon>../Poise.Desktop/app.ico</ApplicationIcon>
+    <PayloadZip Condition="'$(PayloadZip)' == ''">../../artifacts/Poise-Windows-x64.zip</PayloadZip>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip"/>
+    <ProjectReference Include="../Poise.Core/Poise.Core.csproj"/>
+    <!-- The installer wears the app's theme: the same tokens, control templates and view checks, compiled in. -->
+    <Page Include="../Poise.Desktop/Presentation/Theme.xaml" Link="Presentation/Theme.xaml"/>
+    <Page Include="../Poise.Desktop/Presentation/Tokens.Dark.xaml" Link="Presentation/Tokens.Dark.xaml"/>
+    <Page Include="../Poise.Desktop/Presentation/Tokens.Light.xaml" Link="Presentation/Tokens.Light.xaml"/>
+    <Compile Include="../Poise.Desktop/Presentation/Skin.cs" Link="Presentation/Skin.cs"/>
+    <Compile Include="../Poise.Desktop/Presentation/Mvvm.cs" Link="Presentation/Mvvm.cs"/>
+    <Compile Include="../Poise.Desktop/Presentation/Inspect.cs" Link="Presentation/Inspect.cs"/>
+  </ItemGroup>
+</Project>

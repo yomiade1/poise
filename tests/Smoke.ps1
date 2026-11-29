@@ -1,10 +1,11 @@
 [CmdletBinding()]
-param([string]$Exe, [string]$Output)
+param([string]$Exe, [string]$Output, [string]$Installer)
 # Runs the published app's UI smoke walk (every view of the flyout and Settings, in each theme and layout,
 # with the checks listed in VALIDATION.md) and fails unless it exits 0 and writes smoke-result.json. Needs a desktop session.
 $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (-not $Exe) { $Exe = Join-Path $project 'artifacts/Poise/Poise.exe' }
+if (-not $Installer) { $Installer = Join-Path (Split-Path -Parent (Split-Path -Parent $Exe)) 'Poise-installer/Poise-Setup.exe' }
 if (-not $Output) { $Output = Join-Path $project ('artifacts/smoke/run-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 $data = Join-Path $Output 'data'
 $shots = Join-Path $Output 'screenshots'
@@ -31,5 +32,20 @@ foreach ($theme in @('Dark', 'Light', 'Contrast')) {
         if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $shots $theme) $name))) { throw "Missing $theme screenshot: $name" }
     }
 }
+# The installer's window, in every stage and theme, through the same view checks. Installs nothing.
+$setupShots = Join-Path $shots 'setup'
+$s = Start-Process -FilePath $Installer -ArgumentList @('--smoke', ('"' + $setupShots + '"'), '--error-file', ('"' + (Join-Path $Output 'setup-smoke-error.txt') + '"')) -PassThru
+$null = $s.Handle
+if (-not $s.WaitForExit(120000)) { $s.Kill(); throw 'The installer window check did not finish within two minutes.' }
+$setupResult = Join-Path $setupShots 'setup-smoke.json'
+if (-not (Test-Path -LiteralPath $setupResult)) { throw "The installer window check wrote no result (exit code $($s.ExitCode))." }
+$setup = Get-Content -LiteralPath $setupResult -Raw | ConvertFrom-Json
+if (-not $setup.ok -or $s.ExitCode -ne 0) { throw ('The installer window failed its view checks: ' + ($setup.problems -join '; ')) }
+foreach ($theme in @('Dark', 'Light', 'Contrast')) {
+    foreach ($name in @('setup-install-ready.png', 'setup-install-running.png', 'setup-install-working.png', 'setup-install-done.png', 'setup-install-failed.png', 'setup-uninstall-ready.png', 'setup-uninstall-done.png')) {
+        if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $setupShots $theme) $name))) { throw "Missing installer screenshot: $theme/$name" }
+    }
+}
+"PASS installer window: $($setup.windows) windows, $($setup.controls) controls checked, $($setup.architecture)"
 "PASS UI smoke walk: $($result.switches) switches; link guard on the real keyboard lock: $($result.linkGuard); tray menu keyboard: $($result.trayMenuKeyboard); consent card keyboard: $($result.consentKeyboard); kept apps: $($result.keptApps)"
 "Evidence: $Output"

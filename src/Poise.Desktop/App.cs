@@ -176,9 +176,9 @@ public sealed class DesktopApp : Application
             start.ArgumentList.Add("--background"); start.ArgumentList.Add("--data-dir"); start.ArgumentList.Add(Store.Root);
             Process.Start(start)?.Dispose(); return Forward(args);
         }
-        smoke = args.Contains("--smoke"); unattended = smoke || args.Contains("--once");
+        smoke = args.Contains("--smoke"); unattended = smoke || args.Contains("--once"); Skin.Still = unattended;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Poise;component/Presentation/Theme.xaml", UriKind.Relative) });
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = Skin.ThemeUri });
         Preferences = Schema.LoadPreferences(Store, out string? recovered);
         var startup = new List<string>(); var startupKind = NoticeKind.Warning;
         if (recovered != null) startup.Add(recovered);

@@ -1,0 +1,68 @@
+<Window x:Class="Poise.Setup.SetupWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:p="clr-namespace:Poise"
+        Style="{StaticResource WindowBase}" Width="560" SizeToContent="Height" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen">
+  <!-- One window, one thing at a time: what will happen, a question when Poise is running, progress, and how it
+       ended. Everything is reachable with the keyboard; what changes is announced. -->
+  <StackPanel x:Name="Root" Margin="32,26,32,28">
+    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+      <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource Accent}" Margin="0,0,14,0"><p:Icon x:Name="Mark" FontSize="20" Foreground="{DynamicResource OnAccent}"/></Border>
+      <TextBlock x:Name="Heading" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
+    </StackPanel>
+    <TextBlock x:Name="Lead" Style="{StaticResource Lead}" Margin="0,0,0,14"/>
+
+    <!-- Before anything is done. -->
+    <StackPanel x:Name="ReadyPanel">
+      <TextBlock x:Name="Facts" Style="{StaticResource Body}" Margin="0,0,0,12"/>
+      <Border Style="{StaticResource Card}" Margin="0,0,0,18">
+        <StackPanel>
+          <TextBlock x:Name="TargetLabel" Style="{StaticResource Caption}"/>
+          <TextBlock x:Name="TargetText" Style="{StaticResource Mono}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+        </StackPanel>
+      </Border>
+      <WrapPanel>
+        <Button x:Name="Go" Style="{StaticResource Primary}" Margin="0,0,8,0"/>
+        <Button x:Name="Cancel" MinHeight="44"/>
+      </WrapPanel>
+    </StackPanel>
+
+    <!-- Poise is running. Setup never ends it; it asks, and Poise puts everything back first. -->
+    <Border x:Name="RunningPanel" Style="{StaticResource WarnCard}" Padding="16,14" Visibility="Collapsed">
+      <StackPanel>
+        <TextBlock x:Name="RunningTitle" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Assertive"/>
+        <TextBlock x:Name="RunningText" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,10"/>
+        <WrapPanel>
+          <Button x:Name="CloseApp" MinHeight="44" Margin="0,0,8,0"/>
+          <Button x:Name="NotNow" MinHeight="44"/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- Working. -->
+    <StackPanel x:Name="ProgressPanel" Visibility="Collapsed">
+      <ProgressBar x:Name="Bar" Minimum="0" Maximum="1" Margin="0,6,0,10"/>
+      <TextBlock x:Name="StatusText" Style="{StaticResource Body}" AutomationProperties.LiveSetting="Polite"/>
+    </StackPanel>
+
+    <!-- Finished. -->
+    <StackPanel x:Name="DonePanel" Visibility="Collapsed">
+      <TextBlock x:Name="DoneText" Style="{StaticResource Body}" Margin="0,0,0,16" AutomationProperties.LiveSetting="Assertive"/>
+      <WrapPanel>
+        <Button x:Name="Open" Style="{StaticResource Primary}" Margin="0,0,8,0"/>
+        <Button x:Name="Finish" MinHeight="44"/>
+      </WrapPanel>
+    </StackPanel>
+
+    <!-- It did not work. Nothing is hidden: the reason is here, and it can be tried again. -->
+    <Border x:Name="FailedPanel" Style="{StaticResource WarnCard}" Padding="16,14" Visibility="Collapsed">
+      <StackPanel>
+        <TextBlock x:Name="FailedTitle" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Assertive"/>
+        <TextBlock x:Name="FailedText" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,10"/>
+        <WrapPanel>
+          <Button x:Name="Retry" MinHeight="44" Margin="0,0,8,0"/>
+          <Button x:Name="GiveUp" MinHeight="44"/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
+    <TextBlock x:Name="Foot" Style="{StaticResource Caption}" Margin="0,18,0,0"/>
+  </StackPanel>
+</Window>
