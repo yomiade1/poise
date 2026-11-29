@@ -374,6 +374,24 @@ try
     Check(Commands.TryHotkey("Ctrl+Alt+L", out uint lMods, out uint l) && lMods == 3 && l == 'L' && Commands.TryHotkey("Alt+7", out uint aMods, out uint seven) && aMods == 1 && seven == '7' && Commands.TryHotkey("Ctrl+Shift+F", out _, out uint letterF) && letterF == 'F', "letter and digit shortcuts, including the defaults, parse as before");
     Check(Commands.HotkeyProblem("Ctrl+Alt+R") == null && Commands.HotkeyProblem("Shift+A")!.Contains("Ctrl, Alt or Win") && Commands.HotkeyProblem("Ctrl+Home")!.Contains("F1 to F24") && Commands.HotkeyProblem("Shift+A") != Commands.HotkeyProblem("Ctrl+Home"), "a refused shortcut says what is wrong with it");
     Check(Commands.HotkeyAction("recording") == "Recording Mode" && Commands.HotkeyAction("panel") == "Open Poise" && Commands.HotkeyAction("dock") == "Hide Taskbar" && Commands.HotkeyAction("gone") == "gone" && new Preferences().Hotkeys.Values.All(v => Commands.HotkeyProblem(v) == null), "shortcut messages name the action, and the default shortcuts are valid");
+
+    // R4. Notices have a kind and a lifetime, and problems raised while the flyout is closed are shown outside it.
+    var board = new NoticeBoard(); var t0 = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+    Check(!board.Post(NoticeKind.Success, "Everything restored.", t0, true) && board.Current(t0.AddSeconds(7), true)?.Text == "Everything restored." && board.Current(t0.AddSeconds(9), true) == null, "a success message is shown, then goes away by itself");
+    Check(!board.Post(NoticeKind.Success, "Everything restored.", t0, false) && board.Current(t0.AddHours(3), true) == null, "a success message posted while the flyout was closed is not waiting there hours later");
+    Check(board.Post(NoticeKind.Error, "The microphone could not be restored.", t0, false) && board.Current(t0.AddHours(3), false) is { Kind: NoticeKind.Error }, "an error raised while the flyout is closed is shown outside it and kept");
+    Check(board.Current(t0.AddHours(3), true)?.Text == "The microphone could not be restored." && board.Current(t0.AddHours(3).AddSeconds(44), true) != null && board.Current(t0.AddHours(3).AddSeconds(46), true) == null, "an unseen error is still there when the flyout opens, then expires after it has been seen");
+    Check(!board.Post(NoticeKind.Error, "Disk full.", t0, true) && board.Current(t0.AddSeconds(44), true) != null && board.Current(t0.AddSeconds(46), true) == null, "an error raised while the flyout is open is not repeated outside it, and expires");
+    board = new NoticeBoard();
+    Check(board.Post(NoticeKind.Error, "Timer restore failed.", t0, false) && !board.Post(NoticeKind.Error, "Timer restore failed.", t0.AddMinutes(1), false) && !board.Post(NoticeKind.Error, "Timer restore failed.", t0.AddMinutes(9), false) && board.Post(NoticeKind.Error, "Timer restore failed.", t0.AddMinutes(11), false), "the same problem is shown outside the flyout once, then again only after ten minutes");
+    Check(!board.Post(NoticeKind.Warning, "A link was refused: 1", t0.AddMinutes(11).AddSeconds(1), false) && board.Post(NoticeKind.Warning, "A link was refused: 2", t0.AddMinutes(11).AddSeconds(6), false) && board.Current(t0.AddMinutes(12), false)?.Text == "A link was refused: 2", "different problems in quick succession are shown outside the flyout at most once every few seconds");
+    Check(!board.Post(NoticeKind.Info, "Timer set to 5 minutes.", t0.AddMinutes(12), false) && board.Current(t0.AddMinutes(12).AddSeconds(1), true)?.Kind == NoticeKind.Info && board.Current(t0.AddMinutes(12).AddSeconds(9), true)?.Text == "A link was refused: 2", "a brief message posted while the flyout is closed does not erase an unseen problem");
+    Check(!board.Post(NoticeKind.Info, "No end selected.", t0.AddMinutes(13), true) && board.Current(t0.AddMinutes(13).AddSeconds(9), true) == null, "while the flyout is open the newest message replaces the previous one");
+    board.Post(NoticeKind.Error, "Needs attention.", t0, true); board.Post(NoticeKind.Success, "", t0, true);
+    Check(board.Current(t0, true) == null, "an empty message clears what the user is looking at");
+    board.Post(NoticeKind.Error, "Needs attention.", t0, false); board.Post(NoticeKind.Success, null, t0, false);
+    Check(board.Current(t0, false)?.Text == "Needs attention.", "an empty message does not clear a problem nobody has seen");
+    board.Dismiss(); Check(board.Current(t0, true) == null && !board.Post(NoticeKind.Info, "Display configuration changed.", t0, false) && !board.Post(NoticeKind.Success, "Restored.", t0, false), "a notice can be dismissed, and brief kinds are never shown outside the flyout");
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }

@@ -19,7 +19,28 @@ public sealed class DesktopApp : Application
     public FileStore Store { get; private set; } = null!;
     public Preferences Preferences { get; private set; } = null!;
     public Coordinator Coordinator { get; private set; } = null!;
-    public string Notice { get; set; } = "";
+    // What the flyout shows on its notice line. Messages are posted with Say or Report; see NoticeBoard for lifetimes.
+    readonly NoticeBoard notices = new();
+    public string Notice => notices.Current(DateTimeOffset.UtcNow, Panel?.IsVisible == true)?.Text ?? "";
+    // For the smoke walk: the last message shown outside the flyout.
+    internal string LastToast { get; private set; } = "";
+    public void Say(NoticeKind kind, string? text)
+    {
+        if (notices.Post(kind, text, DateTimeOffset.UtcNow, Panel?.IsVisible == true)) Toast(kind, text!);
+        Updated?.Invoke();
+    }
+    // The outcome of an action: its error if it has one, otherwise the given confirmation (or nothing).
+    public void Report(string? error, string success = "") => Say(error != null ? NoticeKind.Error : NoticeKind.Success, error ?? success);
+    public void DismissNotice() { notices.Dismiss(); Updated?.Invoke(); }
+    // Until the on-screen feedback of a later release, problems raised while the flyout is closed use the tray
+    // icon's notification. Clicking it opens the flyout, where the full text is.
+    void Toast(NoticeKind kind, string text)
+    {
+        LastToast = text; Log.Write("shown from the tray: " + text);
+        if (tray == null) return;
+        string line = text.ReplaceLineEndings(" "); if (line.Length > 250) line = line[..249] + "…";
+        tray.ShowBalloonTip(10000, kind == NoticeKind.Error ? "Poise needs your attention" : "Poise", line, kind == NoticeKind.Error ? Forms.ToolTipIcon.Error : Forms.ToolTipIcon.Warning);
+    }
     public MainPanel Panel { get; private set; } = null!;
     public SettingsWindow? Settings { get; private set; }
     public nint LastForeground { get; private set; }
@@ -97,7 +118,8 @@ public sealed class DesktopApp : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Poise;component/Presentation/Theme.xaml", UriKind.Relative) });
         Preferences = Schema.LoadPreferences(Store, out string? recovered);
-        if (recovered != null) { Notice = recovered; Log.Write(recovered); }
+        var startup = new List<string>(); var startupKind = NoticeKind.Warning;
+        if (recovered != null) startup.Add(recovered);
         ApplyTheme();
         LastForeground = Native.GetForegroundWindow();
         var keyboard = new KeyboardLockAdapter(Dispatcher);
@@ -117,21 +139,27 @@ public sealed class DesktopApp : Application
             throw new InvalidDataException($"The restoration journal could not be read ({ex.Message}). Nothing was changed. It is kept at {Path.Combine(Store.Root, "journal.json")}; the previous version is journal.json.bak in the same folder.", ex);
         }
         bool interrupted = Coordinator.Journal.Recording || Coordinator.Journal.Entries.Count > 0;
-        if (interrupted) Notice = Coordinator.RestoreAll() is string err ? "Recovery needs attention: " + err : "The interrupted session was restored.";
-        if (Notice.Length > 0) Log.Write("startup: " + Notice);
-        keyboard.Unlocked += () => { string? err = Coordinator.Set("keyboardLock", false); if (err != null) Notice = err; Updated?.Invoke(); };
+        if (interrupted)
+        {
+            if (Coordinator.RestoreAll() is string err) { startup.Add("Recovery needs attention: " + err); startupKind = NoticeKind.Error; }
+            else startup.Add("The interrupted session was restored.");
+        }
+        keyboard.Unlocked += () => { string? err = Coordinator.Set("keyboardLock", false); if (err != null) Say(NoticeKind.Error, err); else Updated?.Invoke(); };
         Coordinator.Changed += () => { Updated?.Invoke(); UpdateTray(); };
         Panel = new MainPanel(this);
         MainWindow = Panel;
         CreateTray();
         // A shortcut that could not be registered would otherwise do nothing, silently.
-        if (RegisterHotkeys() is { Count: > 0 } conflicts) { string text = "Some shortcuts are not working. Change them in Settings, Shortcuts.\n" + string.Join("\n", conflicts); Log.Write("startup: " + text); Notice = Notice.Length == 0 ? text : Notice + "\n" + text; }
+        if (RegisterHotkeys() is { Count: > 0 } conflicts) startup.Add("Some shortcuts are not working. Change them in Settings, Shortcuts.\n" + string.Join("\n", conflicts));
+        // Said once the tray icon exists, so that a start in the background can still show it.
+        foreach (string line in startup) Log.Write("startup: " + line);
+        if (startup.Count > 0) Say(startupKind, string.Join("\n", startup));
         timer.Tick += (_, _) =>
         {
             if (closing) return;
             var w = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(w, out uint pid);
             if (w != 0 && pid != Environment.ProcessId && Native.Class(w) is not "Shell_TrayWnd" and not "Shell_SecondaryTrayWnd") LastForeground = w;
-            string? err = Coordinator.Tick(DateTimeOffset.UtcNow); if (err != null) Notice = err;
+            string? err = Coordinator.Tick(DateTimeOffset.UtcNow); if (err != null) Say(NoticeKind.Error, err);
             UpdateTray(); Updated?.Invoke();
         };
         timer.Start();
@@ -210,8 +238,19 @@ public sealed class DesktopApp : Application
             Expect(Coordinator.Set("keyboardLock", false) == null && Coordinator.Read("keyboardLock").Value?.On == false, "the user's own off still unlocks");
             linkGuard = "exercised";
         }
-        Notice = "";
+        DismissNotice();
         Expect(Coordinator.Journal.Entries.Count == 0, "the walk leaves nothing pending");
+        // A problem raised while the flyout is closed is shown from the tray icon and is still there when the flyout opens.
+        Panel.Hide(); await Task.Delay(NoticeBoard.MinimumGap + TimeSpan.FromMilliseconds(500));
+        const string problem = "Smoke walk: a problem raised while the flyout was closed.";
+        Say(NoticeKind.Error, problem);
+        Expect(LastToast == problem, "a problem raised while the flyout is closed is shown from the tray icon");
+        Say(NoticeKind.Success, "Smoke walk: a confirmation nobody saw.");
+        Panel.ShowAtTray(); await Pause();
+        Expect(Panel.NoticeText == "Smoke walk: a confirmation nobody saw.", "the flyout shows the newest message first");
+        Say(NoticeKind.Error, "Smoke walk: a problem raised while the flyout was open.");
+        Expect(LastToast == problem && Panel.NoticeText == "Smoke walk: a problem raised while the flyout was open.", "a problem raised while the flyout is open appears in it and not from the tray");
+        DismissNotice(); Expect(Panel.NoticeText == "", "a notice can be dismissed");
         string[] pages = ["General", "Shortcuts", "Switches", "Taskbar & Tray", "Recording Mode", "About", "Welcome"];
         for (int pass = 0; pass < 2; pass++) foreach (string page in pages) { Settings!.ShowPage(page); await Pause(); }
         OpenSettings("Recording Mode"); await Task.Delay(200); Settings!.Capture(Path.Combine(output, "settings.png"));
@@ -229,8 +268,7 @@ public sealed class DesktopApp : Application
         if (failing) return;
         if (!smoke && Failures.IsBenign(ex))
         {
-            Notice = ex.Message;
-            try { Updated?.Invoke(); } catch (Exception inner) { Log.Write("refresh after a failure: " + inner); }
+            try { Say(NoticeKind.Error, ex.Message); } catch (Exception inner) { Log.Write("refresh after a failure: " + inner); }
             return;
         }
         // Anything else may have left Poise's own state wrong, and carrying on could hide a change that was
@@ -257,7 +295,7 @@ public sealed class DesktopApp : Application
     }
     // 0: the command succeeded. 2: it ran and reported an error (see the JSON "error").
     static int ExitCode(string response) { try { using var doc = JsonDocument.Parse(response); return doc.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean() ? 0 : 2; } catch (JsonException) { return 2; } }
-    void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => { RefreshOverlays(); Notice = "Display configuration changed. Screen overlays were refreshed."; Updated?.Invoke(); });
+    void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => { RefreshOverlays(); Say(NoticeKind.Info, "Display configuration changed. Screen overlays were refreshed."); });
     void UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(() => { if (Preferences.Theme == "System") ApplyTheme(); });
     public static string? Arg(string[] args, string key) { int i = Array.IndexOf(args, key); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
     public void ApplyTheme()
@@ -276,29 +314,27 @@ public sealed class DesktopApp : Application
         bool on = !read.Value!.On;
         // An until time chosen while the switch was off applies to this one change, then is forgotten.
         DateTimeOffset? end = on && nextUntil.Remove(id, out var chosen) && chosen > DateTimeOffset.Now ? chosen : null;
-        Notice = Coordinator.Set(id, on, minutes: Preferences.Minutes.GetValueOrDefault(id), until: end) ?? "";
-        Updated?.Invoke();
+        Report(Coordinator.Set(id, on, minutes: Preferences.Minutes.GetValueOrDefault(id), until: end));
     }
     readonly Dictionary<string, DateTimeOffset> nextUntil = [];
     public void Until(string id, DateTime end)
     {
-        if (Coordinator.Owns(id)) { nextUntil.Remove(id); Notice = Coordinator.SetDeadlineUntil(id, end) ?? "Until " + end.ToString("g"); }
-        else { nextUntil[id] = end; Notice = $"The next time you turn this on, it stays on until {end:g}."; }
-        Updated?.Invoke();
+        if (Coordinator.Owns(id)) { nextUntil.Remove(id); Report(Coordinator.SetDeadlineUntil(id, end), "Until " + end.ToString("g")); }
+        else { nextUntil[id] = end; Say(NoticeKind.Info, $"The next time you turn this on, it stays on until {end:g}."); }
     }
     public async void ToggleRecording()
     {
         if (closing) return;
         if (counting) { countdown?.Cancel(); return; }
-        if (Coordinator.Journal.Recording) { Notice = Coordinator.StopRecording() ?? ""; Updated?.Invoke(); return; }
+        if (Coordinator.Journal.Recording) { Report(Coordinator.StopRecording()); return; }
         counting = true; countdown = new();
         try
         {
-            if (Preferences.Countdown) for (int i = 3; i > 0; i--) { Notice = $"Get ready… {i}   ·   Click Start again to cancel"; Updated?.Invoke(); await Task.Delay(1000, countdown.Token); }
-            Notice = closing ? "" : Coordinator.StartRecording() ?? "";
+            if (Preferences.Countdown) for (int i = 3; i > 0; i--) { Say(NoticeKind.Info, $"Get ready… {i}   ·   Click Start again to cancel"); await Task.Delay(1000, countdown.Token); }
+            Report(closing ? null : Coordinator.StartRecording());
         }
-        catch (OperationCanceledException) { Notice = "Recording Mode cancelled. Nothing was changed."; }
-        catch (Exception ex) { Notice = ex.Message; }
+        catch (OperationCanceledException) { Say(NoticeKind.Info, "Recording Mode cancelled. Nothing was changed."); }
+        catch (Exception ex) { Say(NoticeKind.Error, ex.Message); }
         finally { counting = false; countdown.Dispose(); countdown = null; Updated?.Invoke(); }
     }
     public void OpenSettings(string page = "General")
@@ -313,9 +349,10 @@ public sealed class DesktopApp : Application
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open Poise", null, (_, _) => Panel.ShowAtTray());
         menu.Items.Add("Recording Mode", null, (_, _) => ToggleRecording());
-        menu.Items.Add("Restore Everything", null, (_, _) => { Notice = Coordinator.RestoreAll() ?? "Everything restored."; Updated?.Invoke(); });
+        menu.Items.Add("Restore Everything", null, (_, _) => Report(Coordinator.RestoreAll(), "Everything restored."));
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add("Quit", null, (_, _) => Quit()); tray.ContextMenuStrip = menu;
+        tray.BalloonTipClicked += (_, _) => Panel.ShowAtTray();
         tray.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; if ((Forms.Control.ModifierKeys & Forms.Keys.Alt) != 0) ToggleRecording(); else if (Panel.IsVisible) Panel.Hide(); else Panel.ShowAtTray(); };
     }
     void UpdateTray()
@@ -392,12 +429,12 @@ public sealed class DesktopApp : Application
                 case "quit": Dispatcher.BeginInvoke(Quit); break;
                 default: throw new ArgumentException("Commands: show, settings, list, status, on, off, toggle, recording-start, recording-stop, restore, forget, quit.");
             }
-            if (fromLink && error != null) { Notice = "A poise:// link: " + error; Updated?.Invoke(); }
+            if (fromLink && error != null) Say(NoticeKind.Error, "A poise:// link: " + error);
             return JsonSerializer.Serialize(new { ok = error == null, error, recording = Coordinator.Journal.Recording, end = Coordinator.Journal.RecordingEnd, switches = Catalog.All.Select(d => new { d.Id, d.Name, state = Coordinator.Read(d.Id) }), pending = Coordinator.Journal.Entries.Count }, FileStore.Json);
         }
         catch (Exception ex)
         {
-            if (fromLink) { Notice = "A poise:// link was refused: " + ex.Message; Log.Write(Notice); Updated?.Invoke(); }
+            if (fromLink) { string refusal = "A poise:// link was refused: " + ex.Message; Log.Write(refusal); Say(NoticeKind.Error, refusal); }
             return JsonSerializer.Serialize(new { ok = false, error = ex.Message });
         }
     }

@@ -34,13 +34,15 @@ public sealed class MainPanel : Window
         var title = Ui.Text("P  Poise", 19); title.FontWeight = FontWeights.SemiBold; title.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(title); var close = Ui.Button("×", Hide); close.HorizontalAlignment = HorizontalAlignment.Right; header.Children.Add(close); DockPanel.SetDock(header, Dock.Top); shell.Children.Add(header);
         var footer = new DockPanel { Margin = new Thickness(0, 9, 0, 0) };
-        footer.Children.Add(Ui.Button("↶ Restore", () => { app.Notice = app.Coordinator.RestoreAll() ?? "Everything restored."; Refresh(); }));
+        footer.Children.Add(Ui.Button("↶ Restore", () => app.Report(app.Coordinator.RestoreAll(), "Everything restored.")));
         footer.Children.Add(Ui.Button("Settings…", () => app.OpenSettings()));
         footer.Children.Add(Ui.Button("Quit", app.Quit)); DockPanel.SetDock(footer, Dock.Bottom); shell.Children.Add(footer);
         var center = new StackPanel(); notice.Margin = new Thickness(2, 0, 2, 8); center.Children.Add(notice); center.Children.Add(body);
         scroll = new ScrollViewer { Content = center }; shell.Children.Add(scroll);
         Content = new Border { Child = shell, Background = (Brush)app.Resources["Background"], CornerRadius = new CornerRadius(18), BorderBrush = Ui.Brush("#42434F"), BorderThickness = new Thickness(1) };
         ((Border)Content).SetResourceReference(Border.BackgroundProperty, "Background");
+        // A notice goes away by itself after a while; clicking it dismisses it at once.
+        notice.Cursor = Cursors.Hand; notice.ToolTip = "Click to dismiss"; notice.MouseLeftButtonUp += (_, _) => app.DismissNotice();
         app.Updated += Refresh;
         Deactivated += (_, _) => { if (!OwnedWindows.Cast<Window>().Any(w => w.IsVisible)) Hide(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { if (detail != null) ShowHome(); else Hide(); e.Handled = true; } };
@@ -92,6 +94,7 @@ public sealed class MainPanel : Window
     public void ToggleAll() { all = !all; ShowHome(); }
     // For the smoke walk: what a row currently shows.
     internal int RowCount => rows.Count;
+    internal string NoticeText => notice.Visibility == Visibility.Visible ? notice.Text : "";
     internal (string Caption, bool ToggleEnabled, bool OptionsReachable, string OptionsHelp)? Row(string id) =>
         rows.TryGetValue(id, out var row) ? (row.Caption.Text, row.Toggle.IsEnabled, row.Options is { Focusable: true, IsTabStop: true, IsEnabled: true }, row.Options is null ? "" : AutomationProperties.GetHelpText(row.Options)) : null;
     FrameworkElement SwitchRow(string id)
@@ -118,7 +121,7 @@ public sealed class MainPanel : Window
         refreshing = true;
         try
         {
-            notice.Text = app.Notice; notice.Visibility = string.IsNullOrWhiteSpace(app.Notice) ? Visibility.Collapsed : Visibility.Visible;
+            string said = app.Notice; notice.Text = said; notice.Visibility = string.IsNullOrWhiteSpace(said) ? Visibility.Collapsed : Visibility.Visible;
             int on = 0, available = 0;
             foreach (var d in Catalog.All)
             {
@@ -157,11 +160,11 @@ public sealed class MainPanel : Window
             // Forgetting changes nothing on the PC; it only drops Poise's record after the user has checked.
             var card = new StackPanel(); card.Children.Add(Ui.Text("Poise could not restore this change", 13)); card.Children.Add(Ui.Text(problem, 12, true));
             var actions = new WrapPanel();
-            actions.Children.Add(Ui.Button("Try again", () => { app.Notice = app.Coordinator.Set(id, false) ?? "Restored."; ShowDetail(id); }));
+            actions.Children.Add(Ui.Button("Try again", () => { app.Report(app.Coordinator.Set(id, false), "Restored."); ShowDetail(id); }));
             actions.Children.Add(Ui.Button("Forget this change", () =>
             {
                 if (MessageBox.Show("Poise will stop trying to restore this change. Nothing on your PC is changed. Check the setting yourself first.\n\nForget it?", "Forget change", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                app.Notice = app.Coordinator.Forget(id) ?? "Forgotten. Poise no longer tracks this change."; ShowDetail(id);
+                app.Report(app.Coordinator.Forget(id), "Forgotten. Poise no longer tracks this change."); ShowDetail(id);
             }));
             card.Children.Add(actions); body.Children.Add(Ui.Card(card));
         }
@@ -191,16 +194,16 @@ public sealed class MainPanel : Window
         if (state.Ok)
         {
             var timers = new StackPanel(); timers.Children.Add(Ui.Text("Turn off after", 12, true));
-            var presets = new WrapPanel(); foreach (int minutes in new[] { 0, 5, 15, 30, 60, 120, 240 }) { int m = minutes; presets.Children.Add(Ui.Button(m == 0 ? "No end" : m < 60 ? m + "m" : m / 60 + "h", () => { app.Preferences.Minutes[id] = m; app.SavePreferences(); app.Coordinator.SetDeadline(id, m); app.Notice = m == 0 ? "No end selected." : $"Timer set to {m} minutes."; Refresh(); })); } timers.Children.Add(presets);
+            var presets = new WrapPanel(); foreach (int minutes in new[] { 0, 5, 15, 30, 60, 120, 240 }) { int m = minutes; presets.Children.Add(Ui.Button(m == 0 ? "No end" : m < 60 ? m + "m" : m / 60 + "h", () => { app.Preferences.Minutes[id] = m; app.SavePreferences(); app.Coordinator.SetDeadline(id, m); app.Say(NoticeKind.Info, m == 0 ? "No end selected." : $"Timer set to {m} minutes."); })); } timers.Children.Add(presets);
             var untilRow = new WrapPanel(); untilRow.Children.Add(Ui.Button("Until midnight", () => SetUntil(id, DateTime.Today.AddDays(1)))); untilRow.Children.Add(Ui.Button("Tomorrow morning", () => SetUntil(id, DateTime.Today.AddDays(1).AddHours(9)))); timers.Children.Add(untilRow);
             var custom = new WrapPanel(); var time = new TextBox { Text = DateTime.Now.AddHours(1).ToString("HH:mm"), Width = 80, Margin = new Thickness(0, 4, 6, 4) }; AutomationProperties.SetName(time, "Until time");
             custom.Children.Add(Ui.Text("Until", 12, true)); custom.Children.Add(time);
             custom.Children.Add(Ui.Button("Set", () =>
             {
-                if (!TimeOnly.TryParse(time.Text, out var at)) { app.Notice = "Enter a time such as 17:30."; Refresh(); return; }
+                if (!TimeOnly.TryParse(time.Text, out var at)) { app.Say(NoticeKind.Warning, "Enter a time such as 17:30."); return; }
                 var end = DateTime.Today.Add(at.ToTimeSpan()); if (end <= DateTime.Now) end = end.AddDays(1); SetUntil(id, end);
             })); timers.Children.Add(custom);
-            var extend = new WrapPanel(); foreach (int m in new[] { 15, 60, 240 }) extend.Children.Add(Ui.Button("+" + m + "m", () => { app.Notice = app.Coordinator.Extend(id, m) ?? $"{m} more minutes."; Refresh(); })); timers.Children.Add(extend); body.Children.Add(Ui.Card(timers));
+            var extend = new WrapPanel(); foreach (int m in new[] { 15, 60, 240 }) extend.Children.Add(Ui.Button("+" + m + "m", () => app.Report(app.Coordinator.Extend(id, m), $"{m} more minutes."))); timers.Children.Add(extend); body.Children.Add(Ui.Card(timers));
         }
         var include = new CheckBox { Content = "In Recording Mode", IsChecked = app.Preferences.Recording.Contains(id) };
         include.Click += (_, _) => { if (include.IsChecked == true) { if (!app.Preferences.Recording.Contains(id)) app.Preferences.Recording.Add(id); } else app.Preferences.Recording.Remove(id); app.SavePreferences(); };
@@ -222,7 +225,7 @@ public sealed class MainPanel : Window
         foreach (string color in colors) { var b = Ui.Button("", () => { app.Preferences.Color = color; app.SavePreferences(); RefreshBackdrop(); }); b.Width = 43; b.Height = 32; b.Background = Ui.Brush(color); AutomationProperties.SetName(b, "Backdrop color " + color); swatches.Children.Add(b); }
         body.Children.Add(swatches);
         var edits = new WrapPanel(); var first = new TextBox { Text = app.Preferences.Color, Width = 120 }; var second = new TextBox { Text = app.Preferences.Color2, Width = 120 }; edits.Children.Add(first); edits.Children.Add(second);
-        edits.Children.Add(Ui.Button("Set", () => { try { ColorConverter.ConvertFromString(first.Text); ColorConverter.ConvertFromString(second.Text); app.Preferences.Color = first.Text; app.Preferences.Color2 = second.Text; app.SavePreferences(); RefreshBackdrop(); } catch { app.Notice = "Enter colors such as #5145AC."; Refresh(); } })); body.Children.Add(edits);
+        edits.Children.Add(Ui.Button("Set", () => { try { ColorConverter.ConvertFromString(first.Text); ColorConverter.ConvertFromString(second.Text); app.Preferences.Color = first.Text; app.Preferences.Color2 = second.Text; app.SavePreferences(); RefreshBackdrop(); } catch { app.Say(NoticeKind.Warning, "Enter colors such as #5145AC."); } })); body.Children.Add(edits);
         body.Children.Add(Ui.Button("Choose picture…", () => { var dialog = new OpenFileDialog { Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*" }; if (dialog.ShowDialog(this) == true) { app.Preferences.Picture = dialog.FileName; app.Preferences.Look = "Picture"; app.SavePreferences(); RefreshBackdrop(); } }));
         AddSlider("Direction", 0, 360, app.Preferences.Angle, v => app.Preferences.Angle = v);
         AddSlider("Picture blur", 0, 50, app.Preferences.Blur, v => app.Preferences.Blur = v);

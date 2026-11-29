@@ -97,15 +97,15 @@ public sealed class SettingsWindow : Window
                 var forget = Ui.Button("Forget", () =>
                 {
                     if (MessageBox.Show(this, "Poise will stop trying to restore this change. Nothing on your PC is changed. Check the setting yourself first.\n\nForget it?", "Forget change", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                    app.Notice = app.Coordinator.Forget(id) ?? "Forgotten. Poise no longer tracks this change."; ShowPage(page);
+                    app.Report(app.Coordinator.Forget(id), "Forgotten. Poise no longer tracks this change."); ShowPage(page);
                 }); AutomationProperties.SetName(forget, "Forget " + name); DockPanel.SetDock(forget, Dock.Right); row.Children.Add(forget);
-                var retry = Ui.Button("Try again", () => { app.Notice = app.Coordinator.Retry(id) ?? "Restored."; ShowPage(page); }); AutomationProperties.SetName(retry, "Try again " + name); DockPanel.SetDock(retry, Dock.Right); row.Children.Add(retry);
+                var retry = Ui.Button("Try again", () => { app.Report(app.Coordinator.Retry(id), "Restored."); ShowPage(page); }); AutomationProperties.SetName(retry, "Try again " + name); DockPanel.SetDock(retry, Dock.Right); row.Children.Add(retry);
             }
             row.Children.Add(Ui.Text($"{name} · {(entry.Owner == "recording" ? "Recording Mode" : "manual")}{(entry.Deadline is DateTimeOffset end ? " · ends " + end.ToLocalTime().ToString("t") : "")}{(entry.Error != null ? " · needs attention" : "")}", 13, entry.Error == null));
             content.Children.Add(row);
             if (entry.Error != null) Text(entry.Error);
         }
-        content.Children.Add(Ui.Button("Restore Everything", () => { app.Notice = app.Coordinator.RestoreAll() ?? "Everything restored."; MessageBox.Show(app.Notice, "Poise"); ShowPage(page); }));
+        content.Children.Add(Ui.Button("Restore Everything", () => { string? error = app.Coordinator.RestoreAll(); app.Report(error, "Everything restored."); MessageBox.Show(this, error ?? "Everything restored.", "Poise"); ShowPage(page); }));
         content.Children.Add(Ui.Button("Start Learning Again", () => { app.Preferences.Uses.Clear(); app.SavePreferences(); app.Panel.ShowHome(); }));
     }
     void Recording()
