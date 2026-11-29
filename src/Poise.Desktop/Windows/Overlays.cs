@@ -95,13 +95,6 @@ internal sealed class OverlayCanvas(bool spotlight, Preferences p, System.Drawin
 {
     string? imagePath;
     ImageBrush? image;
-    // Only fully qualified local paths are loaded. A network or URL path would make Poise contact another
-    // computer, and a UNC path can send the user's Windows credentials to it.
-    static bool IsLocal(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path) || !System.IO.Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") || path.StartsWith("//")) return false;
-        try { return new System.IO.DriveInfo(System.IO.Path.GetPathRoot(path)!).DriveType is not System.IO.DriveType.Network; } catch (ArgumentException) { return false; }
-    }
     static Color Parse(string value, string fallback) { try { return (Color)ColorConverter.ConvertFromString(value); } catch { return (Color)ColorConverter.ConvertFromString(fallback); } }
     protected override void OnRender(DrawingContext dc)
     {
@@ -126,23 +119,10 @@ internal sealed class OverlayCanvas(bool spotlight, Preferences p, System.Drawin
         Color a = Parse(p.Color, "#5145AC"), b = Parse(p.Color2, "#1CB8A8");
         if (p.Look is "Picture" or "Wallpaper")
         {
-            string path = p.Picture;
-            if (p.Look == "Wallpaper")
-            { using var key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop"); path = key?.GetValue("WallPaper") as string ?? ""; }
-            if (imagePath != path)
-            {
-                // Decode once per path. A failure is remembered too, so a broken picture is not retried on every frame.
-                imagePath = path; image = null;
-                if (IsLocal(path) && System.IO.File.Exists(path))
-                {
-                    try
-                    {
-                        var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.DecodePixelWidth = Math.Min(bounds.Width, 3840); bitmap.UriSource = new Uri(path, UriKind.Absolute); bitmap.EndInit(); bitmap.Freeze();
-                        image = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill }; image.Freeze();
-                    }
-                    catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or NotSupportedException or FormatException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException) { image = null; }
-                }
-            }
+            string path = BackdropPicture.Path(p);
+            // Decode once per path. A failure is remembered too, so a broken picture is not retried on every frame.
+            // The backdrop then falls back to the gradient; the options page says why (BackdropPicture.Problem).
+            if (imagePath != path) { imagePath = path; image = BackdropPicture.Load(path, Math.Min(bounds.Width, 3840), out _); }
             if (image != null) { dc.DrawRectangle(image, null, rect); return; }
         }
         if (p.Look == "Color") { dc.DrawRectangle(new SolidColorBrush(a), null, rect); return; }
@@ -153,5 +133,46 @@ internal sealed class OverlayCanvas(bool spotlight, Preferences p, System.Drawin
             dc.DrawRectangle(glow, null, rect);
             dc.DrawRectangle(new RadialGradientBrush(Color.FromArgb(100, 20, 245, 193), Colors.Transparent) { Center = new(0.85, 0.8), GradientOrigin = new(0.85, 0.8) }, null, rect);
         }
+    }
+}
+// The picture behind a Picture or Wallpaper backdrop, and the reason when it cannot be shown.
+internal static class BackdropPicture
+{
+    internal static string Path(Preferences p)
+    {
+        if (p.Look != "Wallpaper") return p.Picture;
+        using var key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop"); return key?.GetValue("WallPaper") as string ?? "";
+    }
+    // Only fully qualified local paths are loaded. A network or URL path would make Poise contact another
+    // computer, and a UNC path can send the user's Windows credentials to it.
+    static bool IsLocal(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !System.IO.Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") || path.StartsWith("//")) return false;
+        try { return new System.IO.DriveInfo(System.IO.Path.GetPathRoot(path)!).DriveType is not System.IO.DriveType.Network; } catch (ArgumentException) { return false; }
+    }
+    internal static ImageBrush? Load(string path, int pixelWidth, out string? problem)
+    {
+        problem = null;
+        if (string.IsNullOrWhiteSpace(path)) { problem = "No picture has been chosen."; return null; }
+        if (!IsLocal(path)) { problem = "Only pictures on this PC's own drives can be used, not network locations."; return null; }
+        if (!System.IO.File.Exists(path)) { problem = "The picture file is no longer there: " + path; return null; }
+        try
+        {
+            var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.DecodePixelWidth = Math.Max(1, pixelWidth); bitmap.UriSource = new Uri(path, UriKind.Absolute); bitmap.EndInit(); bitmap.Freeze();
+            var brush = new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill }; brush.Freeze(); return brush;
+        }
+        catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or NotSupportedException or FormatException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            problem = "Windows could not open this picture. The file may be damaged, or it may be in a format (such as WebP or HEIC) that needs an extension from the Microsoft Store.";
+            Log.Write($"backdrop picture {path}: {ex.GetType().Name}: {ex.Message}"); return null;
+        }
+    }
+    // Why the current Picture or Wallpaper backdrop cannot show its picture, or null when it can or no picture is in use.
+    internal static string? Problem(Preferences p)
+    {
+        if (p.Look is not ("Picture" or "Wallpaper")) return null;
+        string path = Path(p);
+        if (p.Look == "Wallpaper" && string.IsNullOrWhiteSpace(path)) return "Windows has no wallpaper picture set (a solid color or a slideshow that has not started).";
+        Load(path, 96, out string? problem); return problem;
     }
 }

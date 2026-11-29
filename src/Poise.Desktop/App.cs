@@ -224,6 +224,18 @@ public sealed class DesktopApp : Application
         string? misplaced = Panel.PlacementProblem(); Expect(misplaced == null, misplaced ?? "");
         Panel.Capture(Path.Combine(output, "main.png"));
         Panel.ShowDetail("backdrop"); await Task.Delay(200); Panel.Capture(Path.Combine(output, "backdrop.png"));
+        // A picture Windows cannot decode is reported on the backdrop's options page; a good one is not.
+        string look = Preferences.Look, picture = Preferences.Picture, broken = Path.Combine(output, "not-a-picture.png");
+        File.WriteAllText(broken, "This file has a picture's name but is not a picture.");
+        Preferences.Look = "Picture"; Preferences.Picture = broken; Panel.ShowDetail("backdrop"); await Pause();
+        Expect(Panel.PictureProblem.Contains("could not open this picture"), "a picture that cannot be decoded is reported on the backdrop page");
+        Preferences.Picture = Path.Combine(output, "missing.png"); Panel.ShowDetail("backdrop"); await Pause();
+        Expect(Panel.PictureProblem.Contains("no longer there"), "a picture file that has gone is reported");
+        Preferences.Picture = Path.Combine(output, "main.png"); Panel.ShowDetail("backdrop"); await Pause();
+        Expect(Panel.PictureProblem == "", "a picture that decodes is not reported");
+        Preferences.Look = "Mesh"; Preferences.Picture = broken; Panel.ShowDetail("backdrop"); await Pause();
+        Expect(Panel.PictureProblem == "", "nothing is reported while the backdrop is not using a picture");
+        Preferences.Look = look; Preferences.Picture = picture;
         // Back to the home view, then "Show all switches" and "Show less".
         Panel.ShowHome(); await Pause(); Expect(Panel.RowCount > 0, "the home view has rows after coming back from a detail view");
         Panel.ToggleAll(); await Task.Delay(200); Panel.Capture(Path.Combine(output, "main-all.png")); Expect(Panel.RowCount > 0, "Show all has rows");

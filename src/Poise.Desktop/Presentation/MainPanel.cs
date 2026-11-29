@@ -81,7 +81,7 @@ public sealed class MainPanel : Window
     }
     public void ShowHome()
     {
-        detail = null; body.Children.Clear(); rows.Clear();
+        detail = null; body.Children.Clear(); rows.Clear(); pictureProblem = null;
         counts = Ui.Text("", 11, true); recordCaption = Ui.Text("", 12, true); recordButton = Ui.Button("Start", app.ToggleRecording, true);
         var hero = new DockPanel();
         var texts = new StackPanel(); var h = Ui.Text("●  Recording Mode", 16); h.FontWeight = FontWeights.SemiBold; texts.Children.Add(h); texts.Children.Add(recordCaption);
@@ -168,7 +168,7 @@ public sealed class MainPanel : Window
     {
         // Pending changes can name things that are not switches here; those are handled in Settings.
         if (Catalog.Find(id) is not { } d) { ShowHome(); return; }
-        detail = id; body.Children.Clear(); rows.Clear();
+        detail = id; body.Children.Clear(); rows.Clear(); pictureProblem = null;
         body.Children.Add(Ui.Button("‹  Poise", ShowHome));
         var heading = new DockPanel { Margin = new Thickness(0, 18, 0, 8) }; heading.Children.Add(Ui.Icon(d, 44));
         var toggle = MakeToggle(id); DockPanel.SetDock(toggle, Dock.Right); heading.Children.Add(toggle); var title = Ui.Text(d.Name, 22); title.FontWeight = FontWeights.SemiBold; heading.Children.Add(title); body.Children.Add(heading);
@@ -238,18 +238,32 @@ public sealed class MainPanel : Window
         void Save() { app.SavePreferences(); app.RefreshOverlays(); }
         slider.LostMouseCapture += (_, _) => Save(); slider.KeyUp += (_, _) => Save(); body.Children.Add(slider);
     }
+    // Says why a chosen picture is not what the backdrop shows. Without it a picture Windows cannot decode
+    // silently became a gradient.
+    TextBlock? pictureProblem;
+    internal string PictureProblem => pictureProblem is { Visibility: Visibility.Visible } ? pictureProblem.Text : "";
+    bool CheckPicture()
+    {
+        if (pictureProblem == null) return true;
+        string? problem = BackdropPicture.Problem(app.Preferences);
+        pictureProblem.Text = problem == null ? "" : "The backdrop is using your colors instead of the picture. " + problem;
+        pictureProblem.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
+        return problem == null;
+    }
     void AddLooks()
     {
-        body.Children.Add(Ui.Choice(["Color", "Gradient", "Mesh", "Picture", "Wallpaper"], app.Preferences.Look, value => { app.Preferences.Look = value; app.SavePreferences(); RefreshBackdrop(); }));
+        pictureProblem = Ui.Text("", 12); pictureProblem.Margin = new Thickness(2, 8, 2, 4); body.Children.Add(pictureProblem);
+        body.Children.Add(Ui.Choice(["Color", "Gradient", "Mesh", "Picture", "Wallpaper"], app.Preferences.Look, value => { app.Preferences.Look = value; app.SavePreferences(); RefreshBackdrop(); CheckPicture(); }));
         var swatches = new WrapPanel { Margin = new Thickness(0, 10, 0, 10) };
         string[] colors = ["#5145AC", "#264C7E", "#258474", "#294B3F", "#A5545B", "#8E5AA7", "#E58C76", "#202229", "#D9CFB4", "#5F7794", "#B58A41", "#833F62", "#477B89", "#41723F"];
         foreach (string color in colors) { var b = Ui.Button("", () => { app.Preferences.Color = color; app.SavePreferences(); RefreshBackdrop(); }); b.Width = 43; b.Height = 32; b.Background = Ui.Brush(color); AutomationProperties.SetName(b, "Backdrop color " + color); swatches.Children.Add(b); }
         body.Children.Add(swatches);
         var edits = new WrapPanel(); var first = new TextBox { Text = app.Preferences.Color, Width = 120 }; var second = new TextBox { Text = app.Preferences.Color2, Width = 120 }; edits.Children.Add(first); edits.Children.Add(second);
         edits.Children.Add(Ui.Button("Set", () => { try { ColorConverter.ConvertFromString(first.Text); ColorConverter.ConvertFromString(second.Text); app.Preferences.Color = first.Text; app.Preferences.Color2 = second.Text; app.SavePreferences(); RefreshBackdrop(); } catch { app.Say(NoticeKind.Warning, "Enter colors such as #5145AC."); } })); body.Children.Add(edits);
-        body.Children.Add(Ui.Button("Choose picture…", () => { var dialog = new OpenFileDialog { Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*" }; if (Modal(() => dialog.ShowDialog(this)) == true) { app.Preferences.Picture = dialog.FileName; app.Preferences.Look = "Picture"; app.SavePreferences(); RefreshBackdrop(); } }));
+        body.Children.Add(Ui.Button("Choose picture…", () => { var dialog = new OpenFileDialog { Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*" }; if (Modal(() => dialog.ShowDialog(this)) == true) { app.Preferences.Picture = dialog.FileName; app.Preferences.Look = "Picture"; app.SavePreferences(); RefreshBackdrop(); if (!CheckPicture()) app.Say(NoticeKind.Warning, "That picture cannot be shown. See the note above the backdrop options."); } }));
         AddSlider("Direction", 0, 360, app.Preferences.Angle, v => app.Preferences.Angle = v);
         AddSlider("Picture blur", 0, 50, app.Preferences.Blur, v => app.Preferences.Blur = v);
+        CheckPicture();
     }
     void RefreshBackdrop()
     {
