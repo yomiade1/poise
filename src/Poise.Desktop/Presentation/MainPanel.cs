@@ -41,6 +41,7 @@ public sealed class MainPanel : Window
         scroll = new ScrollViewer { Content = center }; shell.Children.Add(scroll);
         Content = new Border { Child = shell, Background = (Brush)app.Resources["Background"], CornerRadius = new CornerRadius(18), BorderBrush = Ui.Brush("#42434F"), BorderThickness = new Thickness(1) };
         ((Border)Content).SetResourceReference(Border.BackgroundProperty, "Background");
+        counts = Ui.Text("", 11, true); recordCaption = Ui.Text("", 12, true); recordButton = Ui.Button("Start", app.ToggleRecording, true);
         app.Updated += Refresh;
         Deactivated += (_, _) => { if (!OwnedWindows.Cast<Window>().Any(w => w.IsVisible)) Hide(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { if (detail != null) ShowHome(); else Hide(); e.Handled = true; } };
@@ -59,7 +60,6 @@ public sealed class MainPanel : Window
     public void ShowHome()
     {
         detail = null; body.Children.Clear(); rows.Clear();
-        counts = Ui.Text("", 11, true); recordCaption = Ui.Text("", 12, true); recordButton = Ui.Button("Start", app.ToggleRecording, true);
         var hero = new DockPanel();
         var texts = new StackPanel(); var h = Ui.Text("●  Recording Mode", 16); h.FontWeight = FontWeights.SemiBold; texts.Children.Add(h); texts.Children.Add(recordCaption);
         DockPanel.SetDock(recordButton, Dock.Right); hero.Children.Add(recordButton);
