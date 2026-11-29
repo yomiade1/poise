@@ -487,6 +487,21 @@ try
         var problems = Contrast.Problems(theme, colours);
         Check(problems.Count == 0 && colours.Count == Contrast.Tokens.Length && System.Text.RegularExpressions.Regex.Matches(xaml, "x:Key=").Count == colours.Count, theme + " theme colours: " + (problems.Count == 0 ? "every token is defined once as an opaque colour" : string.Join("; ", problems)));
     }
+    // 0.4.0. Files written by 0.3.0 are read as they are: nothing is rewritten, nothing is backed up, nothing is lost.
+    // The new shell lists five of these switches as Windows-managed shortcuts and tightens shortcuts, but what is on disk stays.
+    var f3 = new FileStore(Path.Combine(root, "fixture-0.3.0"));
+    foreach (string file in new[] { "preferences.json", "journal.json" }) File.Copy(Path.Combine(fixtures, "0.3.0", file), f3.PathOf(file));
+    byte[] p3 = File.ReadAllBytes(f3.PathOf("preferences.json")), j3 = File.ReadAllBytes(f3.PathOf("journal.json"));
+    var pref3 = Schema.LoadPreferences(f3, out string? notice3);
+    Check(notice3 == null && File.ReadAllBytes(f3.PathOf("preferences.json")).SequenceEqual(p3) && Directory.GetFiles(f3.Root).Length == 2, "0.3.0 settings load without being rewritten or backed up");
+    Check(pref3.Version == Schema.Current && pref3.Layout == "Tiles" && pref3.Theme == "System" && pref3.UsageOrder && !pref3.Countdown && pref3.RecordingMinutes == 90 && pref3.WelcomeDone && pref3.Look == "Gradient" && pref3.Color == "#264C7E" && pref3.Color2 == "#6EC9EF" && pref3.SpotlightShape == "Band" && pref3.SpotlightSize == 220 && pref3.Dim == 0.5 && pref3.Blur == 20 && pref3.Angle == 135 && pref3.RecordingResolution == "1920 × 1080", "0.3.0 settings keep every value");
+    Check(pref3.Order.Count == 16 && pref3.Order[0] == "keepAwake" && pref3.Order.Contains("trayIcons") && pref3.Recording.SequenceEqual(["desktopIcons", "backdrop", "keepAwake", "microphone", "doNotDisturb"]) && pref3.KeptApps.SequenceEqual(["obs64", "Teams", "POWERPNT"]) && pref3.Uses["keepAwake"] == 12 && pref3.Minutes["microphone"] == 30, "0.3.0 order, Recording Mode members, kept apps, use counts and durations are kept, including entries for what Windows manages");
+    Check(pref3.Shelves["keyboardLock"] == "Under Show all" && pref3.Shelves["spotlight"] == "Hidden" && pref3.Shelves["nightLight"] == "Hidden" && pref3.Shelves.Count == 4 && Preferences.ShelfNames.SequenceEqual(["Shown", "Under Show all", "Hidden"]), "0.3.0 shelves keep their stored names; only what the screen calls them changed");
+    Check(pref3.Hotkeys.Count == 5 && pref3.Hotkeys["taskbar"] == "Alt+T" && pref3.Hotkeys["trayIcons"] == "Ctrl+Alt+I" && Commands.HotkeyProblem(pref3.Hotkeys["taskbar"])!.Contains("menus") && Commands.HotkeyProblem(pref3.Hotkeys["microphone"]) == null && Commands.HotkeyAction("taskbar") == "Hide Taskbar", "a 0.3.0 shortcut the new rule refuses stays in the file and is reported by name, not dropped");
+    var journal3 = Schema.LoadJournal(f3);
+    Check(File.ReadAllBytes(f3.PathOf("journal.json")).SequenceEqual(j3) && Directory.GetFiles(f3.Root).Length == 2 && journal3.Recording && journal3.Entries.Count == 2 && journal3.Entries[0].Switch == "taskbar" && journal3.Entries[0].Owner == "recording" && journal3.Entries[1].Error == "A microphone Poise muted is disconnected." && journal3.Entries[1].Deadline == new DateTimeOffset(2026, 11, 29, 8, 30, 0, TimeSpan.Zero) && journal3.Entries[1].Before.Identity.Contains('|'), "a 0.3.0 journal with pending changes loads without being rewritten");
+    var rows3 = journal3.Entries.Select(e => SwitchCaption.Describe(Result<Snapshot>.Success(e.After), e, new DateTimeOffset(2026, 11, 29, 8, 10, 0, TimeSpan.Zero))).ToArray();
+    Check(rows3.SequenceEqual(["On · Recording Mode", "Needs restoring"]), "and its pending changes read correctly in the new captions");
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement, sign-in recovery, flyout captions and theme contrast.");
 }
 finally { Directory.Delete(root, true); }

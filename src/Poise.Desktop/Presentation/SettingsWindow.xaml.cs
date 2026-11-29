@@ -74,7 +74,7 @@ public partial class SettingsWindow : Window
         bool narrow = (ActualWidth > 0 ? ActualWidth : Width) < NarrowBelow;
         view.Narrow = narrow;
         DockPanel.SetDock(NavPane, narrow ? Dock.Top : Dock.Left);
-        NavPane.Width = narrow ? double.NaN : 224;
+        NavPane.Width = narrow ? double.NaN : 244;
         NavPane.BorderThickness = narrow ? new Thickness(0, 0, 0, 1) : new Thickness(0, 0, 1, 0);
         NavPane.Padding = narrow ? new Thickness(8, 10, 4, 4) : new Thickness(12, 18, 8, 8);
         PageHost.Margin = narrow ? new Thickness(16, 16, 8, 20) : new Thickness(28, 22, 18, 24);

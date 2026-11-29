@@ -161,7 +161,9 @@ internal static class Inspect
     public static void Capture(Window window, string path)
     {
         window.UpdateLayout();
-        int width = Math.Max(1, (int)Math.Ceiling(window.ActualWidth)), height = Math.Max(1, (int)Math.Ceiling(window.ActualHeight));
+        // The window's own size includes its title bar and frame, which WPF does not draw; its content's does not.
+        var inside = window.Content as FrameworkElement is { ActualWidth: > 0, ActualHeight: > 0 } content ? content : window;
+        int width = Math.Max(1, (int)Math.Ceiling(inside.ActualWidth)), height = Math.Max(1, (int)Math.Ceiling(inside.ActualHeight));
         var ground = new DrawingVisual();
         using (var dc = ground.RenderOpen()) dc.DrawRectangle(new SolidColorBrush(Skin.Of("Bg")), null, new Rect(0, 0, width, height));
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(ground); bitmap.Render(window);

@@ -1,0 +1,47 @@
+{
+  "Version": 1,
+  "Identifiers": 2,
+  "Recording": true,
+  "RecordingEnd": "2026-11-29T09:30:00+00:00",
+  "RecordingStart": "2026-11-29T08:00:00+00:00",
+  "Entries": [
+    {
+      "Token": "11111111-2222-3333-4444-555555555555",
+      "Switch": "taskbar",
+      "Owner": "recording",
+      "Before": {
+        "Identity": "windows-taskbar-state",
+        "Value": "2",
+        "On": false
+      },
+      "After": {
+        "Identity": "windows-taskbar-state",
+        "Value": "3",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T08:00:01+00:00",
+      "Error": null
+    },
+    {
+      "Token": "66666666-7777-8888-9999-aaaaaaaaaaaa",
+      "Switch": "microphone",
+      "Owner": "manual",
+      "Before": {
+        "Identity": "{0.0.1.00000000}.{mic-a}|{0.0.1.00000000}.{mic-b}",
+        "Value": "00",
+        "On": false
+      },
+      "After": {
+        "Identity": "{0.0.1.00000000}.{mic-a}|{0.0.1.00000000}.{mic-b}",
+        "Value": "11",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": "2026-11-29T08:30:00+00:00",
+      "Created": "2026-11-29T08:00:02+00:00",
+      "Error": "A microphone Poise muted is disconnected."
+    }
+  ]
+}

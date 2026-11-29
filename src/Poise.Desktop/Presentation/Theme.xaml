@@ -5,6 +5,9 @@
        Interactive boundaries use Ctl (3:1 on every surface); Line is for cards and separators only. -->
   <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
   <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas</FontFamily>
+  <Style TargetType="p:Icon">
+    <Setter Property="FontSize" Value="16"/><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextAlignment" Value="Center"/>
+  </Style>
   <p:VisConverter x:Key="Vis"/>
   <p:NullIfEmptyConverter x:Key="Tip"/>
 

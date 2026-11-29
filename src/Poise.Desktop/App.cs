@@ -598,7 +598,8 @@ public sealed class DesktopApp : Application
         // The screen saver is something to start, not something that is on or off.
         if (SwitchLook.Of(id).Kind == SwitchKind.Action) { StartScreenSaver(); return; }
         var read = Coordinator.Read(id);
-        if (!read.Ok) { Flyout.ShowDetail(id); return; }
+        // A switch that cannot be used says why on its options page; from a shortcut, that means opening the flyout there.
+        if (!read.Ok) { Flyout.ShowDetail(id); if (!Flyout.IsVisible && !unattended) Flyout.ShowAtTray(); return; }
         bool on = !read.Value!.On;
         // An until time chosen while the switch was off applies to this one change, then is forgotten.
         DateTimeOffset? end = on && nextUntil.Remove(id, out var chosen) && chosen > DateTimeOffset.Now ? chosen : null;

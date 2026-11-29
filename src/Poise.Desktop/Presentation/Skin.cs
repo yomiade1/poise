@@ -67,8 +67,9 @@ public sealed class Icon : TextBlock
     static readonly FontFamily Family = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     public Icon()
     {
-        FontFamily = Family; FontSize = 16; TextWrapping = TextWrapping.NoWrap; IsHitTestVisible = false; Focusable = false;
-        HorizontalAlignment = HorizontalAlignment.Center; VerticalAlignment = VerticalAlignment.Center; TextAlignment = TextAlignment.Center;
+        // Only what no use ever changes is set here. Size and alignment come from the implicit style in Theme.xaml:
+        // a value set here would be a local value, which outranks what a template says for its own elements.
+        FontFamily = Family; TextWrapping = TextWrapping.NoWrap; IsHitTestVisible = false; Focusable = false;
     }
     protected override AutomationPeer? OnCreateAutomationPeer() => null;
 }

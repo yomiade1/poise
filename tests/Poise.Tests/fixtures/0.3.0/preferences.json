@@ -1,0 +1,71 @@
+{
+  "Version": 2,
+  "Layout": "Tiles",
+  "Theme": "System",
+  "UsageOrder": true,
+  "Countdown": false,
+  "RecordingMinutes": 90,
+  "Recording": [
+    "desktopIcons",
+    "backdrop",
+    "keepAwake",
+    "microphone",
+    "doNotDisturb"
+  ],
+  "Order": [
+    "keepAwake",
+    "darkMode",
+    "taskbar",
+    "desktopIcons",
+    "doNotDisturb",
+    "otherApps",
+    "alertSounds",
+    "microphone",
+    "backdrop",
+    "spotlight",
+    "keyboardLock",
+    "screenSaver",
+    "headphones",
+    "trayIcons",
+    "nightLight",
+    "adaptiveColor"
+  ],
+  "Shelves": {
+    "keyboardLock": "Under Show all",
+    "spotlight": "Hidden",
+    "nightLight": "Hidden",
+    "darkMode": "Shown"
+  },
+  "Uses": {
+    "keepAwake": 12,
+    "microphone": 5,
+    "taskbar": 1
+  },
+  "Minutes": {
+    "keepAwake": 120,
+    "microphone": 30
+  },
+  "Hotkeys": {
+    "recording": "Ctrl\u002BAlt\u002BR",
+    "panel": "Ctrl\u002BAlt\u002BL",
+    "taskbar": "Alt\u002BT",
+    "microphone": "Ctrl\u002BShift\u002BF9",
+    "trayIcons": "Ctrl\u002BAlt\u002BI"
+  },
+  "KeptApps": [
+    "obs64",
+    "Teams",
+    "POWERPNT"
+  ],
+  "Look": "Gradient",
+  "Color": "#264C7E",
+  "Color2": "#6EC9EF",
+  "Picture": "",
+  "Blur": 20,
+  "Angle": 135,
+  "SpotlightShape": "Band",
+  "SpotlightSize": 220,
+  "Dim": 0.5,
+  "WelcomeDone": true,
+  "RecordingResolution": "1920 \u00D7 1080"
+}

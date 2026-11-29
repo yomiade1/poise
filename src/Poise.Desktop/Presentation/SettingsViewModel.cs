@@ -225,7 +225,7 @@ public sealed class SettingsViewModel : Observable
     public event Action? Said;
     // Below about 720 units of width the navigation moves above the page and its items wrap.
     public bool Narrow { get => narrow; set { if (Set(ref narrow, value)) Raise(nameof(NavItemWidth)); } }
-    public double NavItemWidth => narrow ? double.NaN : 192;
+    public double NavItemWidth => narrow ? double.NaN : 220;
     public ICommand OpenFlyout { get; }
     // Called once a second with the app's own tick: Recording Mode can start or stop, and changes can be restored, from elsewhere.
     public void Tick()
