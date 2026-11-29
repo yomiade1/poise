@@ -18,7 +18,14 @@ public sealed class SettingsWindow : Window
     string page = "General";
     public SettingsWindow(DesktopApp app)
     {
-        this.app = app; Title = "Poise Settings"; Width = 840; Height = 700; MinWidth = 680; MinHeight = 500;
+        this.app = app; Title = "Poise Settings";
+        // 840 x 700 where there is room. On a small or heavily scaled display (1366 x 768 at 125% has 614 units of
+        // height) the window opens no larger than the work area, so its title bar is always reachable.
+        var (work, scale) = Native.MonitorAtCursor();
+        var (width, height) = Placement.Fit(840, 700, work, scale);
+        Width = width; Height = height; MinWidth = Math.Min(680, width); MinHeight = Math.Min(360, height);
+        // WPF centres using the scale it started with, which can be another monitor's. Check the result.
+        Loaded += (_, _) => KeepInWorkArea();
         SetResourceReference(BackgroundProperty, "Background"); SetResourceReference(ForegroundProperty, "Text");
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var grid = new Grid(); grid.ColumnDefinitions.Add(new() { Width = new GridLength(190) }); grid.ColumnDefinitions.Add(new());
@@ -29,6 +36,18 @@ public sealed class SettingsWindow : Window
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
     }
     public void Capture(string path) => Ui.Capture(this, path);
+    void KeepInWorkArea()
+    {
+        nint handle = new System.Windows.Interop.WindowInteropHelper(this).Handle; if (handle == 0) return;
+        var now = Native.Bounds(handle); var inside = Placement.Into(now, Native.MonitorOf(handle).Work);
+        if (inside != now) Native.SetWindowPos(handle, 0, inside.Left, inside.Top, inside.Width, inside.Height, 0x4 | 0x10);
+    }
+    // For the smoke walk: null when the whole window is inside its monitor's work area.
+    internal string? PlacementProblem()
+    {
+        nint handle = new System.Windows.Interop.WindowInteropHelper(this).Handle; var now = Native.Bounds(handle); var work = Native.MonitorOf(handle).Work;
+        return Placement.Into(now, work) == now ? null : $"Settings is at {now}, outside the work area {work}";
+    }
     // For the smoke walk: whether the current page offers a button with this accessible name.
     internal bool HasButton(string name) => Ui.Descendants<Button>(content).Any(b => AutomationProperties.GetName(b) == name);
     void Text(string value, bool muted = true) { var t = Ui.Text(value, 13, muted); t.Margin = new Thickness(2, 4, 2, 12); content.Children.Add(t); }

@@ -54,11 +54,24 @@ public sealed class MainPanel : Window
     {
         // Ask for the PC's current state before showing it, but never wait long for Windows on this thread.
         if (!IsVisible) app.RefreshStates(queue: true).Wait(150);
-        var screen = Forms.Screen.FromPoint(Forms.Cursor.Position); var area = screen.WorkingArea;
-        Height = Math.Min(730, area.Height * 0.88); Show();
-        var source = PresentationSource.FromVisual(this); var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
-        var topLeft = transform.Transform(new System.Windows.Point(area.Left, area.Top)); var bottomRight = transform.Transform(new System.Windows.Point(area.Right, area.Bottom));
-        Height = Math.Min(730, bottomRight.Y - topLeft.Y - 24); Left = bottomRight.X - Width - 12; Top = bottomRight.Y - Height - 12; Activate(); Refresh();
+        // Size and position come from the monitor the flyout is going to (the one with the pointer), in that
+        // monitor's pixels. Using this window's current scale would be the scale of wherever it was last shown.
+        var (work, scale) = Native.MonitorAtCursor();
+        var (bounds, height) = Placement.Flyout(work, scale, Width, 730, MinHeight);
+        nint handle = new WindowInteropHelper(this).EnsureHandle();
+        // Move first, without resizing, so that Windows and WPF switch this window to the new monitor's scale
+        // before any size is applied. Then set the final rectangle, which is now in the right pixels.
+        Native.SetWindowPos(handle, 0, bounds.Left, bounds.Top, 0, 0, 0x1 | 0x4 | 0x10);
+        Height = height; Show();
+        Native.SetWindowPos(handle, 0, bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0x4 | 0x10);
+        Activate(); Refresh();
+    }
+    // For the smoke walk: null when the flyout is where Placement says it belongs on the pointer's monitor.
+    internal string? PlacementProblem()
+    {
+        var (work, scale) = Native.MonitorAtCursor(); var want = Placement.Flyout(work, scale, 430, 730, MinHeight).Bounds; var got = Native.Bounds(new WindowInteropHelper(this).Handle);
+        bool close = Math.Abs(got.Left - want.Left) <= 2 && Math.Abs(got.Top - want.Top) <= 2 && Math.Abs(got.Width - want.Width) <= 2 && Math.Abs(got.Height - want.Height) <= 2;
+        return close ? null : $"the flyout is at {got} but belongs at {want} (work area {work}, scale {scale})";
     }
     public void ShowHome()
     {

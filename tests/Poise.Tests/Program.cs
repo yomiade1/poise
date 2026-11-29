@@ -426,6 +426,18 @@ try
     Check(noted.StartRecording() == null && noted.TakeNote() == apps.Note && plain.State.On, "Recording Mode passes on notes from its switches and reports success");
     Check(noted.StopRecording() == null && noted.TakeNote() == null && !apps.State.On, "restoring adds no note"); apps.Note = null;
     Check(noted.Set("otherApps", true) == null && noted.TakeNote() == null, "no note when nothing was left out"); noted.RestoreAll();
+
+    // B7. The flyout is placed with the scale of the monitor it is going to, in that monitor's pixels.
+    Check(Placement.Flyout(new(0, 0, 1920, 1040), 1.0) == (new PixelRect(1478, 298, 430, 730), 730.0), "at 100% the flyout sits where it always did: 12 units in from the bottom-right of the work area");
+    Check(Placement.Flyout(new(2560, 0, 3840, 2100), 1.5) == (new PixelRect(5737, 987, 645, 1095), 730.0), "on a 150% monitor to the right it is the same size in units and larger in pixels");
+    Check(Placement.Flyout(new(-1920, 200, 1920, 1040), 1.0).Bounds == new PixelRect(-442, 498, 430, 730) && Placement.Flyout(new(0, 0, 3840, 2100), 2.0).Bounds == new PixelRect(2956, 616, 860, 1460), "monitors left of the primary one and at 200% are handled");
+    var small = Placement.Flyout(new(0, 0, 1366, 720), 1.25);
+    Check(small.Height == 552 && small.Bounds == new PixelRect(813, 15, 538, 690), "on a small screen the flyout is as tall as the work area allows, with its margin");
+    var tiny = Placement.Flyout(new(0, 0, 400, 300), 1.0);
+    Check(tiny.Bounds == new PixelRect(0, 0, 400, 300) && tiny.Height == 300 && Placement.Flyout(new(0, 0, 1920, 1040), 0).Bounds == Placement.Flyout(new(0, 0, 1920, 1040), 1).Bounds, "a work area smaller than the flyout, or an unknown scale, still gives a rectangle inside it");
+    // B6. Settings opens no larger than the work area, and a window is never left outside it.
+    Check(Placement.Fit(840, 700, new(0, 0, 1366, 720), 1.25) == (840.0, 544.0) && Placement.Fit(840, 700, new(0, 0, 1920, 1040), 1.0) == (840.0, 700.0) && Placement.Fit(840, 700, new(0, 0, 1024, 728), 1.5) is { Width: < 683, Height: < 486 }, "Settings fits 1366x768 at 125%, keeps its size where there is room, and shrinks both ways when it must");
+    Check(Placement.Into(new(-100, -40, 840, 700), new(0, 0, 1366, 720)) == new PixelRect(0, 0, 840, 700) && Placement.Into(new(900, 300, 1050, 875), new(0, 0, 1366, 720)) == new PixelRect(316, 0, 1050, 720) && Placement.Into(new(100, 100, 400, 300), new(0, 0, 1366, 720)) == new PixelRect(100, 100, 400, 300), "a window outside the work area is brought inside, and one already inside is not moved");
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }

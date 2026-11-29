@@ -202,6 +202,7 @@ public sealed class DesktopApp : Application
         static Task Pause() => Task.Delay(60);
         Directory.CreateDirectory(output);
         Panel.ShowAtTray(); await Task.Delay(700);
+        string? misplaced = Panel.PlacementProblem(); Expect(misplaced == null, misplaced ?? "");
         Panel.Capture(Path.Combine(output, "main.png"));
         Panel.ShowDetail("backdrop"); await Task.Delay(200); Panel.Capture(Path.Combine(output, "backdrop.png"));
         // Back to the home view, then "Show all switches" and "Show less".
@@ -227,6 +228,7 @@ public sealed class DesktopApp : Application
         // A pending change this version does not know: listed with Forget, never opened as a switch, forgettable by any spelling.
         Coordinator.Journal.Entries.Add(new JournalEntry { Switch = "retiredSwitch", Phase = "applied", Error = "This version of Poise cannot restore this change." });
         OpenSettings("General"); await Task.Delay(200);
+        string? outside = Settings!.PlacementProblem(); Expect(outside == null, outside ?? "");
         Expect(Settings!.HasButton("Forget retiredSwitch") && Settings.HasButton("Try again retiredSwitch"), "Settings offers Try again and Forget for an unknown pending change");
         Panel.ShowDetail("retiredSwitch"); await Pause();
         using (var forgot = JsonDocument.Parse(Execute(["--command", "forget", "RETIREDSWITCH"])))

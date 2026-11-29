@@ -45,6 +45,23 @@ internal static class Native
     [DllImport("kernel32.dll")] internal static extern bool CloseHandle(nint handle);
     [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] internal static extern bool IsHungAppWindow(nint hwnd);
+    [DllImport("user32.dll")] static extern nint MonitorFromPoint(Point point, uint flags);
+    [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+    [DllImport("shcore.dll")] static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+    [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public uint Size; public Rect Monitor, Work; public uint Flags; }
+    // The work area, in pixels, and the scale of one monitor. The scale is that monitor's own, whatever monitor
+    // the asking window is on.
+    static (PixelRect Work, double Scale) Monitor(nint monitor)
+    {
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == 0 || !GetMonitorInfo(monitor, ref info)) throw new InvalidOperationException("The display Poise should open on could not be read.");
+        double scale = GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
+        return (new(info.Work.Left, info.Work.Top, info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top), scale);
+    }
+    internal static (PixelRect Work, double Scale) MonitorAtCursor() { GetCursorPos(out var at); return Monitor(MonitorFromPoint(at, 2)); }
+    internal static (PixelRect Work, double Scale) MonitorOf(nint hwnd) => Monitor(MonitorFromWindow(hwnd, 2));
+    internal static PixelRect Bounds(nint hwnd) { GetWindowRect(hwnd, out var r); return new(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top); }
     [DllImport("kernel32.dll", SetLastError = true)] static extern nint OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(nint process, uint access, out nint token);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(nint token, int kind, out int value, int size, out int needed);
