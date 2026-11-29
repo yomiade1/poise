@@ -71,7 +71,7 @@ internal sealed class PowerAdapter() : Adapter("keepAwake"), IDisposable
     {
         if (!state.On) { Dispose(); return; }
         if (handle != 0) return;
-        nint text = Marshal.StringToHGlobalUni("Poise: Keep Awake");
+        nint text = Marshal.StringToHGlobalUni(T.S("Adapter.KeepAwake.Reason"));
         try
         {
             var reason = new Native.ReasonContext { Version = 0, Flags = 1, Reason = text };
@@ -91,7 +91,7 @@ internal sealed class PowerAdapter() : Adapter("keepAwake"), IDisposable
 // replaced as a whole, so the background reader may call it while the UI thread prepares or writes.
 internal sealed class TaskbarAdapter() : Adapter("taskbar"), IBackgroundRead
 {
-    protected override Snapshot Observe() { if (Native.FindWindow("Shell_TrayWnd", null) == 0) throw new InvalidOperationException("The Windows taskbar is unavailable in this desktop session."); var bar = Native.Bar(); var flags = (long)Native.SHAppBarMessage(4, ref bar); return new("windows-taskbar-state", flags.ToString(), (flags & 1) != 0); }
+    protected override Snapshot Observe() { if (Native.FindWindow("Shell_TrayWnd", null) == 0) throw new InvalidOperationException(T.S("Adapter.Taskbar.Unavailable")); var bar = Native.Bar(); var flags = (long)Native.SHAppBarMessage(4, ref bar); return new("windows-taskbar-state", flags.ToString(), (flags & 1) != 0); }
     public override Result<Change> Prepare(bool on) => Guard(() => { var b = Observe(); long value = long.Parse(b.Value); var a = new Snapshot(b.Identity, (on ? value | 1 : value & ~1L).ToString(), on); return new Change(b, a); });
     protected override void Apply(Snapshot target) { var b = Native.Bar(); b.Param = (nint)long.Parse(target.Value); Native.SHAppBarMessage(10, ref b); }
 }
@@ -101,7 +101,7 @@ internal sealed class DesktopIconsAdapter() : Adapter("desktopIcons"), ITargeted
     {
         nint view = 0;
         Native.EnumWindows((w, _) => { var def = Native.FindWindowEx(w, 0, "SHELLDLL_DefView", null); if (def != 0) view = Native.FindWindowEx(def, 0, "SysListView32", null); return view == 0; }, 0);
-        if (view == 0) throw new InvalidOperationException("Windows desktop icon view is unavailable. Explorer may be restarting.");
+        if (view == 0) throw new InvalidOperationException(T.S("Adapter.DesktopIcons.ViewUnavailable"));
         return view;
     }
     protected override Snapshot Observe() { nint w = View(); bool hidden = !Native.IsWindowVisible(w); return new(Native.Identity(w), hidden ? "1" : "0", hidden); }
@@ -111,12 +111,12 @@ internal sealed class DesktopIconsAdapter() : Adapter("desktopIcons"), ITargeted
     {
         string[] parts = before.Identity.Split(':');
         if (parts.Length == 3 && long.TryParse(parts[0], out long handle) && Native.Matches((nint)handle, before.Identity) == false)
-            return Result<Snapshot>.Fail(FailureKind.Gone, "The desktop icon window Poise hid no longer exists.");
+            return Result<Snapshot>.Fail(FailureKind.Gone, T.S("Adapter.DesktopIcons.Gone"));
         return Read();
     }
     protected override void Apply(Snapshot target)
     {
-        nint w = View(); if (Native.Identity(w) != target.Identity) throw new InvalidOperationException("Explorer desktop identity changed. No new window was modified.");
+        nint w = View(); if (Native.Identity(w) != target.Identity) throw new InvalidOperationException(T.S("Adapter.DesktopIcons.IdentityChanged"));
         Native.ShowWindow(w, target.On ? 0 : 5);
     }
 }
@@ -127,7 +127,7 @@ internal sealed class ThemeAdapter() : Adapter("darkMode"), IBackgroundRead
     protected override Snapshot Observe()
     {
         using var key = Registry.CurrentUser.OpenSubKey(Key);
-        int?[] values = Names.Select(n => key?.GetValue(n) switch { null => (int?)null, int i => i, _ => throw new InvalidOperationException("Windows theme settings have an unsupported value type. They were preserved.") }).ToArray();
+        int?[] values = Names.Select(n => key?.GetValue(n) switch { null => (int?)null, int i => i, _ => throw new InvalidOperationException(T.S("Adapter.Theme.UnsupportedValue")) }).ToArray();
         return new("HKCU-theme", JsonSerializer.Serialize(values), values.All(v => v == 0));
     }
     public override Result<Change> Prepare(bool on) => Guard(() => { var b = Observe(); return new Change(b, b.On == on ? b : new(b.Identity, JsonSerializer.Serialize(new[] { on ? 0 : 1, on ? 0 : 1 }), on)); });
@@ -148,7 +148,6 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
     // as administrator, and a window that is not responding would not act on the request in time; waiting for
     // either only stalled the flyout for a second and then reported a failure.
     public string? Note { get; private set; }
-    static string Count(int n, string one, string many) => n == 1 ? one : $"{n} {many}";
 
     // What Poise minimized, and whether that is in effect. Replaced as a whole and never edited in place,
     // so a read on the background thread always sees one consistent pair.
@@ -189,10 +188,7 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
                 found.Add(new(w.ToInt64(), Native.Identity(w), false)); } catch (Exception ex) when (ex is Win32Exception or ArgumentException or InvalidOperationException) { }
             return true;
         }, 0);
-        var left = new List<string>();
-        if (elevated > 0) left.Add(Count(elevated, "One window that runs as administrator was left as it is", "windows that run as administrator were left as they are") + ". Poise can only minimize those when it is itself run as administrator.");
-        if (busy > 0) left.Add(Count(busy, "One window that is not responding was left as it is", "windows that are not responding were left as they are") + ".");
-        Note = left.Count == 0 ? null : string.Join(" ", left);
+        Note = elevated + busy == 0 ? null : LinkText.Sentences(elevated > 0 ? T.N("Adapter.OtherApps.Elevated", elevated) : "", busy > 0 ? T.N("Adapter.OtherApps.Busy", busy) : "");
         held = new(found, false);
         var before = Observe();
         return new Change(before, new(before.Identity, JsonSerializer.Serialize(found.Select(t => t with { Minimized = true }).ToArray()), found.Count > 0));
@@ -211,7 +207,7 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
     protected override void Apply(Snapshot state)
     {
         var rows = JsonSerializer.Deserialize<List<WindowState>>(state.Value)!;
-        if (rows.Any(r => Matches(r) == null)) throw new InvalidOperationException("An app window's identity could not be read. No windows were changed.");
+        if (rows.Any(r => Matches(r) == null)) throw new InvalidOperationException(T.S("Adapter.OtherApps.IdentityUnread"));
         var live = rows.Where(r => Matches(r) == true).ToList();
         // SW_SHOWMINNOACTIVE leaves focus where it is; SW_SHOWNOACTIVATE brings a window back at its last size.
         foreach (var row in live) Native.ShowWindowAsync((nint)row.Handle, row.Minimized ? 7 : 4);
@@ -228,11 +224,11 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
             // A window whose identity cannot be checked right now stays pending.
             bool? same = Matches(row);
             if (same == false) continue;
-            if (same == null) throw new InvalidOperationException("A window's identity could not be checked. Restoration remains pending.");
+            if (same == null) throw new InvalidOperationException(T.S("Adapter.OtherApps.IdentityUnchecked"));
             if (Native.IsIconic((nint)row.Handle) && !row.Minimized) { Native.ShowWindowAsync((nint)row.Handle, 4); restore.Add(row); }
         }
         Settle(restore);
-        if (restore.Any(r => Matches(r) == true && Native.IsIconic((nint)r.Handle))) throw new InvalidOperationException("A window did not restore. It may be busy; retry Restore Everything.");
+        if (restore.Any(r => Matches(r) == true && Native.IsIconic((nint)r.Handle))) throw new InvalidOperationException(T.S("Adapter.OtherApps.DidNotRestore"));
         held = new([], false); return true;
     });
 }

@@ -45,7 +45,7 @@ internal sealed class KeyboardLockAdapter : Adapter, IDisposable
             Native.UnhookWindowsHookEx(h); Volatile.Write(ref hook, 0);
         }) { IsBackground = true, Name = "Poise keyboard lock" };
         thread.Start();
-        if (!ready.Wait(5000)) throw new InvalidOperationException("The keyboard lock did not start.");
+        if (!ready.Wait(5000)) throw new InvalidOperationException(T.S("Adapter.KeyboardLock.DidNotStart"));
         if (hook == 0) { thread.Join(1000); thread = null; throw new Win32Exception(error); }
     }
     // Runs on the hook thread only.
@@ -74,7 +74,7 @@ internal sealed class KeyboardLockAdapter : Adapter, IDisposable
     public void Dispose()
     {
         var t = thread; thread = null;
-        if (t != null) { Native.PostThreadMessage(hookThread, 0x12, 0, 0); if (!t.Join(2000)) throw new InvalidOperationException("The keyboard lock did not stop. Press Esc five times."); }
+        if (t != null) { Native.PostThreadMessage(hookThread, 0x12, 0, 0); if (!t.Join(2000)) throw new InvalidOperationException(T.S("Adapter.KeyboardLock.DidNotStop")); }
         var old = hud; hud = null; old?.Close();
     }
 }

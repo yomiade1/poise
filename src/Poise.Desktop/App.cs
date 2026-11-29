@@ -51,19 +51,21 @@ public sealed partial class DesktopApp : Application
         LastToast = text; Log.Write("shown outside the flyout: " + text);
         if (!Watched) return;
         var failed = Coordinator.Journal.Entries.Where(e => e.Error != null && text.Contains(e.Error)).Select(e => e.Switch).Distinct().ToList();
-        if (failed.Count > 0) Hud.Problem(failed.Count == 1 ? $"{PendingText.Name(failed[0])} could not be restored" : $"{failed.Count} changes could not be restored", text, RetryFailed, () => OpenSettings("General"), null);
-        else Hud.Problem(kind == NoticeKind.Error ? "Poise needs your attention" : "Poise", text, null, Flyout.ShowAtTray, NoticeBoard.Attention);
+        if (failed.Count > 0) Hud.Problem(NotRestoredTitle(failed), text, RetryFailed, () => OpenSettings("General"), null);
+        else Hud.Problem(kind == NoticeKind.Error ? T.S("App.Problem.Attention") : "Poise", text, null, Flyout.ShowAtTray, NoticeBoard.Attention);
     }
+    // The title of the card: the one change by name, or how many.
+    static string NotRestoredTitle(List<string> failed) => failed.Count == 1 ? T.F("App.Problem.OneNotRestored", PendingText.Name(failed[0])) : T.N("App.Problem.NotRestored", failed.Count);
     // Tries again to restore everything that is marked as failed. What still fails is said on the card.
     void RetryFailed()
     {
         if (closing) return;
         var errors = new List<string>();
         foreach (string id in Coordinator.Journal.Entries.Where(e => e.Error != null).Select(e => e.Switch).Distinct().ToArray()) if (Coordinator.Retry(id) is string error) errors.Add(error);
-        if (errors.Count == 0) { Hud.DismissProblem(); notices.Dismiss(); Say(NoticeKind.Success, "Restored."); Confirm(new Confirmation("Restored", "Everything is back as it was.", "", false)); return; }
+        if (errors.Count == 0) { Hud.DismissProblem(); notices.Dismiss(); Say(NoticeKind.Success, T.S("App.Retry.Restored")); Confirm(new Confirmation(T.S("App.Retry.Title"), T.S("App.Retry.Detail"), "", false)); return; }
         string text = string.Join("\n", errors); LastToast = text;
         var failed = Coordinator.Journal.Entries.Where(e => e.Error != null).Select(e => e.Switch).Distinct().ToList();
-        Hud.Problem(failed.Count == 1 ? $"{PendingText.Name(failed[0])} could not be restored" : $"{failed.Count} changes could not be restored", text, RetryFailed, () => OpenSettings("General"), null);
+        Hud.Problem(NotRestoredTitle(failed), text, RetryFailed, () => OpenSettings("General"), null);
         Updated?.Invoke();
     }
     // A brief confirmation, when the user wants them and is not already looking at the flyout, which shows the same thing.
@@ -143,7 +145,7 @@ public sealed partial class DesktopApp : Application
         catch (Exception ex)
         {
             Log.Write("startup failed: " + ex);
-            string message = ex.Message + "\nExisting settings and restoration records have been preserved.";
+            string message = T.F("App.Startup.Failed", ex.Message);
             if (automation) { Output(args, JsonSerializer.Serialize(new { ok = false, error = message })); return 1; }
             MessageBox.Show(message, "Poise", MessageBoxButton.OK, MessageBoxImage.Error); return 1;
         }
@@ -159,7 +161,7 @@ public sealed partial class DesktopApp : Application
             {
                 var running = Process.GetProcessesByName("Levers.Windows");
                 bool active = running.Length > 0; foreach (var process in running) process.Dispose();
-                if (active) throw new InvalidOperationException("Quit the previous installation from its tray menu before opening Poise. This lets it restore any active changes first.");
+                if (active) throw new InvalidOperationException(T.S("App.Startup.PreviousRunning"));
                 var imported = DataMigration.ImportIfMissing(previous, data);
                 if (!imported.Ok) throw new IOException(imported.Error!.Message);
             }
@@ -194,18 +196,18 @@ public sealed partial class DesktopApp : Application
         resources.AddRange([keyboard, power, backdrop, spotlight]);
         ForegroundChanged += backdrop.Follow;
         ISwitchAdapter[] adapters = [new DesktopIconsAdapter(), backdrop, new OtherAppsAdapter(() => LastForeground, Preferences), new TaskbarAdapter(), new ThemeAdapter(), power, new MicrophoneAdapter(), new AlertsAdapter(), keyboard, spotlight, new ResolutionAdapter(() => Coordinator?.RunningScene?.Resolution ?? "As it is", () => Coordinator?.Pending("recordingResolution")?.After.Value),
-            new Unavailable("trayIcons", "Manage notification-area icons in Windows Taskbar Settings. Individual tray icons cannot be hidden from this control."),
-            new Unavailable("nightLight", "Use Windows Night light in Display Settings. This build cannot safely control it across Windows versions."),
-            new Unavailable("adaptiveColor", "Adaptive color controls depend on your display hardware. Open Display Settings or your display manufacturer's app to see available options."),
-            new Unavailable("doNotDisturb", "Use Windows notification settings to turn Do Not Disturb on. Automated control is unavailable in this build."),
-            new Unavailable("headphones", "Connect headphones in Windows Bluetooth Settings. Battery information depends on the device and its driver."),
-            new Unavailable("screenSaver", "Screen Saver is a one-time action, not a switch. Use Start screen saver in the flyout.")];
+            new Unavailable("trayIcons", T.S("Adapter.TrayIcons.Unavailable")),
+            new Unavailable("nightLight", T.S("Adapter.NightLight.Unavailable")),
+            new Unavailable("adaptiveColor", T.S("Adapter.AdaptiveColor.Unavailable")),
+            new Unavailable("doNotDisturb", T.S("Adapter.DoNotDisturb.Unavailable")),
+            new Unavailable("headphones", T.S("Adapter.Headphones.Unavailable")),
+            new Unavailable("screenSaver", T.S("Adapter.ScreenSaver.Unavailable"))];
         states = new StateCache(adapters);
         try { Coordinator = new(Store, Preferences, adapters); }
         catch (JsonException ex)
         {
             // The journal is what lets Poise undo its changes, so it is never replaced or guessed at.
-            throw new InvalidDataException($"The restoration journal could not be read ({ex.Message}). Nothing was changed. It is kept at {Path.Combine(Store.Root, "journal.json")}; the previous version is journal.json.bak in the same folder.", ex);
+            throw new InvalidDataException(T.F("App.Startup.JournalUnreadable", ex.Message, Path.Combine(Store.Root, "journal.json")), ex);
         }
         // S4. Policy is read once, here, before anything can be turned on. The smoke walk ignores what this PC's
         // registry says and applies each policy itself, through ApplyPolicy.
@@ -235,8 +237,8 @@ public sealed partial class DesktopApp : Application
         bool interrupted = Coordinator.Journal.Recording || Coordinator.Journal.Entries.Count > 0;
         if (interrupted)
         {
-            if (Coordinator.RestoreAll() is string err) { startup.Add("Recovery needs attention: " + err); startupKind = NoticeKind.Error; }
-            else startup.Add("The interrupted session was restored.");
+            if (Coordinator.RestoreAll() is string err) { startup.Add(T.F("App.Startup.RecoveryAttention", err)); startupKind = NoticeKind.Error; }
+            else startup.Add(T.S("App.Startup.Restored"));
         }
         keyboard.Unlocked += () => { string? err = Coordinator.Set("keyboardLock", false); if (err != null) Say(NoticeKind.Error, err); else Updated?.Invoke(); };
         Coordinator.Changed += () => { Updated?.Invoke(); UpdateTray(); SettleProblem(); };
@@ -244,7 +246,7 @@ public sealed partial class DesktopApp : Application
         MainWindow = Flyout;
         CreateTray();
         // A shortcut that could not be registered would otherwise do nothing, silently.
-        if (RegisterHotkeys() is { Count: > 0 } conflicts) startup.Add("Some shortcuts are not working. Change them in Settings, Shortcuts.\n" + string.Join("\n", conflicts));
+        if (RegisterHotkeys() is { Count: > 0 } conflicts) startup.Add(T.F("App.Startup.ShortcutConflicts", string.Join("\n", conflicts)));
         // Said once the tray icon exists, so that a start in the background can still show it.
         foreach (string line in startup) Log.Write("startup: " + line);
         if (startup.Count > 0) Say(startupKind, string.Join("\n", startup));
@@ -1092,8 +1094,8 @@ public sealed partial class DesktopApp : Application
         if (left != null) Log.Write("not restored after a failure: " + left);
         if (!unattended)
         {
-            string outcome = left == null ? "Everything Poise changed has been restored." : "Some changes could not be restored. Poise will try again the next time it starts:\n" + left;
-            try { MessageBox.Show($"Poise ran into a problem and has to close.\n\n{ex.Message}\n\n{outcome}\n\nDetails are in the logs folder inside Poise's data folder.", "Poise", MessageBoxButton.OK, MessageBoxImage.Error); }
+            string said = left == null ? T.F("App.Failure.Restored", ex.Message) : T.F("App.Failure.NotRestored", ex.Message, left);
+            try { MessageBox.Show(said, "Poise", MessageBoxButton.OK, MessageBoxImage.Error); }
             catch (Exception inner) { Log.Write("failure dialog: " + inner); }
         }
         exitCode = 3;
@@ -1107,7 +1109,7 @@ public sealed partial class DesktopApp : Application
     }
     // 0: the command succeeded. 2: it ran and reported an error (see the JSON "error").
     static int ExitCode(string response) { try { using var doc = JsonDocument.Parse(response); return doc.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean() ? 0 : 2; } catch (JsonException) { return 2; } }
-    void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => { RefreshOverlays(); UpdateTray(); Say(NoticeKind.Info, "Display configuration changed. Screen overlays were refreshed."); });
+    void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => { RefreshOverlays(); UpdateTray(); Say(NoticeKind.Info, T.S("App.Display.Changed")); });
     void UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(() => ApplyTheme(true));
     public static string? Arg(string[] args, string key) { int i = Array.IndexOf(args, key); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
     public void ApplyTheme(bool systemChanged = false)
@@ -1193,8 +1195,8 @@ public sealed partial class DesktopApp : Application
     readonly Dictionary<string, DateTimeOffset> nextUntil = [];
     public void Until(string id, DateTime end)
     {
-        if (Coordinator.Owns(id)) { nextUntil.Remove(id); Report(Coordinator.SetDeadlineUntil(id, end), "Until " + end.ToString("g")); }
-        else { nextUntil[id] = end; Say(NoticeKind.Info, $"The next time you turn this on, it stays on until {end:g}."); }
+        if (Coordinator.Owns(id)) { nextUntil.Remove(id); Report(Coordinator.SetDeadlineUntil(id, end), T.F("App.Until.Set", end)); }
+        else { nextUntil[id] = end; Say(NoticeKind.Info, T.F("App.Until.Next", end)); }
     }
     // The scene whose countdown is running, if one is.
     public Scene? CountingScene { get; private set; }
@@ -1215,7 +1217,7 @@ public sealed partial class DesktopApp : Application
             Report(stopError); if (stopError == null) Confirm(Confirmations.SceneStopped(name));
             return;
         }
-        if (scene == null) { Say(NoticeKind.Error, "That scene no longer exists."); return; }
+        if (scene == null) { Say(NoticeKind.Error, T.S("App.Scene.Gone")); return; }
         counting = true; CountingScene = scene; countdown = new();
         try
         {
@@ -1224,7 +1226,7 @@ public sealed partial class DesktopApp : Application
                 shortcut ??= Preferences.Hotkeys.GetValueOrDefault(scene.Owner);
                 for (int i = 3; i > 0; i--)
                 {
-                    CountdownLeft = i; Say(NoticeKind.Info, $"{scene.Name} scene starts in {i}   ·   Choose Cancel to stop");
+                    CountdownLeft = i; Say(NoticeKind.Info, T.F("App.Scene.Countdown", scene.Name, i));
                     ShowCountdown(scene, i, shortcut);
                     await Task.Delay(1000, countdown.Token);
                 }
@@ -1235,7 +1237,7 @@ public sealed partial class DesktopApp : Application
             ReportChange(error);
             if (error == null) Confirm(Confirmations.SceneStarted(scene.Name, journal.Entries.Count(e => e.Owner == scene.Owner)));
         }
-        catch (OperationCanceledException) { Say(NoticeKind.Info, $"{scene.Name} scene cancelled. Nothing was changed."); }
+        catch (OperationCanceledException) { Say(NoticeKind.Info, T.F("App.Scene.Cancelled", scene.Name)); }
         catch (Exception ex) { Say(NoticeKind.Error, ex.Message); }
         finally { counting = false; CountingScene = null; CountdownLeft = null; EndCountdown(); countdown.Dispose(); countdown = null; Updated?.Invoke(); }
     }
@@ -1282,7 +1284,7 @@ public sealed partial class DesktopApp : Application
     {
         if (closing) return null;
         int held = Coordinator.Journal.Entries.Select(e => e.Switch).Distinct().Count();
-        string? error = Coordinator.RestoreAll(); Report(error, "Everything restored.");
+        string? error = Coordinator.RestoreAll(); Report(error, T.S("App.Restore.Done"));
         if (error == null && held > 0) Confirm(Confirmations.Restored(held));
         return error;
     }
@@ -1317,8 +1319,8 @@ public sealed partial class DesktopApp : Application
             if (string.IsNullOrWhiteSpace(pair.Value)) continue;
             // The shortcut of a scene that no longer exists (deleted here, or by another version) does nothing.
             if (Scene.IsOwner(pair.Key) && Preferences.AllScenes().All(x => x.Owner != pair.Key)) continue;
-            if (!Commands.TryHotkey(pair.Value, out uint modifiers, out uint key)) { HotkeyProblems[pair.Key] = $"{pair.Value} cannot be used. {Commands.HotkeyProblem(pair.Value)}"; errors.Add($"{Commands.HotkeyAction(pair.Key, Preferences)} ({pair.Value}): {Commands.HotkeyProblem(pair.Value)}"); continue; }
-            if (!Native.RegisterHotKey(hotkeyWindow.Handle, next, modifiers | 0x4000, key)) { HotkeyProblems[pair.Key] = $"{pair.Value} is already used by Windows or another app."; errors.Add($"{Commands.HotkeyAction(pair.Key, Preferences)}: {pair.Value} is already used by Windows or another app."); }
+            if (!Commands.TryHotkey(pair.Value, out uint modifiers, out uint key)) { HotkeyProblems[pair.Key] = T.F("App.Hotkey.Invalid", pair.Value, Commands.HotkeyProblem(pair.Value)); errors.Add(T.F("App.Hotkey.InvalidLine", Commands.HotkeyAction(pair.Key, Preferences), pair.Value, Commands.HotkeyProblem(pair.Value))); continue; }
+            if (!Native.RegisterHotKey(hotkeyWindow.Handle, next, modifiers | 0x4000, key)) { HotkeyProblems[pair.Key] = T.F("App.Hotkey.Taken", pair.Value); errors.Add(T.F("App.Hotkey.TakenLine", Commands.HotkeyAction(pair.Key, Preferences), pair.Value)); }
             else hotkeys[next] = pair.Key;
             next++;
         }
@@ -1392,7 +1394,7 @@ public sealed partial class DesktopApp : Application
         if (!Commands.IsUriLaunch(args, out string? refused)) return Run(args, fromLink: false);
         try
         {
-            if (closing) throw new InvalidOperationException("Poise is restoring changes and quitting. Try again after it restarts.");
+            if (closing) throw new InvalidOperationException(T.S("App.Command.Closing"));
             var now = DateTimeOffset.UtcNow;
             // Counted before anything else, so a flood of links is cheap to refuse. With links off, they are
             // ignored without a word on screen: a page must not be able to make Poise say anything.
@@ -1413,7 +1415,7 @@ public sealed partial class DesktopApp : Application
         }
         catch (Exception ex)
         {
-            string refusal = "A poise:// link was refused: " + ex.Message; LastLinkRefusal = ex.Message; Log.Write(refusal); Say(NoticeKind.Error, refusal);
+            string refusal = T.F("App.Link.Refused", ex.Message); LastLinkRefusal = ex.Message; Log.Write(refusal); Say(NoticeKind.Error, refusal);
             return JsonSerializer.Serialize(new { ok = false, error = ex.Message });
         }
     }
@@ -1422,21 +1424,21 @@ public sealed partial class DesktopApp : Application
     {
         try
         {
-            if (closing) throw new InvalidOperationException("Poise is restoring changes and quitting. Try again after it restarts.");
+            if (closing) throw new InvalidOperationException(T.S("App.Command.Closing"));
             string command = Arg(args, "--command") ?? "show"; int i = Array.IndexOf(args, "--command"); string? named = i >= 0 && i + 2 < args.Length ? args[i + 2] : null; string? id = Commands.ResolveSwitch(named);
             if (!fromLink && Policy.CommandRefusal(command) is string managed) throw new InvalidOperationException(managed);
             string? error = null; bool listScenes = false, turnedOn = false;
-            string? by = fromLink ? "Requested by a link." : null, wasRunning = Coordinator.RunningSceneName; int heldBefore = Coordinator.Journal.Entries.Select(e => e.Switch).Distinct().Count();
+            string? by = fromLink ? T.S("App.Link.RequestedBy") : null, wasRunning = Coordinator.RunningSceneName; int heldBefore = Coordinator.Journal.Entries.Select(e => e.Switch).Distinct().Count();
             static int? Limit(string[] a)
             {
                 if (Arg(a, "--minutes") is not string duration) return null;
-                if (!int.TryParse(duration, out int n) || n < 0 || n > Commands.MaxMinutes) throw new ArgumentException($"Minutes must be 0 through {Commands.MaxMinutes}.");
+                if (!int.TryParse(duration, out int n) || n < 0 || n > Commands.MaxMinutes) throw new ArgumentException(T.F("App.Command.Minutes", Commands.MaxMinutes));
                 return n;
             }
             if (command is "on" or "off" or "toggle")
             {
-                if (id is null) throw new ArgumentException("Unknown switch identifier.");
-                int minutes = 0; if (Arg(args, "--minutes") is string value && (!int.TryParse(value, out minutes) || minutes < 0 || minutes > Commands.MaxMinutes)) throw new ArgumentException($"Minutes must be 0 through {Commands.MaxMinutes}.");
+                if (id is null) throw new ArgumentException(T.S("App.Command.UnknownSwitch"));
+                int minutes = 0; if (Arg(args, "--minutes") is string value && (!int.TryParse(value, out minutes) || minutes < 0 || minutes > Commands.MaxMinutes)) throw new ArgumentException(T.F("App.Command.Minutes", Commands.MaxMinutes));
                 var state = Coordinator.Read(id!); if (!state.Ok) error = state.Error!.Message;
                 else { turnedOn = command == "toggle" ? !state.Value!.On : command == "on"; error = Coordinator.Set(id!, turnedOn, minutes: minutes, fromLink: fromLink); }
                 // A change a link made is confirmed on screen: the user did not ask for it by hand.
@@ -1451,22 +1453,22 @@ public sealed partial class DesktopApp : Application
                 // From a link, these leave the microphone muted and the keyboard locked.
                 case "recording-stop": error = Coordinator.StopRecording(fromLink); break;
                 case "scene-start":
-                    if (string.IsNullOrEmpty(named) || named.StartsWith('-')) throw new ArgumentException("Name the scene to start. Scenes: " + string.Join(", ", Preferences.AllScenes().Select(x => x.Name)) + ".");
+                    if (string.IsNullOrEmpty(named) || named.StartsWith('-')) throw new ArgumentException(T.F("App.Command.NameScene", string.Join(", ", Preferences.AllScenes().Select(x => x.Name))));
                     int? minutes = Limit(args);
-                    error = Preferences.FindScene(named) is { } scene ? Coordinator.StartScene(scene.Id, minutes, fromLink) : $"Poise has no scene called '{named}'. Scenes: {string.Join(", ", Preferences.AllScenes().Select(x => x.Name))}.";
+                    error = Preferences.FindScene(named) is { } scene ? Coordinator.StartScene(scene.Id, minutes, fromLink) : T.F("App.Command.NoScene", named, string.Join(", ", Preferences.AllScenes().Select(x => x.Name)));
                     break;
                 case "scene-stop": error = Coordinator.StopScene(fromLink); break;
                 case "scenes": listScenes = true; break;
                 case "restore": error = Coordinator.RestoreAll(fromLink); break;
                 case "forget":
                     // Any identifier in the journal, not only this version's switches.
-                    if (string.IsNullOrEmpty(named) || named.StartsWith("--")) throw new ArgumentException("Name the switch whose pending change Poise should forget.");
-                    error = Commands.ResolvePending(named, Coordinator.Journal.Entries) is string pending ? Coordinator.Forget(pending) : $"Poise has no pending change named '{named}'."; break;
+                    if (string.IsNullOrEmpty(named) || named.StartsWith("--")) throw new ArgumentException(T.S("App.Command.NameForget"));
+                    error = Commands.ResolvePending(named, Coordinator.Journal.Entries) is string pending ? Coordinator.Forget(pending) : T.F("App.Command.NoPending", named); break;
                 case "status": case "list": case "recording-status": break;
                 case "quit": Dispatcher.BeginInvoke(Quit); break;
-                default: throw new ArgumentException($"Commands: {Commands.Known}.");
+                default: throw new ArgumentException(T.F("App.Command.Unknown", Commands.Known));
             }
-            if (fromLink && error != null) Say(NoticeKind.Error, "A poise:// link: " + error);
+            if (fromLink && error != null) Say(NoticeKind.Error, T.F("App.Link.Problem", error));
             // A scene started or stopped from a script or a link, and a link's restore, are confirmed like any other.
             if (error == null && command is "scene-start" or "recording-start" or "scene-stop" or "recording-stop" or "restore")
             {
@@ -1488,7 +1490,7 @@ public sealed partial class DesktopApp : Application
         }
         catch (Exception ex)
         {
-            if (fromLink) { string refusal = "A poise:// link was refused: " + ex.Message; Log.Write(refusal); Say(NoticeKind.Error, refusal); }
+            if (fromLink) { string refusal = T.F("App.Link.Refused", ex.Message); Log.Write(refusal); Say(NoticeKind.Error, refusal); }
             return JsonSerializer.Serialize(new { ok = false, error = ex.Message });
         }
     }
@@ -1518,8 +1520,8 @@ public sealed partial class DesktopApp : Application
             catch (Exception ex) { Log.Write("command pipe: " + ex); try { await Task.Delay(250, stopping.Token).ConfigureAwait(false); } catch (OperationCanceledException) { } }
         }
     }
-    static void WriteFrame(Stream stream, string[] args) { byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(args); if (bytes.Length > 8192) throw new ArgumentException("Command too long."); stream.Write(BitConverter.GetBytes(bytes.Length)); stream.Write(bytes); }
-    static string ReadFrame(Stream stream) { byte[] header = new byte[4]; stream.ReadExactly(header); int size = BitConverter.ToInt32(header); if (size < 0 || size > 1024 * 1024) throw new InvalidDataException("Invalid response."); byte[] bytes = new byte[size]; stream.ReadExactly(bytes); return Encoding.UTF8.GetString(bytes); }
+    static void WriteFrame(Stream stream, string[] args) { byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(args); if (bytes.Length > 8192) throw new ArgumentException(T.S("App.Command.TooLong")); stream.Write(BitConverter.GetBytes(bytes.Length)); stream.Write(bytes); }
+    static string ReadFrame(Stream stream) { byte[] header = new byte[4]; stream.ReadExactly(header); int size = BitConverter.ToInt32(header); if (size < 0 || size > 1024 * 1024) throw new InvalidDataException(T.S("App.Command.InvalidResponse")); byte[] bytes = new byte[size]; stream.ReadExactly(bytes); return Encoding.UTF8.GetString(bytes); }
     static void Output(string[] args, string response)
     {
         if (Commands.IsUriLaunch(args, out _)) return; // A link never writes files or a console.
@@ -1538,9 +1540,9 @@ public sealed partial class DesktopApp : Application
         try
         {
             string? error = Coordinator.RestoreAll();
-            if (error != null && MessageBox.Show("Some changes could not be restored:\n\n" + error + "\n\nQuit and retry restoration next time?", "Restoration needs attention", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { closing = false; return; }
+            if (error != null && MessageBox.Show(T.F("App.Quit.NotRestored", error), T.S("App.Quit.NotRestoredTitle"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) { closing = false; return; }
         }
-        catch (Exception ex) { MessageBox.Show(ex.Message, "Cannot save restoration state"); closing = false; return; }
+        catch (Exception ex) { MessageBox.Show(ex.Message, T.S("App.Quit.CannotSave")); closing = false; return; }
         Teardown();
     }
     void Teardown()
