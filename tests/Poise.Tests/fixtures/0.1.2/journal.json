@@ -1,0 +1,62 @@
+{
+  "Version": 1,
+  "Recording": true,
+  "RecordingEnd": null,
+  "RecordingStart": "2026-11-06T08:31:40.1234567+00:00",
+  "Entries": [
+    {
+      "Token": "0d3b1f0e-5a51-4c56-9f0e-2a1d7c5b9a01",
+      "Switch": "keepAwake",
+      "Owner": "recording",
+      "Before": {
+        "Identity": "owned-power-request",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "owned-power-request",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Error": null
+    },
+    {
+      "Token": "0d3b1f0e-5a51-4c56-9f0e-2a1d7c5b9a02",
+      "Switch": "dock",
+      "Owner": "recording",
+      "Before": {
+        "Identity": "windows-taskbar-state",
+        "Value": "2",
+        "On": false
+      },
+      "After": {
+        "Identity": "windows-taskbar-state",
+        "Value": "3",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Error": null
+    },
+    {
+      "Token": "0d3b1f0e-5a51-4c56-9f0e-2a1d7c5b9a03",
+      "Switch": "microphone",
+      "Owner": "manual",
+      "Before": {
+        "Identity": "{0.0.1.00000000}.{6f1c2c0a-0000-4000-8000-00000000000a}",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "{0.0.1.00000000}.{6f1c2c0a-0000-4000-8000-00000000000a}",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": "2026-11-06T09:31:40.1234567+00:00",
+      "Error": null
+    }
+  ]
+}

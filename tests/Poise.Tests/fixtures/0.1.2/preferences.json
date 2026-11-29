@@ -1,0 +1,71 @@
+{
+  "Version": 1,
+  "Layout": "Tiles",
+  "Theme": "Dark",
+  "UsageOrder": true,
+  "Countdown": true,
+  "RecordingMinutes": 45,
+  "Recording": [
+    "desktopIcons",
+    "backdrop",
+    "keepAwake",
+    "alertSounds",
+    "dock"
+  ],
+  "Order": [
+    "darkMode",
+    "keepAwake",
+    "desktopIcons",
+    "doNotDisturb",
+    "otherApps",
+    "dock",
+    "alertSounds",
+    "microphone",
+    "backdrop",
+    "spotlight",
+    "keyboardLock",
+    "screenSaver",
+    "airPods",
+    "menuBar",
+    "nightShift",
+    "trueTone"
+  ],
+  "Shelves": {
+    "airPods": "Hidden",
+    "nightShift": "Under Show all",
+    "dock": "Shown"
+  },
+  "Uses": {
+    "dock": 4,
+    "darkMode": 2,
+    "trueTone": 1
+  },
+  "Minutes": {
+    "keepAwake": 120,
+    "dock": 30
+  },
+  "Hotkeys": {
+    "recording": "Ctrl+Alt+R",
+    "panel": "Ctrl+Alt+L",
+    "dock": "Ctrl+Alt+T",
+    "microphone": "Ctrl+Alt+M"
+  },
+  "KeptApps": [
+    "obs64",
+    "ms-teams",
+    "Teams",
+    "Zoom",
+    "ScreenClippingHost"
+  ],
+  "Look": "Gradient",
+  "Color": "#264C7E",
+  "Color2": "#1CB8A8",
+  "Picture": "",
+  "Blur": 12,
+  "Angle": 45,
+  "SpotlightShape": "Circle",
+  "SpotlightSize": 170,
+  "Dim": 0.65,
+  "WelcomeDone": true,
+  "RecordingResolution": "As it is"
+}

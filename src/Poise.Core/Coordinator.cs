@@ -15,9 +15,7 @@ public sealed class Coordinator
     public Coordinator(FileStore store, Preferences preferences, IEnumerable<ISwitchAdapter> adapters)
     {
         this.store = store; Preferences = preferences; this.adapters = adapters.ToDictionary(a => a.Id);
-        Journal = store.Load("journal.json", () => new Journal());
-        if (Journal.Version != 1) throw new InvalidDataException("Unknown restoration journal version. Existing data was preserved.");
-        Journal.Entries ??= [];
+        Journal = Schema.LoadJournal(store);
     }
     public Result<Snapshot> Read(string id) => adapters.TryGetValue(id, out var a) ? a.Read() : Result<Snapshot>.Fail(FailureKind.Unavailable, "Not available on this Windows build.");
     public void SavePreferences()
@@ -121,6 +119,8 @@ public sealed class Coordinator
                 // Written by a different version; keep the record rather than guess how to undo it.
                 entry.Error = "This version of Poise cannot restore this change. Forget it once you have checked the setting."; errors.Add($"{entry.Switch}: {entry.Error}"); Save(); continue;
             }
+            // A record with no target (see Journal.Validate) is never acted on.
+            if (entry.Before.Identity.Length == 0 && entry.After.Identity.Length == 0) { entry.Error = Journal.Incomplete; errors.Add($"{entry.Switch}: {entry.Error}"); Save(); continue; }
             if (adapter is ICompositeRestore composite)
             {
                 entry.Phase = "restoring"; Save();

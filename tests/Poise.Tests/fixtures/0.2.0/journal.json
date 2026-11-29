@@ -1,0 +1,46 @@
+{
+  "Version": 1,
+  "Recording": false,
+  "RecordingEnd": null,
+  "RecordingStart": null,
+  "Entries": [
+    {
+      "Token": "1e4c2a1f-6b62-4d67-8a1f-3b2e8d6c0b01",
+      "Switch": "dock",
+      "Owner": "manual",
+      "Before": {
+        "Identity": "windows-taskbar-state",
+        "Value": "2",
+        "On": false
+      },
+      "After": {
+        "Identity": "windows-taskbar-state",
+        "Value": "3",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": "2026-11-18T07:55:34.7654321+00:00",
+      "Created": "2026-11-18T06:55:34.7654321+00:00",
+      "Error": null
+    },
+    {
+      "Token": "1e4c2a1f-6b62-4d67-8a1f-3b2e8d6c0b02",
+      "Switch": "microphone",
+      "Owner": "manual",
+      "Before": {
+        "Identity": "{0.0.1.00000000}.{6f1c2c0a-0000-4000-8000-00000000000a}|{0.0.1.00000000}.{6f1c2c0a-0000-4000-8000-00000000000b}",
+        "Value": "00",
+        "On": false
+      },
+      "After": {
+        "Identity": "{0.0.1.00000000}.{6f1c2c0a-0000-4000-8000-00000000000a}|{0.0.1.00000000}.{6f1c2c0a-0000-4000-8000-00000000000b}",
+        "Value": "11",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-18T06:56:02.0000000+00:00",
+      "Error": "A microphone Poise muted is disconnected. Reconnect it to restore it, or Forget this change."
+    }
+  ]
+}

@@ -168,7 +168,7 @@ public sealed class MainPanel : Window
         if (!state.Ok)
         {
             body.Children.Add(Ui.Card(Ui.Text(state.Error!.Message, 13, true)));
-            string? setting = id switch { "menuBar" => "ms-settings:taskbar", "nightShift" or "trueTone" => "ms-settings:display", "doNotDisturb" => "ms-settings:notifications", "airPods" => "ms-settings:bluetooth", "microphone" or "alertSounds" => "ms-settings:sound", _ => null };
+            string? setting = id switch { "trayIcons" => "ms-settings:taskbar", "nightLight" or "adaptiveColor" => "ms-settings:display", "doNotDisturb" => "ms-settings:notifications", "headphones" => "ms-settings:bluetooth", "microphone" or "alertSounds" => "ms-settings:sound", _ => null };
             if (setting != null) body.Children.Add(Ui.Button("Open Windows Settings", () => Process.Start(new ProcessStartInfo(setting) { UseShellExecute = true })));
         }
         if (id == "screenSaver") body.Children.Add(Ui.Button("Start screen saver", () => { Hide(); Native.SendMessageTimeout(Native.GetForegroundWindow(), 0x112, 0xF140, null, 2, 1500, out _); }));

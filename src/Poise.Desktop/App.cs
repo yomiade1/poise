@@ -96,7 +96,7 @@ public sealed class DesktopApp : Application
         smoke = args.Contains("--smoke"); unattended = smoke || args.Contains("--once");
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Poise;component/Presentation/Theme.xaml", UriKind.Relative) });
-        Preferences = Store.LoadOrRecover("preferences.json", () => new Preferences(), out string? recovered).Normalize();
+        Preferences = Schema.LoadPreferences(Store, out string? recovered);
         if (recovered != null) { Notice = recovered; Log.Write(recovered); }
         ApplyTheme();
         LastForeground = Native.GetForegroundWindow();
@@ -104,11 +104,11 @@ public sealed class DesktopApp : Application
         var power = new PowerAdapter(); var backdrop = new OverlayAdapter("backdrop", Preferences, () => LastForeground); var spotlight = new OverlayAdapter("spotlight", Preferences, () => LastForeground);
         resources.AddRange([keyboard, power, backdrop, spotlight]);
         ISwitchAdapter[] adapters = [new DesktopIconsAdapter(), backdrop, new OtherAppsAdapter(() => LastForeground, Preferences), new TaskbarAdapter(), new ThemeAdapter(), power, new MicrophoneAdapter(), new AlertsAdapter(), keyboard, spotlight, new ResolutionAdapter(Preferences),
-            new Unavailable("menuBar", "Manage notification-area icons in Windows Taskbar Settings. Individual tray icons cannot be hidden from this control."),
-            new Unavailable("nightShift", "Use Windows Night light in Display Settings. This build cannot safely control it across Windows versions."),
-            new Unavailable("trueTone", "Adaptive color controls depend on your display hardware. Open Display Settings or your display manufacturer's app to see available options."),
+            new Unavailable("trayIcons", "Manage notification-area icons in Windows Taskbar Settings. Individual tray icons cannot be hidden from this control."),
+            new Unavailable("nightLight", "Use Windows Night light in Display Settings. This build cannot safely control it across Windows versions."),
+            new Unavailable("adaptiveColor", "Adaptive color controls depend on your display hardware. Open Display Settings or your display manufacturer's app to see available options."),
             new Unavailable("doNotDisturb", "Use Windows notification settings to turn Do Not Disturb on. Automated control is unavailable in this build."),
-            new Unavailable("airPods", "Connect headphones in Windows Bluetooth Settings. Battery information depends on the device and its driver."),
+            new Unavailable("headphones", "Connect headphones in Windows Bluetooth Settings. Battery information depends on the device and its driver."),
             new Unavailable("screenSaver", "Screen Saver is a one-time action. Choose Start screen saver in its options.")];
         try { Coordinator = new(Store, Preferences, adapters); }
         catch (JsonException ex)

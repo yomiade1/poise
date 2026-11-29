@@ -1,0 +1,65 @@
+{
+  "Version": 1,
+  "Recording": false,
+  "RecordingEnd": null,
+  "RecordingStart": null,
+  "Entries": [
+    {
+      "Token": "2f5d3b20-7c73-4e78-9b20-4c3f9e7d1c01",
+      "Switch": "recordingResolution",
+      "Owner": "recording",
+      "Before": {
+        "Identity": "\\\\.\\DISPLAY1|PCI\\VEN_0000|MONITOR\\ABC1234",
+        "Value": "{\u0022Width\u0022:2560,\u0022Height\u0022:1440,\u0022Bits\u0022:32,\u0022Frequency\u0022:60}",
+        "On": false
+      },
+      "After": {
+        "Identity": "\\\\.\\DISPLAY1|PCI\\VEN_0000|MONITOR\\ABC1234",
+        "Value": "{\u0022Width\u0022:1280,\u0022Height\u0022:720,\u0022Bits\u0022:32,\u0022Frequency\u0022:60}",
+        "On": true
+      },
+      "Phase": "restoring",
+      "Deadline": null,
+      "Created": "2026-11-28T10:00:00.0000000+00:00",
+      "Error": "Target identity changed; restoration retained for review."
+    },
+    {
+      "Token": "2f5d3b20-7c73-4e78-9b20-4c3f9e7d1c02",
+      "Switch": "dock",
+      "Owner": "manual",
+      "Before": {
+        "Identity": "windows-taskbar-state",
+        "Value": "2",
+        "On": false
+      },
+      "After": {
+        "Identity": "windows-taskbar-state",
+        "Value": "3",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-28T10:01:00.0000000+00:00",
+      "Error": null
+    },
+    {
+      "Token": "2f5d3b20-7c73-4e78-9b20-4c3f9e7d1c03",
+      "Switch": "retiredSwitch",
+      "Owner": "manual",
+      "Before": {
+        "Identity": "",
+        "Value": "",
+        "On": false
+      },
+      "After": {
+        "Identity": "",
+        "Value": "",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-28T10:02:00.0000000+00:00",
+      "Error": "This version of Poise cannot restore this change. Forget it once you have checked the setting."
+    }
+  ]
+}

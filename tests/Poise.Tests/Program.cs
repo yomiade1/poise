@@ -105,7 +105,7 @@ try
     Check(!Commands.FromUri("poise://on/keyboardLock").Ok, "link cannot lock the keyboard");
     Check(!Commands.FromUri("poise://quit").Ok && !Commands.FromUri("poise://forget/dock").Ok, "link cannot quit or forget changes");
     Check(!Commands.FromUri("https://on/keepAwake").Ok && !Commands.FromUri("poise://on/unknown").Ok && !Commands.FromUri("poise://on/keepAwake?minutes=99999").Ok, "invalid links are refused");
-    Check(Commands.FromUri("poise://on/taskbar").Value![2] == "dock" && Commands.ResolveSwitch("DARKMODE") == "darkMode", "plain-name aliases resolve to stored identifiers");
+    Check(Commands.FromUri("poise://on/taskbar").Value![2] == "taskbar" && Commands.ResolveSwitch("DARKMODE") == "darkMode", "plain-name aliases resolve to stored identifiers");
     Check(Commands.IsUriLaunch(["--uri", "poise://show"], out var ok) && ok == null, "plain link launch accepted");
     Check(Commands.IsUriLaunch(["--uri", "poise://show", "--output", "C:\\x"], out var injected) && injected != null, "link launch with smuggled options refused");
     Check(Commands.TryHotkey("Ctrl+Alt+R", out uint mods, out uint key) && mods == 3 && key == 'R' && !Commands.TryHotkey("R", out _, out _) && !Commands.TryHotkey("Ctrl+F1", out _, out _), "hotkey parsing");
@@ -150,7 +150,7 @@ try
     Check(resCoordinator.StopRecording() != null && resCoordinator.Journal.Entries.Single().Switch == "recordingResolution" && !keep.State.On, "a resolution that cannot be restored stays pending");
     Check(resCoordinator.StartRecording() != null && !resCoordinator.Journal.Recording && resCoordinator.Journal.Entries.Count == 1, "the stuck resolution blocks the next recording");
     Check(Commands.ResolveSwitch("recordingResolution") == null && Commands.ResolvePending("RECORDINGRESOLUTION", resCoordinator.Journal.Entries) == "recordingResolution", "forget resolves an id that exists only in the journal");
-    Check(Commands.ResolvePending("taskbar", resCoordinator.Journal.Entries) == "dock" && Commands.ResolvePending("nonsense", resCoordinator.Journal.Entries) == null && Commands.ResolvePending(null, resCoordinator.Journal.Entries) == null, "forget still resolves aliases and refuses unknown names");
+    Check(Commands.ResolvePending("taskbar", resCoordinator.Journal.Entries) == "taskbar" && Commands.ResolvePending("nonsense", resCoordinator.Journal.Entries) == null && Commands.ResolvePending(null, resCoordinator.Journal.Entries) == null, "forget still resolves aliases and refuses unknown names");
     Check(resCoordinator.Retry("recordingResolution") != null && resCoordinator.Journal.Entries.Count == 1, "retry reports a change that still cannot be restored");
     Check(resCoordinator.Forget(Commands.ResolvePending("recordingResolution", resCoordinator.Journal.Entries)!) == null && resCoordinator.Journal.Entries.Count == 0 && display.State.On, "the stuck resolution can be forgotten and nothing is changed");
     Check(resCoordinator.StartRecording() == null && resCoordinator.Journal.Recording, "recording works again after forgetting"); display.State = display.State with { Identity = "fake" }; resCoordinator.RestoreAll();
@@ -212,6 +212,93 @@ try
     Check(g.C.Set("keepAwake", true, minutes: 5, fromLink: true) == null && g.C.Journal.Entries.Single().Deadline != null && g.C.Set("keepAwake", false, fromLink: true) == null && !g.Awake.State.On, "a link can still time and turn off other switches");
     g.C.Set("keepAwake", true);
     Check(g.C.RestoreAll(fromLink: true) == null && !g.Awake.State.On && g.C.Journal.Entries.Count == 0, "a link restore with nothing guarded succeeds quietly");
+
+    // --- 0.3.0 ---
+    // Decision 4 and R5. Files written by 0.1.2, 0.2.0 and 0.2.1 load; the five renamed identifiers are migrated in
+    // settings and in pending journal entries; the files as they were are kept beside the rewritten ones.
+    string fixtures = Path.Combine(AppContext.BaseDirectory, "fixtures"); string[] oldNames = [.. Schema.Renamed.Keys];
+    bool Quoted(string text, IEnumerable<string> names) => names.Any(n => text.Contains("\"" + n + "\""));
+    foreach (var (version, layout, pendingCount) in new[] { ("0.1.2", "Tiles", 3), ("0.2.0", "Compact", 2), ("0.2.1", "List", 3) })
+    {
+        var fs = new FileStore(Path.Combine(root, "fixture-" + version));
+        foreach (string file in new[] { "preferences.json", "journal.json" }) File.Copy(Path.Combine(fixtures, version, file), fs.PathOf(file));
+        string prefsBefore = File.ReadAllText(fs.PathOf("preferences.json")), journalBefore = File.ReadAllText(fs.PathOf("journal.json"));
+        Check(Quoted(prefsBefore, ["dock", "menuBar", "nightShift", "trueTone", "airPods"]) && Quoted(journalBefore, ["dock"]), version + " fixture really uses the old identifiers");
+        var fp = Schema.LoadPreferences(fs, out string? fixtureNotice);
+        Check(fixtureNotice == null && fp.Version == Schema.Current && !fp.Order.Concat(fp.Recording).Concat(fp.Shelves.Keys).Concat(fp.Uses.Keys).Concat(fp.Minutes.Keys).Concat(fp.Hotkeys.Keys).Any(oldNames.Contains), version + " settings load with no old identifiers left");
+        Check(fp.Order.Count == 16 && fp.Order.IndexOf("taskbar") == 5 && fp.Order.All(id => Catalog.Find(id) != null) && fp.Recording.SequenceEqual(["desktopIcons", "backdrop", "keepAwake", "alertSounds", "taskbar"]), version + " order and Recording Mode keep their places under the new names");
+        Check(fp.Shelves["headphones"] == "Hidden" && fp.Shelves["nightLight"] == "Under Show all" && fp.Shelves["taskbar"] == "Shown" && fp.Uses["taskbar"] == 4 && fp.Uses["adaptiveColor"] == 1 && fp.Minutes["taskbar"] == 30 && fp.Hotkeys["taskbar"] == "Ctrl+Alt+T", version + " shelves, use counts, timers and shortcuts follow the rename");
+        Check(fp.Layout == layout && fp.UsageOrder && fp.RecordingMinutes == 45 && fp.Color == "#264C7E" && fp.Look == "Gradient" && fp.WelcomeDone && fp.Minutes["keepAwake"] == 120 && fp.Hotkeys["microphone"] == "Ctrl+Alt+M" && fp.KeptApps.Count == 5, version + " settings that were not renamed are unchanged");
+        string[] prefsKept = Directory.GetFiles(fs.Root, "preferences.json.v1-*");
+        Check(prefsKept.Length == 1 && File.ReadAllText(prefsKept[0]) == prefsBefore && !Quoted(File.ReadAllText(fs.PathOf("preferences.json")), oldNames), version + " settings are backed up as they were before being rewritten");
+        var bar = new Fake(fs, "taskbar") { State = new("windows-taskbar-state", "3", true) };
+        var fc = new Coordinator(fs, fp, [bar]);
+        using (var was = JsonDocument.Parse(journalBefore))
+        {
+            var tokens = was.RootElement.GetProperty("Entries").EnumerateArray().Select(e => e.GetProperty("Token").GetGuid()).ToArray();
+            Check(fc.Journal.Entries.Count == pendingCount && fc.Journal.Entries.Select(e => e.Token).SequenceEqual(tokens) && fc.Journal.Recording == was.RootElement.GetProperty("Recording").GetBoolean(), version + " journal keeps every pending entry, in order");
+        }
+        Check(fc.Owns("taskbar") && !fc.Journal.Entries.Any(e => oldNames.Contains(e.Switch)) && fc.Pending("taskbar") is { Phase: "applied", Before.Value: "2", After.Value: "3" }, version + " pending taskbar change is now under its new name");
+        string[] journalKept = Directory.GetFiles(fs.Root, "journal.json.v1-*");
+        Check(journalKept.Length == 1 && File.ReadAllText(journalKept[0]) == journalBefore, version + " journal is backed up as it was before being rewritten");
+        using (var now = JsonDocument.Parse(File.ReadAllText(fs.PathOf("journal.json"))))
+            Check(now.RootElement.GetProperty("Version").GetInt32() == 1 && now.RootElement.GetProperty("Identifiers").GetInt32() == Schema.Current && !Quoted(File.ReadAllText(fs.PathOf("journal.json")), oldNames), version + " rewritten journal keeps the structure version earlier releases accept");
+        Check(Commands.ResolvePending("dock", fc.Journal.Entries) == "taskbar" && bar.Writes == 0, version + " old name still reaches the pending change, and loading wrote nothing to the PC");
+        Check(fc.Retry("taskbar") == null && bar.State == new Snapshot("windows-taskbar-state", "2", false) && fc.Journal.Entries.Count == pendingCount - 1, version + " migrated pending change restores to its recorded original");
+        var again = new Coordinator(fs, Schema.LoadPreferences(fs, out _), [bar]);
+        Check(again.Journal.Entries.Count == pendingCount - 1 && Directory.GetFiles(fs.Root, "*.v1-*").Length == 2, version + " second start migrates nothing and makes no further backups");
+        if (version == "0.1.2") Check(fc.Journal.Entries.Single(e => e.Switch == "microphone") is { Owner: "manual", Deadline: not null, Before.Value: "0" } && fc.Journal.Entries.Count(e => e.Owner == "recording") == 1, "0.1.2 entries without a creation time load with their owner and deadline");
+        if (version == "0.2.0") Check(fc.Journal.Entries.Single(e => e.Switch == "microphone") is { Error: not null, After.Value: "11" } mic && mic.Created == DateTimeOffset.Parse("2026-11-18T06:56:02.0000000+00:00") && mic.Before.Identity.Split('|').Length == 2, "0.2.0 two-device microphone entry keeps its error and creation time");
+        if (version == "0.2.1") Check(fc.Journal.Entries.Any(e => e is { Switch: "recordingResolution", Phase: "restoring", Error: not null }) && fc.Journal.Entries.Any(e => e.Switch == "retiredSwitch"), "0.2.1 failed resolution change and unknown identifier stay pending");
+    }
+    // The rename runs again if an older version wrote the files back, and never when nothing needs it.
+    var roundTrip = new FileStore(Path.Combine(root, "round-trip"));
+    roundTrip.Save("journal.json", new Journal { Entries = [new JournalEntry { Switch = "headphones", Phase = "applied" }, new JournalEntry { Switch = "airPods", Phase = "applied" }] });
+    string currentJournal = File.ReadAllText(roundTrip.PathOf("journal.json")); var stamp = File.GetLastWriteTimeUtc(roundTrip.PathOf("journal.json"));
+    Check(new Coordinator(roundTrip, new Preferences(), []).Journal.Entries.All(e => e.Switch == "headphones") && Directory.GetFiles(roundTrip.Root, "journal.json.v*").Length == 1, "an old name in a current journal is still renamed, and the file is kept first");
+    File.WriteAllText(roundTrip.PathOf("journal.json"), currentJournal.Replace("\"Identifiers\": 2,", "").Replace("airPods", "headphones"));
+    Check(new Coordinator(roundTrip, new Preferences(), []).Journal.Identifiers == Schema.Current && Directory.GetFiles(roundTrip.Root, "journal.json.v1-*").Length >= 1, "a journal an older version wrote back is marked again");
+    var steady = new FileStore(Path.Combine(root, "steady")); steady.Save("journal.json", new Journal { Entries = [new JournalEntry { Switch = "taskbar", Phase = "applied" }] }); steady.Save("preferences.json", new Preferences());
+    string steadyJournal = File.ReadAllText(steady.PathOf("journal.json")), steadyPrefs = File.ReadAllText(steady.PathOf("preferences.json"));
+    _ = new Coordinator(steady, Schema.LoadPreferences(steady, out string? steadyNotice), []);
+    Check(steadyNotice == null && File.ReadAllText(steady.PathOf("journal.json")) == steadyJournal && File.ReadAllText(steady.PathOf("preferences.json")) == steadyPrefs && Directory.GetFiles(steady.Root, "*.v*").Length == 0, "current files are loaded without being rewritten or backed up");
+    var fresh = new FileStore(Path.Combine(root, "fresh"));
+    Check(Schema.LoadPreferences(fresh, out _).Order.Count == 16 && new Coordinator(fresh, new Preferences(), []).Journal.Entries.Count == 0 && Directory.GetFiles(fresh.Root).Length == 0, "a first start creates no files just by loading");
+    // Old names stay accepted on the command line and in links; the catalog and defaults use only the new ones.
+    Check(Commands.ResolveSwitch("dock") == "taskbar" && Commands.ResolveSwitch("MENUBAR") == "trayIcons" && Commands.ResolveSwitch("nightShift") == "nightLight" && Commands.ResolveSwitch("truetone") == "adaptiveColor" && Commands.ResolveSwitch("airPods") == "headphones", "the five old identifiers are aliases for the new ones");
+    Check(Commands.FromUri("poise://on/dock?minutes=5").Value!.SequenceEqual(["--command", "on", "taskbar", "--minutes", "5"]) && Commands.ResolveSwitch("trayIcons") == "trayIcons" && Commands.ResolveSwitch("Headphones") == "headphones", "links accept old and new names");
+    Check(Catalog.All.Length == 16 && !Catalog.All.Any(d => oldNames.Contains(d.Id)) && new Preferences().Order.Count == 16 && new Preferences().Order.All(id => Catalog.Find(id) != null) && Catalog.Get("taskbar").Name == "Hide Taskbar" && Catalog.Get("headphones").Name == "Headphones", "the catalog and default order use the new identifiers, with names unchanged");
+    Check(Coordinator.LinkGuarded.All(id => Catalog.Find(id) != null), "link-guarded switches are still catalog identifiers");
+    // R5. Settings: a file with no version, values out of range, both an old and a new name, and a newer version.
+    var checks = new FileStore(Path.Combine(root, "prefs-checks"));
+    File.WriteAllText(checks.PathOf("preferences.json"), "{\"Layout\":\"Tiles\",\"Order\":[\"dock\",\"darkMode\"],\"Uses\":{\"dock\":2,\"taskbar\":3},\"Shelves\":{\"dock\":\"Hidden\",\"taskbar\":\"Shown\"}}");
+    var legacy = Schema.LoadPreferences(checks, out _);
+    Check(legacy.Layout == "Tiles" && legacy.Order.SequenceEqual(["taskbar", "darkMode"]) && legacy.Uses["taskbar"] == 5 && legacy.Shelves["taskbar"] == "Shown" && legacy.Shelves.Count == 1 && Directory.GetFiles(checks.Root, "preferences.json.v1-*").Length == 1, "a settings file with no version is treated as the first scheme, and a new name wins over a leftover old one");
+    File.WriteAllText(checks.PathOf("preferences.json"), "{\"Version\":2,\"Layout\":\"Sideways\",\"Theme\":null,\"Look\":\"Plaid\",\"RecordingMinutes\":-5,\"Dim\":7,\"SpotlightSize\":1,\"Minutes\":{\"keepAwake\":999999},\"Uses\":{\"darkMode\":-4},\"Shelves\":{\"taskbar\":\"Nowhere\",\"microphone\":\"Hidden\"},\"Hotkeys\":{\"panel\":null,\"recording\":\"Ctrl+Alt+R\"}}");
+    var ranged = Schema.LoadPreferences(checks, out string? rangedNotice);
+    Check(rangedNotice == null && ranged.Layout == "List" && ranged.Theme == "Dark" && ranged.Look == "Mesh" && ranged.RecordingMinutes == 0 && ranged.Dim == 0.95 && ranged.SpotlightSize == 40 && ranged.Minutes["keepAwake"] == Commands.MaxMinutes && ranged.Uses["darkMode"] == 0, "out-of-range settings are put back in range");
+    Check(ranged.Shelves.Count == 1 && ranged.Shelves["microphone"] == "Hidden" && !ranged.Hotkeys.ContainsKey("panel") && ranged.Hotkeys["recording"] == "Ctrl+Alt+R" && Directory.GetFiles(checks.Root, "preferences.json.v2-*").Length == 0, "unknown shelf names and null shortcuts are dropped without rewriting a current file");
+    const string newerPrefs = "{\"Version\":3,\"Layout\":\"Compact\",\"FutureSetting\":true}"; File.WriteAllText(checks.PathOf("preferences.json"), newerPrefs);
+    var newer = Schema.LoadPreferences(checks, out string? newerNotice); string[] newerKept = Directory.GetFiles(checks.Root, "preferences.json.v3-*");
+    Check(newer.Layout == "Compact" && newerNotice != null && newerKept.Length == 1 && File.ReadAllText(newerKept[0]) == newerPrefs && newerNotice.Contains(Path.GetFileName(newerKept[0])), "settings from a newer version load, are reported, and are kept as they were");
+    // R5. Journal: damaged records do not stop startup, are never acted on, and can be forgotten.
+    var damaged = new FileStore(Path.Combine(root, "damaged")); var da2 = new Fake(damaged);
+    File.WriteAllText(damaged.PathOf("journal.json"), "{\"Version\":1,\"Identifiers\":2,\"Entries\":[null,{\"Switch\":\"keepAwake\",\"Before\":null,\"After\":null,\"Phase\":\"applied\"},{\"Switch\":\"keepAwake\",\"Before\":{\"Identity\":null,\"Value\":\"0\",\"On\":false},\"After\":{\"Identity\":\"fake\",\"Value\":\"1\",\"On\":true},\"Phase\":null,\"Owner\":null},{\"Before\":{\"Identity\":\"fake\",\"Value\":\"0\",\"On\":false},\"After\":{\"Identity\":\"fake\",\"Value\":\"1\",\"On\":true}}]}");
+    da2.State = new("fake", "1", true); var dc = new Coordinator(damaged, new Preferences(), [da2]);
+    Check(dc.Journal.Entries.Count == 3 && dc.Journal.Entries.Count(e => e.Error == Journal.Incomplete) == 2 && dc.Journal.Entries[2] is { Switch: "unknown", Owner: "manual", Error: null }, "a journal with null entries and null states loads, with incomplete records marked");
+    Check(dc.RestoreAll() != null && da2.Writes == 0 && da2.State.On && dc.Journal.Entries.Count == 3, "incomplete records are never written to the PC and stay pending");
+    Check(dc.Set("keepAwake", true) != null && da2.Writes == 0, "an incomplete record still blocks a new change to its switch until it is forgotten");
+    Check(dc.Forget("keepAwake") == null && dc.Forget("unknown") == null && dc.Journal.Entries.Count == 0 && dc.Set("keepAwake", false) == null && !da2.State.On, "incomplete records can be forgotten, after which the switch works");
+    dc.RestoreAll();
+    var nullEntries = new FileStore(Path.Combine(root, "null-entries")); File.WriteAllText(nullEntries.PathOf("journal.json"), "{\"Version\":1,\"Entries\":null}");
+    Check(new Coordinator(nullEntries, new Preferences(), []).Journal.Entries.Count == 0, "a journal with no entry list loads as empty");
+    // Adjacent behaviour that must not change: an unknown structure version is refused with the file untouched.
+    var future = new FileStore(Path.Combine(root, "future-journal")); const string futureJournal = "{\"Version\":2,\"Entries\":[]}"; File.WriteAllText(future.PathOf("journal.json"), futureJournal);
+    Exception? futureError = null; try { _ = new Coordinator(future, new Preferences(), []); } catch (Exception ex) { futureError = ex; }
+    Check(futureError is InvalidDataException && File.ReadAllText(future.PathOf("journal.json")) == futureJournal && Directory.GetFiles(future.Root).Length == 1, "a journal with an unknown structure version is refused and left exactly as it was");
+    var laterScheme = new FileStore(Path.Combine(root, "later-scheme")); File.WriteAllText(laterScheme.PathOf("journal.json"), "{\"Version\":1,\"Identifiers\":3,\"Entries\":[{\"Switch\":\"dock\",\"Phase\":\"applied\"}]}");
+    var later = new Coordinator(laterScheme, new Preferences(), []);
+    Check(later.Journal.Identifiers == 3 && later.Journal.Entries.Single().Switch == "taskbar" && later.RestoreAll() != null && later.Journal.Entries.Count == 1, "a journal from a later identifier scheme loads and keeps what it cannot name");
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }

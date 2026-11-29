@@ -52,7 +52,7 @@ try {
     Assert (($on.switches | Where-Object Id -eq 'keepAwake').state.Value.On -eq $true) 'native power request enabled'
     $off = Command 'off' 'keepAwake'
     Assert (($off.switches | Where-Object Id -eq 'keepAwake').state.Value.On -eq $false) 'native power request restored'
-    foreach ($id in @('microphone', 'alertSounds', 'darkMode', 'dock')) {
+    foreach ($id in @('microphone', 'alertSounds', 'darkMode', 'taskbar')) {
         $before = ($status.switches | Where-Object Id -eq $id).state
         if (-not $before.Ok) { $results.Add('UNAVAILABLE ' + $id + ': ' + $before.Error.Message); continue }
         $applied = Command -Action 'on' -Id $id -AllowError

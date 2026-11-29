@@ -38,15 +38,15 @@ public static class Catalog
         new("desktopIcons", "Hide Desktop Icons", "Clear the files and folders off your desktop. Your files stay where they are.", "▦", "#42C7BE"),
         new("backdrop", "Backdrop", "A color, gradient, mesh or picture behind the window you show.", "▣", "#B38AFF"),
         new("otherApps", "Hide Other Apps", "Minimize other apps. Restore only the windows Poise minimized.", "▤", "#65A8FF"),
-        new("dock", "Hide Taskbar", "Keep the taskbar out of the way. Reveal it at the screen edge.", "▁", "#6EC9EF"),
-        new("menuBar", "Tray Icons", "Choose which icons appear in the Windows notification area.", "☰", "#A8ACEF"),
+        new("taskbar", "Hide Taskbar", "Keep the taskbar out of the way. Reveal it at the screen edge.", "▁", "#6EC9EF"),
+        new("trayIcons", "Tray Icons", "Choose which icons appear in the Windows notification area.", "☰", "#A8ACEF"),
         new("darkMode", "Dark Mode", "Switch Windows and supported apps to a dark appearance.", "◐", "#B49EFF"),
-        new("nightShift", "Night light", "Adjust warmer display colors in Windows Settings.", "☾", "#FFBD63"),
-        new("trueTone", "Adaptive Color", "Manage display color adjustments supported by your hardware.", "◉", "#FFB66C"),
+        new("nightLight", "Night light", "Adjust warmer display colors in Windows Settings.", "☾", "#FFBD63"),
+        new("adaptiveColor", "Adaptive Color", "Manage display color adjustments supported by your hardware.", "◉", "#FFB66C"),
         new("screenSaver", "Screen Saver", "Start your configured Windows screen saver now.", "▧", "#FF8CBD"),
         new("doNotDisturb", "Do Not Disturb", "Manage Windows notifications in Settings. One-click control is unavailable.", "☽", "#A68EFF"),
         new("keepAwake", "Keep Awake", "Keep the display and computer awake until the job is done.", "☕", "#FFAB56"),
-        new("airPods", "Headphones", "Manage paired headphones in Windows Bluetooth Settings.", "♫", "#80DFBB"),
+        new("headphones", "Headphones", "Manage paired headphones in Windows Bluetooth Settings.", "♫", "#80DFBB"),
         new("alertSounds", "Mute Alert Sounds", "Mute the Windows System Sounds audio session, leaving media alone.", "♪", "#FFCD73"),
         new("microphone", "Mute Microphone", "Mute the current default recording input. Other inputs are unaffected.", "♩", "#FF898D"),
         new("keyboardLock", "Lock Keyboard", "Hold ordinary keys while cleaning. Press Esc five times to unlock.", "⌨", "#BFE963"),
@@ -77,14 +77,15 @@ public static class Failures
 }
 public sealed class Preferences
 {
-    public int Version { get; set; } = 1;
+    // The identifier scheme this file was written with. See Schema.
+    public int Version { get; set; } = Schema.Current;
     public string Layout { get; set; } = "List";
     public string Theme { get; set; } = "Dark";
     public bool UsageOrder { get; set; }
     public bool Countdown { get; set; } = true;
     public int RecordingMinutes { get; set; }
     public List<string> Recording { get; set; } = ["desktopIcons", "backdrop", "keepAwake", "alertSounds"];
-    public List<string> Order { get; set; } = ["darkMode", "keepAwake", "desktopIcons", "doNotDisturb", "otherApps", "dock", "alertSounds", "microphone", "backdrop", "spotlight", "keyboardLock", "screenSaver", "airPods", "menuBar", "nightShift", "trueTone"];
+    public List<string> Order { get; set; } = ["darkMode", "keepAwake", "desktopIcons", "doNotDisturb", "otherApps", "taskbar", "alertSounds", "microphone", "backdrop", "spotlight", "keyboardLock", "screenSaver", "headphones", "trayIcons", "nightLight", "adaptiveColor"];
     public Dictionary<string, string> Shelves { get; set; } = [];
     public Dictionary<string, int> Uses { get; set; } = [];
     public Dictionary<string, int> Minutes { get; set; } = new() { ["keepAwake"] = 120 };
@@ -101,13 +102,54 @@ public sealed class Preferences
     public double Dim { get; set; } = 0.65;
     public bool WelcomeDone { get; set; }
     public string RecordingResolution { get; set; } = "As it is";
-    // Replace members a hand-edited or older file left null, so the rest of the app never sees them.
+    public static readonly string[] Layouts = ["List", "Compact", "Tiles"], Themes = ["System", "Light", "Dark"], Looks = ["Color", "Gradient", "Mesh", "Picture", "Wallpaper"],
+        SpotlightShapes = ["Circle", "Square", "Rectangle", "Band"], ShelfNames = ["Shown", "Under Show all", "Hidden"];
+    // Replaces switch names from before 0.3.0 wherever settings refer to a switch. Safe to run again.
+    public bool RenameIdentifiers()
+    {
+        bool changed = false;
+        // Members a damaged file left null stay null here; Normalize replaces them with defaults.
+        List<string> Names(List<string>? list)
+        {
+            if (list is null) return null!;
+            var renamed = list.Where(id => !string.IsNullOrEmpty(id)).Select(Schema.Id).Distinct().ToList();
+            changed |= !renamed.SequenceEqual(list); return renamed;
+        }
+        Dictionary<string, T> Keys<T>(Dictionary<string, T>? map, Func<T, T, T> both)
+        {
+            if (map is null) return null!;
+            var renamed = new Dictionary<string, T>();
+            // Current names first, so a value saved under the new name wins over a leftover under the old one.
+            foreach (var pair in map.OrderBy(p => Schema.Renamed.ContainsKey(p.Key)))
+            {
+                string id = Schema.Id(pair.Key); changed |= id != pair.Key;
+                renamed[id] = renamed.TryGetValue(id, out var existing) ? both(existing, pair.Value) : pair.Value;
+            }
+            return renamed;
+        }
+        Recording = Names(Recording); Order = Names(Order);
+        Shelves = Keys(Shelves, (kept, _) => kept); Uses = Keys(Uses, (kept, old) => kept + old); Minutes = Keys(Minutes, (kept, _) => kept); Hotkeys = Keys(Hotkeys, (kept, _) => kept);
+        return changed;
+    }
+    // Replace members a hand-edited or older file left null or out of range, so the rest of the app never sees them.
     public Preferences Normalize()
     {
         var d = new Preferences();
         Layout ??= d.Layout; Theme ??= d.Theme; Recording ??= d.Recording; Order ??= d.Order; Shelves ??= d.Shelves; Uses ??= d.Uses; Minutes ??= d.Minutes;
         Hotkeys ??= d.Hotkeys; KeptApps ??= d.KeptApps; Look ??= d.Look; Color ??= d.Color; Color2 ??= d.Color2; Picture ??= d.Picture; SpotlightShape ??= d.SpotlightShape; RecordingResolution ??= d.RecordingResolution;
         Recording.RemoveAll(string.IsNullOrEmpty); Order.RemoveAll(string.IsNullOrEmpty); KeptApps.RemoveAll(string.IsNullOrEmpty);
+        RenameIdentifiers();
+        if (!Layouts.Contains(Layout)) Layout = d.Layout;
+        if (!Themes.Contains(Theme)) Theme = d.Theme;
+        if (!Looks.Contains(Look)) Look = d.Look;
+        if (!SpotlightShapes.Contains(SpotlightShape)) SpotlightShape = d.SpotlightShape;
+        foreach (string key in Shelves.Where(p => !ShelfNames.Contains(p.Value)).Select(p => p.Key).ToArray()) Shelves.Remove(key);
+        foreach (string key in Hotkeys.Where(p => p.Value is null).Select(p => p.Key).ToArray()) Hotkeys.Remove(key);
+        foreach (string key in Minutes.Keys.ToArray()) Minutes[key] = Math.Clamp(Minutes[key], 0, Commands.MaxMinutes);
+        foreach (string key in Uses.Keys.ToArray()) Uses[key] = Math.Max(0, Uses[key]);
+        RecordingMinutes = Math.Clamp(RecordingMinutes, 0, Commands.MaxMinutes);
+        // The same limits the overlays apply when drawing, so a stored value is never outside what is shown.
+        Blur = Math.Clamp(Blur, 0, 60); Angle = Math.Clamp(Angle, 0, 360); SpotlightSize = Math.Clamp(SpotlightSize, 40, 700); Dim = Math.Clamp(Dim, 0.1, 0.95);
         return this;
     }
 }
@@ -125,17 +167,42 @@ public sealed class JournalEntry
 }
 public sealed class Journal
 {
+    // The file's structure. Unchanged since 0.1.2; earlier versions refuse any other value.
     public int Version { get; set; } = 1;
+    // The identifier scheme of the switch names in Entries. See Schema.
+    public int Identifiers { get; set; } = Schema.Current;
     public bool Recording { get; set; }
     public DateTimeOffset? RecordingEnd { get; set; }
     public DateTimeOffset? RecordingStart { get; set; }
     public List<JournalEntry> Entries { get; set; } = [];
+    public const string Incomplete = "This record is incomplete, so Poise cannot tell what to restore. Check the setting yourself, then Forget this change.";
+    // Makes a hand-edited or damaged journal safe to work with, without dropping anything that names a change:
+    // a record with missing parts is kept, marked, never written to the PC, and can be forgotten.
+    public Journal Validate()
+    {
+        Entries ??= [];
+        Entries.RemoveAll(e => e is null);
+        foreach (var e in Entries)
+        {
+            bool whole = e.Before is { Identity: not null, Value: not null } && e.After is { Identity: not null, Value: not null };
+            if (string.IsNullOrEmpty(e.Switch)) e.Switch = "unknown";
+            if (string.IsNullOrEmpty(e.Owner)) e.Owner = "manual";
+            // An unknown phase is treated like an interrupted change: its outcome is not assumed.
+            if (string.IsNullOrEmpty(e.Phase)) e.Phase = "prepared";
+            if (e.Token == Guid.Empty) e.Token = Guid.NewGuid();
+            if (whole) continue;
+            e.Before = new("", e.Before?.Value ?? "", e.Before?.On ?? false); e.After = new("", e.After?.Value ?? "", e.After?.On ?? true);
+            e.Error = Incomplete;
+        }
+        return this;
+    }
 }
 public sealed class FileStore
 {
     public string Root { get; }
     public static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNameCaseInsensitive = true };
     public FileStore(string root) { Root = Path.GetFullPath(root); Directory.CreateDirectory(Root); }
+    public string PathOf(string name) => Path.Combine(Root, name);
     public T Load<T>(string name, Func<T> empty)
     {
         var path = Path.Combine(Root, name);

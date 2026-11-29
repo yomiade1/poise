@@ -183,7 +183,7 @@ public sealed class SettingsWindow : Window
         content.Children.Add(Ui.Card(Ui.Text("Choose which icons appear on the taskbar in Windows Settings. Turn on Hide Taskbar to keep the taskbar tucked away until you move to its edge.", 15)));
         Text("Your notification-area preferences are managed by Windows. Individual tray icons cannot be hidden from this app.");
         content.Children.Add(Ui.Button("Open taskbar settings", () => Process.Start(new ProcessStartInfo("ms-settings:taskbar") { UseShellExecute = true })));
-        content.Children.Add(Ui.Button("Hide Taskbar options", () => { app.Panel.ShowDetail("dock"); app.Panel.ShowAtTray(); }));
+        content.Children.Add(Ui.Button("Hide Taskbar options", () => { app.Panel.ShowDetail("taskbar"); app.Panel.ShowAtTray(); }));
     }
     void About()
     {

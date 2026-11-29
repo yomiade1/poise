@@ -61,7 +61,7 @@ internal sealed class PowerAdapter() : Adapter("keepAwake"), IDisposable
         Native.PowerClearRequest(handle, 0); Native.PowerClearRequest(handle, 1); Native.CloseHandle(handle); handle = 0;
     }
 }
-internal sealed class TaskbarAdapter() : Adapter("dock")
+internal sealed class TaskbarAdapter() : Adapter("taskbar")
 {
     protected override Snapshot Observe() { if (Native.FindWindow("Shell_TrayWnd", null) == 0) throw new InvalidOperationException("The Windows taskbar is unavailable in this desktop session."); var bar = Native.Bar(); var flags = (long)Native.SHAppBarMessage(4, ref bar); return new("windows-taskbar-state", flags.ToString(), (flags & 1) != 0); }
     public override Result<Change> Prepare(bool on) => Guard(() => { var b = Observe(); long value = long.Parse(b.Value); var a = new Snapshot(b.Identity, (on ? value | 1 : value & ~1L).ToString(), on); return new Change(b, a); });

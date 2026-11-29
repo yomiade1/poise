@@ -4,12 +4,9 @@ namespace Poise;
 
 public static class Commands
 {
-    // Plain names for switches whose stored identifiers predate the Windows release.
-    // Identifiers stay unchanged because journals and preferences on disk refer to them.
-    public static readonly IReadOnlyDictionary<string, string> Aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-    {
-        ["taskbar"] = "dock", ["trayIcons"] = "menuBar", ["nightLight"] = "nightShift", ["adaptiveColor"] = "trueTone", ["headphones"] = "airPods",
-    };
+    // The names five switches had before 0.3.0. They are still accepted on the command line and in links,
+    // in any letter case, and resolve to the current identifier.
+    public static readonly IReadOnlyDictionary<string, string> Aliases = new Dictionary<string, string>(Schema.Renamed, StringComparer.OrdinalIgnoreCase);
     public static string? ResolveSwitch(string? id)
     {
         if (string.IsNullOrEmpty(id)) return null;
