@@ -45,6 +45,9 @@ internal static class Native
     [DllImport("kernel32.dll")] internal static extern bool CloseHandle(nint handle);
     [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] internal static extern bool IsHungAppWindow(nint hwnd);
+    internal delegate void WinEventProc(nint hook, uint eventId, nint hwnd, int idObject, int idChild, uint thread, uint time);
+    [DllImport("user32.dll")] internal static extern nint SetWinEventHook(uint eventMin, uint eventMax, nint module, WinEventProc callback, uint process, uint thread, uint flags);
+    [DllImport("user32.dll")] internal static extern bool UnhookWinEvent(nint hook);
     [DllImport("user32.dll")] static extern nint MonitorFromPoint(Point point, uint flags);
     [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);

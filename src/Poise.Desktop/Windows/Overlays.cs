@@ -14,6 +14,9 @@ internal sealed class OverlayAdapter(string id, Preferences preferences, Func<ni
     DispatcherTimer? timer;
     protected override Snapshot Observe() => new("owned-overlay-" + Id, windows.Count > 0 ? "1" : "0", windows.Count > 0);
     public void Refresh() { if (windows.Count > 0) Apply(new("owned-overlay-" + Id, "1", true)); }
+    // Called as soon as Windows reports a new foreground window, so the backdrop moves behind it at once.
+    // The timer below stays as a fallback in case an event is missed.
+    public void Follow() { if (Id == "spotlight" || windows.Count == 0) return; nint top = foreground(); foreach (var w in windows) w.Position(top); }
     // For the smoke walk.
     internal bool Shown => windows.Count > 0;
     internal bool ClickThrough => windows.All(w => w.ClickThrough);
@@ -40,6 +43,7 @@ internal sealed class OverlayAdapter(string id, Preferences preferences, Func<ni
                     if (cursor.X == lastCursor.X && cursor.Y == lastCursor.Y) return;
                     lastCursor = cursor; foreach (var w in windows) w.Redraw();
                 }
+                // Follow() has normally done this already; repeating it for the same window changes nothing.
                 else if (top != lastForeground) { lastForeground = top; foreach (var w in windows) w.Position(top); }
             };
             timer.Start();

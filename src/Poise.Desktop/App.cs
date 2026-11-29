@@ -50,6 +50,25 @@ public sealed class DesktopApp : Application
     public MainPanel Panel { get; private set; } = null!;
     public SettingsWindow? Settings { get; private set; }
     public nint LastForeground { get; private set; }
+    // The last window the user worked in that is not Poise or the taskbar. Kept current by a WinEvent hook, so
+    // the backdrop follows focus at once; the one-second timer checks too, in case an event is missed.
+    Native.WinEventProc? foregroundCallback; // Held here so the delegate outlives the hooks that call it.
+    readonly List<nint> foregroundHooks = [];
+    event Action? ForegroundChanged;
+    void TrackForeground()
+    {
+        var w = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(w, out uint pid);
+        if (w == 0 || w == LastForeground || pid == Environment.ProcessId || Native.Class(w) is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return;
+        LastForeground = w; ForegroundChanged?.Invoke();
+    }
+    void HookForeground()
+    {
+        // Called by Windows on this thread, outside the dispatcher's exception handling, so nothing may escape.
+        foregroundCallback = (_, _, _, _, _, _, _) => { try { if (!closing) TrackForeground(); } catch (Exception ex) { Log.Write("foreground event: " + ex); } };
+        // EVENT_SYSTEM_FOREGROUND, and EVENT_SYSTEM_MINIMIZEEND for a window restored straight into the foreground.
+        foreach (uint e in new uint[] { 0x0003, 0x0017 }) { nint hook = Native.SetWinEventHook(e, e, 0, foregroundCallback, 0, 0, 0); if (hook != 0) foregroundHooks.Add(hook); else Log.Write($"foreground event {e:X} could not be hooked; the backdrop will follow focus once a second"); }
+    }
+    internal int ForegroundHooks => foregroundHooks.Count;
     Forms.NotifyIcon? tray;
     readonly List<IDisposable> resources = [];
     readonly CancellationTokenSource stopping = new();
@@ -131,6 +150,7 @@ public sealed class DesktopApp : Application
         var keyboard = new KeyboardLockAdapter(Dispatcher);
         var power = new PowerAdapter(); var backdrop = new OverlayAdapter("backdrop", Preferences, () => LastForeground); var spotlight = new OverlayAdapter("spotlight", Preferences, () => LastForeground);
         resources.AddRange([keyboard, power, backdrop, spotlight]);
+        ForegroundChanged += backdrop.Follow;
         ISwitchAdapter[] adapters = [new DesktopIconsAdapter(), backdrop, new OtherAppsAdapter(() => LastForeground, Preferences), new TaskbarAdapter(), new ThemeAdapter(), power, new MicrophoneAdapter(), new AlertsAdapter(), keyboard, spotlight, new ResolutionAdapter(Preferences),
             new Unavailable("trayIcons", "Manage notification-area icons in Windows Taskbar Settings. Individual tray icons cannot be hidden from this control."),
             new Unavailable("nightLight", "Use Windows Night light in Display Settings. This build cannot safely control it across Windows versions."),
@@ -165,14 +185,13 @@ public sealed class DesktopApp : Application
         timer.Tick += (_, _) =>
         {
             if (closing) return;
-            var w = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(w, out uint pid);
-            if (w != 0 && pid != Environment.ProcessId && Native.Class(w) is not "Shell_TrayWnd" and not "Shell_SecondaryTrayWnd") LastForeground = w;
+            TrackForeground();
             string? err = Coordinator.Tick(DateTimeOffset.UtcNow); if (err != null) Say(NoticeKind.Error, err);
             // Changes made outside Poise are picked up off this thread, and only while someone is looking.
             if (Panel.IsVisible) RefreshStates();
             UpdateTray(); Updated?.Invoke();
         };
-        timer.Start();
+        timer.Start(); HookForeground();
         _ = Serve();
         if (Arg(args, "--ready-file") is string readyFile) File.WriteAllText(readyFile, Environment.ProcessId.ToString());
         DispatcherUnhandledException += (_, e) => { e.Handled = true; Unhandled(e.Exception); };
@@ -252,6 +271,7 @@ public sealed class DesktopApp : Application
         }
         // The backdrop takes clicks itself; only the spotlight lets them through. Uses the real overlays for a moment.
         var overlays = resources.OfType<OverlayAdapter>().ToDictionary(o => o.Id);
+        Expect(ForegroundHooks == 2, "Windows reports foreground changes to Poise as they happen");
         Expect(Coordinator.Set("backdrop", true) == null && overlays["backdrop"].Shown && !overlays["backdrop"].ClickThrough, "a click on the backdrop does not reach the window underneath");
         Expect(Coordinator.Set("spotlight", true) == null && overlays["spotlight"].Shown && overlays["spotlight"].ClickThrough, "the spotlight still lets clicks through");
         Expect(Coordinator.RestoreAll() == null && !overlays["backdrop"].Shown && !overlays["spotlight"].Shown, "both overlays close on restore");
@@ -543,7 +563,7 @@ public sealed class DesktopApp : Application
     }
     void Teardown()
     {
-        quitting = true; stopping.Cancel(); timer.Stop(); SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= UserPreferenceChanged;
+        quitting = true; stopping.Cancel(); timer.Stop(); foreach (nint hook in foregroundHooks) Native.UnhookWinEvent(hook); foregroundHooks.Clear(); SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= UserPreferenceChanged;
         if (hotkeyWindow != null) { foreach (int key in hotkeys.Keys) Native.UnregisterHotKey(hotkeyWindow.Handle, key); hotkeyWindow.Dispose(); }
         foreach (var r in resources) { try { r.Dispose(); } catch (Exception ex) { Log.Write("dispose: " + ex); } }
         tray?.Dispose(); mutex?.ReleaseMutex(); mutex?.Dispose(); Shutdown(exitCode);
