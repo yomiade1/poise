@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Poise flyout</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.p-dark{--bg:#1c1d22;--surface:#26272e;--raised:#31323b;--line:#3d3e49;--ctl:#8f91a0;--text:#f4f4f7;--muted:#b4b6c4;--accent:#c3f070;--on-accent:#18210a;--focus:#c3f070;--warn-bg:#3a2c12;--warn-line:#b98a2e;--warn-text:#ffd98a}
+.p-light{--bg:#f4f4f7;--surface:#ffffff;--raised:#eaeaf0;--line:#d6d7df;--ctl:#767886;--text:#1b1c22;--muted:#52545f;--accent:#3f5c00;--on-accent:#ffffff;--focus:#3f5c00;--warn-bg:#fff4dc;--warn-line:#9a6a00;--warn-text:#5c3f00}
+.p-contrast{--bg:#000000;--surface:#000000;--raised:#000000;--line:#ffffff;--ctl:#ffffff;--text:#ffffff;--muted:#ffffff;--accent:#ffff00;--on-accent:#000000;--focus:#00ffff;--warn-bg:#000000;--warn-line:#ffff00;--warn-text:#ffff00}
+.poise button,.poise a{font:inherit;color:inherit}
+.poise button:focus-visible,.poise a:focus-visible,.poise input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.poise .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.poise .btn{cursor:pointer;border:1px solid var(--line);background:var(--raised);color:var(--text);border-radius:8px}
+.poise .btn:hover{border-color:var(--ctl)}
+.poise .btn:disabled{opacity:.45;cursor:default}
+.poise .ghost{cursor:pointer;border:1px solid transparent;background:transparent;color:var(--text);border-radius:8px}
+.poise .ghost:hover{background:var(--raised)}
+.poise .primary{cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);border-radius:8px;font-weight:600}
+.poise .primary.running{background:transparent;color:var(--text);border-color:var(--ctl)}
+.poise .seg{cursor:pointer;border:0;background:transparent;color:var(--muted);border-radius:6px}
+.poise .seg:hover{color:var(--text)}
+.poise .seg.sel{background:var(--accent);color:var(--on-accent);font-weight:600}
+.poise .sw{cursor:pointer;border:0;background:transparent;padding:0;width:48px;height:44px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.poise .sw .track{width:40px;height:22px;border-radius:11px;border:1.5px solid var(--ctl);box-sizing:border-box;display:flex;align-items:center;padding:0 3px}
+.poise .sw .knob{width:13px;height:13px;border-radius:50%;background:var(--ctl);transition:transform .14s ease}
+.poise .sw.on .track{background:var(--accent);border-color:var(--accent)}
+.poise .sw.on .knob{background:var(--on-accent);transform:translateX(19px)}
+.poise .tile{width:32px;height:32px;border-radius:8px;background:var(--raised);color:var(--text);display:flex;align-items:center;justify-content:center;flex-shrink:0;border:1px solid var(--line);box-sizing:border-box}
+.poise .tile.on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.poise .tile.warn{background:var(--warn-bg);color:var(--warn-text);border-color:var(--warn-line)}
+.poise .cap.warn{color:var(--warn-text)}
+.poise .chip{border:1px solid var(--line);color:var(--muted)}
+.poise .chip.live{border-color:var(--accent);color:var(--text)}
+.poise .bd0{--bd:#5145ac;--bd2:#1cb8a8}.poise .bd1{--bd:#264c7e;--bd2:#6ec9ef}.poise .bd2{--bd:#258474;--bd2:#bfe963}.poise .bd3{--bd:#a5545b;--bd2:#ffbd63}.poise .bd4{--bd:#202229;--bd2:#5f7794}.poise .bd5{--bd:#d9cfb4;--bd2:#e58c76}
+.poise .swatch{cursor:pointer;width:44px;height:44px;border-radius:8px;border:2px solid var(--bg);background:var(--bd);box-shadow:0 0 0 1px var(--line)}
+.poise .swatch.sel{box-shadow:0 0 0 2px var(--text)}
+.poise .preview{background:var(--bd)}
+.poise .preview.look-gradient{background:linear-gradient(135deg,var(--bd),var(--bd2))}
+.poise .preview.look-mesh{background:radial-gradient(circle at 22% 20%,var(--bd2),transparent 55%),radial-gradient(circle at 85% 85%,var(--bd2),transparent 45%),var(--bd)}
+.poise .scroll{scrollbar-width:thin;scrollbar-color:var(--ctl) transparent}
+@media (prefers-reduced-motion:reduce){.poise .sw .knob{transition:none}}
+</style>
+</helmet>
+<div class="poise {{themeClass}}" style="width: 400px; height: 720px; box-sizing: border-box; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font-family: 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.4; overflow: hidden">
+
+<sc-if value="{{isHome}}" hint-placeholder-val="{{ true }}">
+<header style="display: flex; align-items: center; gap: 10px; padding: 14px 12px 10px 16px">
+<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 22px; height: 22px"><circle cx="12" cy="12" r="9"></circle><path d="M7 12h10"></path></svg>
+<h1 style="margin: 0; font-size: 16px; font-weight: 600; flex-grow: 1">Poise</h1>
+<span class="chip {{chipClass}}" style="font-size: 12px; padding: 3px 10px; border-radius: 999px">{{activeLabel}}</span>
+<a href="Settings.dc.html" class="ghost" aria-label="Open settings" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; text-decoration: none"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"></path><circle cx="16" cy="7" r="2.5"></circle><circle cx="8" cy="17" r="2.5"></circle></svg></a>
+</header>
+
+<div class="scroll" style="flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 16px 12px; display: flex; flex-direction: column; gap: 14px">
+
+<sc-if value="{{showAttention}}" hint-placeholder-val="{{ false }}">
+<section aria-label="Needs attention" style="background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; gap: 10px; align-items: flex-start; color: var(--warn-text)">
+<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="margin-top: 1px"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"></path></svg>
+<div style="display: flex; flex-direction: column; gap: 2px">
+<strong style="font-weight: 600">Microphone is still muted</strong>
+<span style="font-size: 13px">The USB microphone Poise muted was unplugged, so it could not be unmuted. Reconnect it and retry, or forget this change.</span>
+</div>
+</div>
+<div style="display: flex; gap: 8px">
+<button class="btn" onClick="{{retryAttention}}" style="min-height: 36px; padding: 0 14px">Retry</button>
+<button class="btn" onClick="{{forgetAttention}}" style="min-height: 36px; padding: 0 14px">Forget change</button>
+</div>
+</section>
+</sc-if>
+
+<section aria-label="Scene" style="background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 12px">
+<div role="group" aria-label="Choose a scene" style="display: flex; gap: 4px; background: var(--raised); border-radius: 8px; padding: 3px">
+<sc-for list="{{scenes}}" as="sc" hint-placeholder-count="3">
+<button class="seg {{sc.cls}}" aria-pressed="{{sc.pressed}}" onClick="{{sc.pick}}" disabled="{{sceneLocked}}" style="flex: 1 1 0; min-height: 36px; font-size: 13px">{{sc.name}}</button>
+</sc-for>
+</div>
+<div style="display: flex; align-items: center; gap: 12px">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<strong style="font-weight: 600; font-size: 15px">{{sceneTitle}}</strong>
+<span style="font-size: 12px; color: var(--muted)">{{sceneSummary}}</span>
+</div>
+<button class="primary {{sceneBtnClass}}" onClick="{{sceneAction}}" style="min-width: 104px; min-height: 44px; padding: 0 16px; font-size: 14px; font-variant-numeric: tabular-nums">{{sceneBtn}}</button>
+</div>
+</section>
+
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+<section style="display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0 2px; font-size: 12px; font-weight: 600; color: var(--muted)">{{g.name}}</h2>
+<div style="background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 2px 4px 2px 10px; display: flex; flex-direction: column">
+<sc-for list="{{g.items}}" as="item" hint-placeholder-count="3">
+<div style="display: flex; align-items: center; gap: 10px; min-height: 52px">
+<span class="tile {{item.tileCls}}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="{{item.d}}"></path></svg></span>
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column">
+<span style="font-weight: 500">{{item.name}}</span>
+<span class="cap {{item.capCls}}" style="font-size: 12px; color: var(--muted)">{{item.caption}}</span>
+</div>
+<button class="sw {{item.swCls}}" role="switch" aria-checked="{{item.checked}}" aria-label="{{item.name}}" onClick="{{item.toggle}}"><span class="track"><span class="knob"></span></span></button>
+<button class="ghost" aria-label="{{item.optLabel}}" onClick="{{item.open}}" style="width: 36px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--muted)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-for>
+
+<section style="display: flex; flex-direction: column; gap: 6px">
+<h2 style="margin: 0 2px; font-size: 12px; font-weight: 600; color: var(--muted)">Managed by Windows</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<sc-for list="{{shortcuts}}" as="s" hint-placeholder-count="4">
+<button class="btn" onClick="{{s.go}}" style="min-height: 36px; padding: 0 10px; font-size: 13px; display: flex; align-items: center; gap: 6px">{{s.name}}<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><path d="M14 5h5v5M19 5l-8 8M11 7H5v12h12v-6"></path></svg></button>
+</sc-for>
+</div>
+</section>
+</div>
+
+<footer style="border-top: 1px solid var(--line); padding: 10px 16px; display: flex; align-items: center; gap: 12px">
+<div role="status" aria-live="polite" style="flex: 1 1 0; min-width: 0; font-size: 12px; color: var(--muted)">{{msg}}</div>
+<button class="btn" onClick="{{restoreAll}}" disabled="{{nothingActive}}" style="min-height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 8px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h10a5 5 0 0 1 0 10H8M4 9l4-4M4 9l4 4"></path></svg>{{restoreLabel}}</button>
+</footer>
+</sc-if>
+
+<sc-if value="{{isDetail}}" hint-placeholder-val="{{ false }}">
+<header style="display: flex; align-items: center; gap: 4px; padding: 10px 12px 6px 8px">
+<button class="ghost" onClick="{{goHome}}" style="min-height: 44px; padding: 0 10px 0 6px; display: flex; align-items: center; gap: 4px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>All switches</button>
+</header>
+<div class="scroll" style="flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; gap: 12px">
+<span class="tile {{dt.tileCls}}" style="width: 44px; height: 44px; border-radius: 10px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 22px; height: 22px"><path d="{{dt.d}}"></path></svg></span>
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column">
+<h1 style="margin: 0; font-size: 18px; font-weight: 600">{{dt.name}}</h1>
+<span style="font-size: 12px; color: var(--muted)">{{dt.caption}}</span>
+</div>
+<button class="sw {{dt.swCls}}" role="switch" aria-checked="{{dt.checked}}" aria-label="{{dt.name}}" onClick="{{dt.toggle}}"><span class="track"><span class="knob"></span></span></button>
+</div>
+<p style="margin: 0; color: var(--muted); font-size: 13px">{{dt.about}}</p>
+
+<sc-if value="{{dt.isBackdrop}}" hint-placeholder-val="{{ false }}">
+<section style="background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 12px">
+<div class="preview {{previewCls}}" role="img" aria-label="Backdrop preview" style="height: 110px; border-radius: 8px; display: flex; align-items: center; justify-content: center">
+<div style="width: 46%; height: 62%; border-radius: 6px; background: var(--surface); border: 1px solid var(--line)"></div>
+</div>
+<div role="group" aria-label="Backdrop look" style="display: flex; gap: 4px; background: var(--raised); border-radius: 8px; padding: 3px">
+<sc-for list="{{looks}}" as="l" hint-placeholder-count="3">
+<button class="seg {{l.cls}}" aria-pressed="{{l.pressed}}" onClick="{{l.pick}}" style="flex: 1 1 0; min-height: 36px; font-size: 13px">{{l.name}}</button>
+</sc-for>
+</div>
+<div role="group" aria-label="Backdrop color" style="display: flex; gap: 8px; flex-wrap: wrap">
+<sc-for list="{{colors}}" as="c" hint-placeholder-count="6">
+<button class="swatch {{c.cls}}" aria-label="{{c.name}}" aria-pressed="{{c.pressed}}" onClick="{{c.pick}}"></button>
+</sc-for>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{dt.isSpotlight}}" hint-placeholder-val="{{ false }}">
+<section style="background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 600">Shape</h2>
+<div role="group" aria-label="Spotlight shape" style="display: flex; gap: 4px; background: var(--raised); border-radius: 8px; padding: 3px">
+<sc-for list="{{shapes}}" as="l" hint-placeholder-count="3">
+<button class="seg {{l.cls}}" aria-pressed="{{l.pressed}}" onClick="{{l.pick}}" style="flex: 1 1 0; min-height: 36px; font-size: 13px">{{l.name}}</button>
+</sc-for>
+</div>
+</section>
+</sc-if>
+
+<section style="background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+<h2 style="margin: 0; font-size: 13px; font-weight: 600">Turn off automatically</h2>
+<div role="group" aria-label="Turn off automatically" style="display: flex; gap: 4px; background: var(--raised); border-radius: 8px; padding: 3px">
+<sc-for list="{{timers}}" as="t" hint-placeholder-count="5">
+<button class="seg {{t.cls}}" aria-pressed="{{t.pressed}}" onClick="{{t.pick}}" style="flex: 1 1 0; min-height: 36px; font-size: 13px">{{t.name}}</button>
+</sc-for>
+</div>
+<span style="font-size: 12px; color: var(--muted)">{{timerHint}}</span>
+</section>
+
+<section style="background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 4px">
+<h2 style="margin: 0 0 4px; font-size: 13px; font-weight: 600">Include in scenes</h2>
+<sc-for list="{{memberships}}" as="m" hint-placeholder-count="3">
+<label style="display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer"><input type="checkbox" checked="{{m.checked}}" onChange="{{m.flip}}" style="width: 18px; height: 18px; accent-color: var(--accent); margin: 0"><span>{{m.name}}</span></label>
+</sc-for>
+</section>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light","contrast"],"default":"dark"},"scenario":{"editor":"enum","options":["normal","needs attention"],"default":"normal"},"$preview":{"width":400,"height":720}}'>
+class Component extends DCLogic {
+  state = {
+    on: {}, owner: {}, timer: { keepAwake: 120 },
+    scene: 'record', phase: 'idle', count: 3, elapsed: 0,
+    screen: 'home', detail: null, msg: '', attnCleared: false,
+    look: 'mesh', color: 0, shape: 'circle',
+    members: {
+      record: ['desktopIcons', 'backdrop', 'keepAwake', 'alertSounds'],
+      present: ['desktopIcons', 'spotlight', 'keepAwake', 'alertSounds', 'microphone'],
+      focus: ['otherApps', 'taskbar', 'alertSounds']
+    }
+  };
+  componentDidMount() { this._t = setInterval(() => this.tick(), 1000); }
+  componentWillUnmount() { clearInterval(this._t); clearTimeout(this._m); }
+  say(msg) {
+    this.setState({ msg: msg });
+    clearTimeout(this._m);
+    this._m = setTimeout(() => this.setState({ msg: '' }), 5000);
+  }
+  tick() {
+    const s = this.state;
+    if (s.phase === 'count') {
+      if (s.count > 1) { this.setState({ count: s.count - 1 }); return; }
+      const on = Object.assign({}, s.on), owner = Object.assign({}, s.owner);
+      let n = 0;
+      s.members[s.scene].forEach((id) => { if (!on[id]) { on[id] = true; owner[id] = 'scene'; n++; } });
+      this.setState({ phase: 'run', elapsed: 0, on: on, owner: owner });
+      this.say(n + ' changes applied. Each one is recorded so it can be restored.');
+    } else if (s.phase === 'run') {
+      this.setState({ elapsed: s.elapsed + 1 });
+    }
+  }
+  sceneAction() {
+    const s = this.state;
+    if (s.phase === 'idle') { this.setState({ phase: 'count', count: 3 }); return; }
+    if (s.phase === 'count') { this.setState({ phase: 'idle' }); this.say('Cancelled. Nothing was changed.'); return; }
+    const on = Object.assign({}, s.on), owner = Object.assign({}, s.owner);
+    let n = 0;
+    Object.keys(owner).forEach((id) => { if (owner[id] === 'scene') { delete on[id]; delete owner[id]; n++; } });
+    this.setState({ phase: 'idle', on: on, owner: owner });
+    this.say('Scene stopped. ' + n + ' changes restored.');
+  }
+  toggle(id) {
+    const s = this.state;
+    const on = Object.assign({}, s.on), owner = Object.assign({}, s.owner);
+    if (on[id]) { delete on[id]; delete owner[id]; } else { on[id] = true; owner[id] = 'manual'; }
+    this.setState({ on: on, owner: owner });
+  }
+  restoreAll() {
+    this.setState({ on: {}, owner: {}, phase: 'idle' });
+    this.say('Everything restored.');
+  }
+  flipMember(scene, id) {
+    const members = Object.assign({}, this.state.members);
+    const list = members[scene].slice();
+    const i = list.indexOf(id);
+    if (i >= 0) list.splice(i, 1); else list.push(id);
+    members[scene] = list;
+    this.setState({ members: members });
+  }
+  renderVals() {
+    const s = this.state;
+    const theme = this.props.theme ?? 'dark';
+    const attention = (this.props.scenario ?? 'normal') === 'needs attention' && !s.attnCleared;
+    const SCENES = [['record', 'Record'], ['present', 'Present'], ['focus', 'Focus']];
+    const sceneName = { record: 'Record', present: 'Present', focus: 'Focus' };
+    const DEFS = [
+      { id: 'desktopIcons', group: 'Screen', name: 'Hide desktop icons', hint: 'Files stay where they are', about: 'Clears files and folders off the desktop while this is on. Nothing is moved or deleted.', d: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z' },
+      { id: 'backdrop', group: 'Screen', name: 'Backdrop', hint: 'A clean surface behind your window', about: 'Covers the desktop and other windows with a color, gradient or mesh behind the window you are showing.', d: 'M3 5h18v14H3zM3 15l5-5 4 4 3-3 6 6' },
+      { id: 'otherApps', group: 'Screen', name: 'Hide other apps', hint: 'Minimizes everything except this app', about: 'Minimizes other app windows and brings back only the ones Poise minimized. Apps on your keep list stay put.', d: 'M8 8h12v11H8zM4 15V5h12v3' },
+      { id: 'taskbar', group: 'Screen', name: 'Hide taskbar', hint: 'Shows again at the screen edge', about: 'Turns on taskbar auto-hide and puts your own setting back afterward.', d: 'M3 5h18v14H3zM3 15h18M6.5 17h3' },
+      { id: 'darkMode', group: 'Screen', name: 'Dark mode', hint: 'Windows and supported apps', about: 'Switches Windows and supported apps to dark, then returns to the appearance you had.', d: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z' },
+      { id: 'spotlight', group: 'Pointer and keyboard', name: 'Pointer spotlight', hint: 'Dims the screen around the pointer', about: 'Dims everything except the area around your pointer so viewers can follow along.', d: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8z' },
+      { id: 'keyboardLock', group: 'Pointer and keyboard', name: 'Lock keyboard', hint: 'Press Esc five times to unlock', about: 'Holds ordinary key presses, for example while you clean the keyboard. Press Esc five times, or use the mouse, to unlock.', d: 'M3 7h18v10H3zM7 11h1M11 11h1M15 11h1M8 14h8' },
+      { id: 'microphone', group: 'Sound', name: 'Mute microphone', hint: 'Default and call microphones', about: 'Mutes the default recording input and the default communications input. Other inputs are not changed.', d: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16' },
+      { id: 'alertSounds', group: 'Sound', name: 'Mute alert sounds', hint: 'System sounds only, media keeps playing', about: 'Mutes the Windows system sounds session and leaves music, calls and video alone.', d: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4M4 4l16 16' },
+      { id: 'keepAwake', group: 'Power', name: 'Keep awake', hint: 'Stops the display and PC from sleeping', about: 'Keeps the display and the computer awake until you turn this off or the timer ends.', d: 'M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 10h2a2 2 0 0 1 0 5h-2M8 3v3M12 3v3' }
+    ];
+    const timerText = (m) => m >= 60 ? (m / 60) + ' h' : m + ' min';
+    const view = (def) => {
+      const on = !!s.on[def.id];
+      const warn = attention && def.id === 'microphone';
+      const mins = s.timer[def.id] || 0;
+      let caption = def.hint;
+      if (warn) caption = 'Needs restoring';
+      else if (on && s.owner[def.id] === 'scene') caption = 'On · ' + sceneName[s.scene] + ' scene';
+      else if (on && mins) caption = 'On · off in ' + timerText(mins);
+      else if (on) caption = 'On';
+      return {
+        id: def.id, name: def.name, d: def.d, about: def.about, caption: caption,
+        tileCls: warn ? 'warn' : on ? 'on' : '', capCls: warn ? 'warn' : '',
+        swCls: on ? 'on' : '', checked: on ? 'true' : 'false',
+        optLabel: def.name + ' options',
+        toggle: () => this.toggle(def.id),
+        open: () => this.setState({ screen: 'detail', detail: def.id }),
+        isBackdrop: def.id === 'backdrop', isSpotlight: def.id === 'spotlight'
+      };
+    };
+    const groups = [];
+    DEFS.forEach((def) => {
+      let g = groups.find((x) => x.name === def.group);
+      if (!g) { g = { name: def.group, items: [] }; groups.push(g); }
+      g.items.push(view(def));
+    });
+    const active = Object.keys(s.on).length;
+    const names = s.members[s.scene].map((id) => DEFS.find((d) => d.id === id).name.toLowerCase());
+    const mmss = Math.floor(s.elapsed / 60) + ':' + String(s.elapsed % 60).padStart(2, '0');
+    const detailDef = DEFS.find((d) => d.id === s.detail) || DEFS[0];
+    const detailMins = s.timer[detailDef.id] || 0;
+    const seg = (list, current, set) => list.map((x) => ({ name: x[1], cls: x[0] === current ? 'sel' : '', pressed: x[0] === current ? 'true' : 'false', pick: () => set(x[0]) }));
+    const COLORS = ['Indigo', 'Navy', 'Teal', 'Rosewood', 'Graphite', 'Sand'];
+    return {
+      themeClass: 'p-' + theme,
+      isHome: s.screen === 'home', isDetail: s.screen === 'detail',
+      showAttention: attention,
+      retryAttention: () => this.say('Still disconnected. Reconnect the microphone, then retry.'),
+      forgetAttention: () => { this.setState({ attnCleared: true }); this.say('Forgotten. Poise no longer tracks that change.'); },
+      activeLabel: active === 0 ? 'All clear' : active + ' active',
+      chipClass: active === 0 ? '' : 'live',
+      scenes: SCENES.map((x) => ({ name: x[1], cls: x[0] === s.scene ? 'sel' : '', pressed: x[0] === s.scene ? 'true' : 'false', pick: () => this.setState({ scene: x[0] }) })),
+      sceneLocked: s.phase !== 'idle',
+      sceneTitle: s.phase === 'count' ? 'Starting in ' + s.count + '…' : s.phase === 'run' ? sceneName[s.scene] + ' scene is on' : sceneName[s.scene] + ' scene',
+      sceneSummary: s.phase === 'run' ? 'Stop to put everything back as it was.' : 'Turns on ' + names.join(', ') + '.',
+      sceneBtn: s.phase === 'count' ? 'Cancel' : s.phase === 'run' ? 'Stop · ' + mmss : 'Start',
+      sceneBtnClass: s.phase === 'idle' ? '' : 'running',
+      sceneAction: () => this.sceneAction(),
+      groups: groups,
+      shortcuts: [['Do Not Disturb', 'Notifications'], ['Night light', 'Display'], ['Tray icons', 'Taskbar'], ['Headphones', 'Bluetooth & devices']].map((x) => ({ name: x[0], go: () => this.say('Opens Windows Settings › ' + x[1] + '.') })),
+      msg: s.msg,
+      nothingActive: active === 0 && s.phase === 'idle',
+      restoreLabel: active === 0 ? 'Restore' : 'Restore ' + active,
+      restoreAll: () => this.restoreAll(),
+      goHome: () => this.setState({ screen: 'home' }),
+      dt: view(detailDef),
+      previewCls: 'bd' + s.color + ' look-' + s.look,
+      looks: seg([['color', 'Color'], ['gradient', 'Gradient'], ['mesh', 'Mesh']], s.look, (v) => this.setState({ look: v })),
+      colors: COLORS.map((name, i) => ({ name: name, cls: 'bd' + i + (i === s.color ? ' sel' : ''), pressed: i === s.color ? 'true' : 'false', pick: () => this.setState({ color: i }) })),
+      shapes: seg([['circle', 'Circle'], ['square', 'Square'], ['band', 'Band']], s.shape, (v) => this.setState({ shape: v })),
+      timers: seg([[0, 'No end'], [15, '15 min'], [30, '30 min'], [60, '1 h'], [120, '2 h']], detailMins, (v) => { const timer = Object.assign({}, s.timer); timer[detailDef.id] = v; this.setState({ timer: timer }); }),
+      timerHint: detailMins ? 'Turns off ' + timerText(detailMins) + ' after you switch it on, and restores your setting.' : 'Stays on until you turn it off or choose Restore.',
+      memberships: SCENES.map((x) => ({ name: x[1], checked: s.members[x[0]].indexOf(detailDef.id) >= 0, flip: () => this.flipMember(x[0], detailDef.id) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

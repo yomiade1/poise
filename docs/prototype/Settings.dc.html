@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Poise settings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.p-dark{--bg:#1c1d22;--surface:#26272e;--raised:#31323b;--line:#3d3e49;--ctl:#8f91a0;--text:#f4f4f7;--muted:#b4b6c4;--accent:#c3f070;--on-accent:#18210a;--focus:#c3f070;--warn-bg:#3a2c12;--warn-line:#b98a2e;--warn-text:#ffd98a}
+.p-light{--bg:#f4f4f7;--surface:#ffffff;--raised:#eaeaf0;--line:#d6d7df;--ctl:#767886;--text:#1b1c22;--muted:#52545f;--accent:#3f5c00;--on-accent:#ffffff;--focus:#3f5c00;--warn-bg:#fff4dc;--warn-line:#9a6a00;--warn-text:#5c3f00}
+.poise button,.poise a,.poise select{font:inherit;color:inherit}
+.poise button:focus-visible,.poise a:focus-visible,.poise input:focus-visible,.poise select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.poise .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.poise .btn{cursor:pointer;border:1px solid var(--line);background:var(--raised);color:var(--text);border-radius:8px}
+.poise .btn:hover{border-color:var(--ctl)}
+.poise .btn:disabled{opacity:.45;cursor:default}
+.poise .ghost{cursor:pointer;border:1px solid transparent;background:transparent;color:var(--text);border-radius:8px}
+.poise .ghost:hover{background:var(--raised)}
+.poise .nav{cursor:pointer;border:0;background:transparent;color:var(--muted);border-radius:8px;text-align:left}
+.poise .nav:hover{background:var(--raised);color:var(--text)}
+.poise .nav.sel{background:var(--raised);color:var(--text);font-weight:600;box-shadow:inset 3px 0 0 var(--accent)}
+.poise .seg{cursor:pointer;border:0;background:transparent;color:var(--muted);border-radius:6px}
+.poise .seg:hover{color:var(--text)}
+.poise .seg.sel{background:var(--accent);color:var(--on-accent);font-weight:600}
+.poise .sw{cursor:pointer;border:0;background:transparent;padding:0;width:48px;height:44px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.poise .sw .track{width:40px;height:22px;border-radius:11px;border:1.5px solid var(--ctl);box-sizing:border-box;display:flex;align-items:center;padding:0 3px}
+.poise .sw .knob{width:13px;height:13px;border-radius:50%;background:var(--ctl);transition:transform .14s ease}
+.poise .sw.on .track{background:var(--accent);border-color:var(--accent)}
+.poise .sw.on .knob{background:var(--on-accent);transform:translateX(19px)}
+.poise .field{min-height:40px;padding:0 10px;border-radius:8px;border:1px solid var(--ctl);background:var(--surface);color:var(--text)}
+.poise .kbd{border:1px solid var(--ctl);border-bottom-width:2px;border-radius:6px;padding:2px 8px;font-size:13px;background:var(--surface)}
+.poise .keys.listening{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.poise .card{background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.poise .rowline + .rowline{border-top:1px solid var(--line)}
+.poise .cap.warn{color:var(--warn-text)}
+@media (prefers-reduced-motion:reduce){.poise .sw .knob{transition:none}}
+</style>
+</helmet>
+<div class="poise {{themeClass}}" style="min-height: 760px; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: stretch; background: var(--bg); color: var(--text); font-family: 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45">
+
+<nav aria-label="Settings sections" style="flex: 1 1 200px; max-width: 100%; box-sizing: border-box; padding: 20px 12px; background: var(--surface); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 0 8px">
+<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 22px; height: 22px"><circle cx="12" cy="12" r="9"></circle><path d="M7 12h10"></path></svg>
+<strong style="font-size: 16px; font-weight: 600; flex-grow: 1">Poise</strong>
+<a href="Main.dc.html" class="ghost" style="min-height: 36px; padding: 0 10px; display: flex; align-items: center; text-decoration: none; font-size: 13px">Open flyout</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 4px">
+<sc-for list="{{pages}}" as="p" hint-placeholder-count="5">
+<button class="nav {{p.cls}}" aria-current="{{p.current}}" onClick="{{p.go}}" style="flex: 1 1 150px; min-height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 10px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="{{p.d}}"></path></svg>{{p.name}}</button>
+</sc-for>
+</div>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px clamp(16px, 4%, 40px) 24px; display: flex; flex-direction: column; gap: 18px">
+<div style="max-width: 760px; width: 100%; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 24px; font-weight: 600">{{pageTitle}}</h1>
+<p style="margin: 0; color: var(--muted)">{{pageLead}}</p>
+</div>
+
+<sc-if value="{{isGeneral}}" hint-placeholder-val="{{ false }}">
+<section class="card" style="padding: 4px 16px; display: flex; flex-direction: column">
+<div class="rowline" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0">
+<div style="flex: 1 1 220px; display: flex; flex-direction: column"><strong style="font-weight: 500">Appearance</strong><span style="font-size: 13px; color: var(--muted)">System follows Windows. High contrast themes are always honored.</span></div>
+<div role="group" aria-label="Appearance" style="display: flex; gap: 4px; background: var(--raised); border-radius: 8px; padding: 3px">
+<sc-for list="{{appearances}}" as="a" hint-placeholder-count="3"><button class="seg {{a.cls}}" aria-pressed="{{a.pressed}}" onClick="{{a.pick}}" style="min-height: 36px; padding: 0 14px">{{a.name}}</button></sc-for>
+</div>
+</div>
+<sc-for list="{{generalToggles}}" as="t" hint-placeholder-count="3">
+<div class="rowline" style="display: flex; align-items: center; gap: 12px; padding: 6px 0">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column"><strong style="font-weight: 500">{{t.name}}</strong><span style="font-size: 13px; color: var(--muted)">{{t.hint}}</span></div>
+<button class="sw {{t.swCls}}" role="switch" aria-checked="{{t.checked}}" aria-label="{{t.name}}" onClick="{{t.flip}}"><span class="track"><span class="knob"></span></span></button>
+</div>
+</sc-for>
+</section>
+<section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-direction: column"><strong style="font-weight: 600">Waiting to be restored</strong><span style="font-size: 13px; color: var(--muted)">Nothing is waiting. Every change Poise makes is written down first, then undone in reverse order.</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button class="btn" onClick="{{sayRestore}}" style="min-height: 40px; padding: 0 14px">Restore everything</button>
+<button class="btn" onClick="{{sayReport}}" style="min-height: 40px; padding: 0 14px">Copy diagnostic report</button>
+<button class="btn" onClick="{{sayFolder}}" style="min-height: 40px; padding: 0 14px">Open data folder</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{isScenes}}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+<div role="group" aria-label="Scene to edit" style="display: flex; gap: 4px; background: var(--raised); border-radius: 8px; padding: 3px">
+<sc-for list="{{scenes}}" as="sc" hint-placeholder-count="3"><button class="seg {{sc.cls}}" aria-pressed="{{sc.pressed}}" onClick="{{sc.pick}}" style="min-height: 36px; padding: 0 16px">{{sc.name}}</button></sc-for>
+</div>
+<button class="btn" onClick="{{sayNewScene}}" style="min-height: 40px; padding: 0 14px">New scene</button>
+</div>
+<section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 8px">
+<strong style="font-weight: 600">{{sceneHeading}}</strong>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); column-gap: 24px">
+<sc-for list="{{sceneSwitches}}" as="t" hint-placeholder-count="10">
+<div style="display: flex; align-items: center; gap: 8px; min-height: 44px">
+<span style="flex: 1 1 0; min-width: 0">{{t.name}}</span>
+<button class="sw {{t.swCls}}" role="switch" aria-checked="{{t.checked}}" aria-label="{{t.name}}" onClick="{{t.flip}}"><span class="track"><span class="knob"></span></span></button>
+</div>
+</sc-for>
+</div>
+</section>
+<section class="card" style="padding: 4px 16px; display: flex; flex-direction: column">
+<div class="rowline" style="display: flex; align-items: center; gap: 12px; padding: 6px 0">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column"><strong style="font-weight: 500">Count down before starting</strong><span style="font-size: 13px; color: var(--muted)">Shows 3, 2, 1 on screen, even when the flyout is closed.</span></div>
+<button class="sw {{countdownCls}}" role="switch" aria-checked="{{countdownChecked}}" aria-label="Count down before starting" onClick="{{flipCountdown}}"><span class="track"><span class="knob"></span></span></button>
+</div>
+<div class="rowline" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0">
+<label for="limit" style="flex: 1 1 220px; display: flex; flex-direction: column"><strong style="font-weight: 500">Stop automatically</strong><span style="font-size: 13px; color: var(--muted)">Restores everything when the time is up.</span></label>
+<select id="limit" class="field" value="{{limit}}" onChange="{{setLimit}}" style="flex: 0 1 200px"><option value="0">Never</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option><option value="120">After 2 hours</option></select>
+</div>
+<div class="rowline" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0">
+<label for="res" style="flex: 1 1 220px; display: flex; flex-direction: column"><strong style="font-weight: 500">Display resolution while on</strong><span style="font-size: 13px; color: var(--muted)">Only modes your primary display supports are listed.</span></label>
+<select id="res" class="field" value="{{res}}" onChange="{{setRes}}" style="flex: 0 1 200px"><option value="keep">Keep current</option><option value="1080">1920 × 1080</option><option value="720">1280 × 720</option></select>
+</div>
+</section>
+<section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-direction: column"><strong style="font-weight: 600">Apps to keep visible</strong><span style="font-size: 13px; color: var(--muted)">Hide other apps never minimizes these, or the app you are using.</span></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{kept}}" as="k" hint-placeholder-count="3">
+<span style="display: flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 999px; padding: 0 4px 0 12px; min-height: 36px; background: var(--raised)">{{k.name}}<button class="ghost" aria-label="{{k.removeLabel}}" onClick="{{k.remove}}" style="width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></span>
+</sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<label for="addapp" style="font-size: 13px; color: var(--muted)">Add a running app</label>
+<select id="addapp" class="field" value="{{pendingApp}}" onChange="{{setPendingApp}}" style="flex: 0 1 220px"><option value="PowerPoint">PowerPoint</option><option value="Visual Studio Code">Visual Studio Code</option><option value="Edge">Edge</option><option value="Slack">Slack</option></select>
+<button class="btn" onClick="{{addApp}}" style="min-height: 40px; padding: 0 14px">Add</button>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{isSwitches}}" hint-placeholder-val="{{ false }}">
+<section class="card" style="padding: 4px 8px 4px 16px; display: flex; flex-direction: column">
+<sc-for list="{{order}}" as="o" hint-placeholder-count="10">
+<div class="rowline" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0">
+<span style="flex: 1 1 180px; min-width: 0; font-weight: 500">{{o.name}}</span>
+<select class="field" aria-label="{{o.visLabel}}" value="{{o.vis}}" onChange="{{o.setVis}}" style="flex: 0 1 170px"><option value="shown">Shown</option><option value="more">Under More</option><option value="hidden">Hidden</option></select>
+<button class="btn" aria-label="{{o.upLabel}}" onClick="{{o.up}}" disabled="{{o.first}}" style="width: 44px; height: 40px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14l6-6 6 6"></path></svg></button>
+<button class="btn" aria-label="{{o.downLabel}}" onClick="{{o.down}}" disabled="{{o.last}}" style="width: 44px; height: 40px; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10l6 6 6-6"></path></svg></button>
+</div>
+</sc-for>
+</section>
+</sc-if>
+
+<sc-if value="{{isShortcuts}}" hint-placeholder-val="{{ false }}">
+<section class="card" style="padding: 4px 16px; display: flex; flex-direction: column">
+<sc-for list="{{hotkeys}}" as="h" hint-placeholder-count="4">
+<div class="rowline" style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 0">
+<div style="flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column"><strong style="font-weight: 500">{{h.name}}</strong><span class="cap {{h.capCls}}" style="font-size: 13px; color: var(--muted)">{{h.hint}}</span></div>
+<button class="btn keys {{h.keysCls}}" aria-label="{{h.changeLabel}}" onClick="{{h.listen}}" onKeyDown="{{h.key}}" style="min-height: 44px; min-width: 190px; padding: 0 12px; display: flex; align-items: center; justify-content: center; gap: 6px">
+<sc-for list="{{h.parts}}" as="k" hint-placeholder-count="3"><span class="kbd">{{k}}</span></sc-for>
+<span style="color: var(--muted); font-size: 13px">{{h.prompt}}</span>
+</button>
+<button class="ghost" onClick="{{h.clear}}" style="min-height: 44px; padding: 0 12px">Clear</button>
+</div>
+</sc-for>
+</section>
+<p style="margin: 0; font-size: 13px; color: var(--muted)">Select a shortcut, then press the new combination. Shortcuts need Ctrl, Alt or Win so they never capture ordinary typing. Press Esc to cancel.</p>
+</sc-if>
+
+<sc-if value="{{isLinks}}" hint-placeholder-val="{{ false }}">
+<fieldset class="card" style="margin: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px">
+<legend style="font-weight: 600; padding: 0 6px">When a poise:// link is opened</legend>
+<sc-for list="{{linkModes}}" as="m" hint-placeholder-count="3">
+<label style="display: flex; align-items: flex-start; gap: 12px; min-height: 44px; padding: 6px 0; cursor: pointer"><input type="radio" name="linkmode" checked="{{m.checked}}" onChange="{{m.pick}}" style="width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent)"><span style="display: flex; flex-direction: column"><strong style="font-weight: 500">{{m.name}}</strong><span style="font-size: 13px; color: var(--muted)">{{m.hint}}</span></span></label>
+</sc-for>
+</fieldset>
+<section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 8px">
+<strong style="font-weight: 600">Links can never</strong>
+<ul style="margin: 0; padding-left: 20px; color: var(--muted); display: flex; flex-direction: column; gap: 4px">
+<li>Unmute the microphone, directly or by restoring, stopping a scene or shortening a timer</li>
+<li>Lock the keyboard, quit Poise or forget a pending change</li>
+<li>Carry extra command-line options or write files</li>
+</ul>
+</section>
+<section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 8px">
+<strong style="font-weight: 600">Command line</strong>
+<pre style="margin: 0; padding: 12px; border-radius: 8px; background: var(--raised); overflow-x: auto; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">Poise.exe --command on keepAwake --minutes 60
+Poise.exe --command scene-start record
+Poise.exe --command status</pre>
+<span style="font-size: 13px; color: var(--muted)">Results print as JSON. Exit code 0 means success, 2 means the command reported an error.</span>
+</section>
+</sc-if>
+
+<div role="status" aria-live="polite" style="min-height: 20px; font-size: 13px; color: var(--muted)">{{msg}}</div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1040,"height":760}}'>
+class Component extends DCLogic {
+  state = {
+    page: 'scenes', appearance: 'system', msg: 'Changes save automatically.',
+    general: { login: true, hud: true, tray: true },
+    scene: 'record', countdown: true, limit: '0', res: 'keep',
+    members: {
+      record: ['desktopIcons', 'backdrop', 'keepAwake', 'alertSounds'],
+      present: ['desktopIcons', 'spotlight', 'keepAwake', 'alertSounds', 'microphone'],
+      focus: ['otherApps', 'taskbar', 'alertSounds']
+    },
+    kept: ['OBS Studio', 'Microsoft Teams', 'Zoom'], pendingApp: 'PowerPoint',
+    order: ['darkMode', 'keepAwake', 'desktopIcons', 'otherApps', 'taskbar', 'alertSounds', 'microphone', 'backdrop', 'spotlight', 'keyboardLock'],
+    vis: { keyboardLock: 'more' },
+    keys: { scene: 'Ctrl+Alt+R', flyout: 'Ctrl+Alt+L', restore: 'Ctrl+Alt+Z', microphone: '' },
+    listening: null, linkMode: 'ask'
+  };
+  componentWillUnmount() { clearTimeout(this._m); }
+  say(msg) {
+    this.setState({ msg: msg });
+    clearTimeout(this._m);
+    this._m = setTimeout(() => this.setState({ msg: 'Changes save automatically.' }), 5000);
+  }
+  move(id, delta) {
+    const order = this.state.order.slice();
+    const i = order.indexOf(id), j = i + delta;
+    if (i < 0 || j < 0 || j >= order.length) return;
+    const t = order[i]; order[i] = order[j]; order[j] = t;
+    this.setState({ order: order });
+  }
+  onKey(id, e) {
+    if (this.state.listening !== id) return;
+    if (e.key === 'Tab') { this.setState({ listening: null }); return; }
+    e.preventDefault();
+    if (e.key === 'Escape') { this.setState({ listening: null }); return; }
+    if (['Control', 'Alt', 'Shift', 'Meta'].indexOf(e.key) >= 0) return;
+    const ok = /^[a-z0-9]$/i.test(e.key) || /^F\d{1,2}$/.test(e.key);
+    if (!ok || !(e.ctrlKey || e.altKey || e.metaKey)) { this.say('Use Ctrl, Alt or Win with a letter, digit or function key.'); return; }
+    const combo = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + (e.metaKey ? 'Win+' : '') + e.key.toUpperCase();
+    const keys = Object.assign({}, this.state.keys);
+    const clash = Object.keys(keys).find((k) => k !== id && keys[k] === combo);
+    if (clash) { this.say(combo + ' is already used by another Poise shortcut.'); return; }
+    keys[id] = combo;
+    this.setState({ keys: keys, listening: null });
+    this.say('Shortcut saved.');
+  }
+  renderVals() {
+    const s = this.state;
+    const NAMES = { desktopIcons: 'Hide desktop icons', backdrop: 'Backdrop', otherApps: 'Hide other apps', taskbar: 'Hide taskbar', darkMode: 'Dark mode', spotlight: 'Pointer spotlight', keyboardLock: 'Lock keyboard', microphone: 'Mute microphone', alertSounds: 'Mute alert sounds', keepAwake: 'Keep awake' };
+    const ALL = ['desktopIcons', 'backdrop', 'otherApps', 'taskbar', 'darkMode', 'spotlight', 'keyboardLock', 'microphone', 'alertSounds', 'keepAwake'];
+    const PAGES = [
+      ['general', 'General', 'Appearance, startup and recovery.', 'M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5'],
+      ['scenes', 'Scenes', 'A scene turns several switches on together and restores them together.', 'M4 5h16v10H4zM9 19h6M12 15v4'],
+      ['switches', 'Switches', 'Choose the order of the flyout and what it shows.', 'M4 7h16M4 12h16M4 17h16'],
+      ['shortcuts', 'Shortcuts', 'Global shortcuts work whenever Poise is running.', 'M3 7h18v10H3zM7 11h1M11 11h1M15 11h1M8 14h8'],
+      ['links', 'Links and automation', 'Control what links and scripts are allowed to do.', 'M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1']
+    ];
+    const page = PAGES.find((p) => p[0] === s.page);
+    const sw = (on) => ({ swCls: on ? 'on' : '', checked: on ? 'true' : 'false' });
+    const seg = (list, current, set) => list.map((x) => ({ name: x[1], cls: x[0] === current ? 'sel' : '', pressed: x[0] === current ? 'true' : 'false', pick: () => set(x[0]) }));
+    const flipGeneral = (k) => () => { const g = Object.assign({}, s.general); g[k] = !g[k]; this.setState({ general: g }); };
+    const sceneNames = { record: 'Record', present: 'Present', focus: 'Focus' };
+    const HOT = [['scene', 'Start or stop the current scene'], ['flyout', 'Open the flyout'], ['restore', 'Restore everything'], ['microphone', 'Mute microphone']];
+    return {
+      themeClass: s.appearance === 'dark' ? 'p-dark' : 'p-light',
+      pages: PAGES.map((p) => ({ name: p[1], d: p[3], cls: p[0] === s.page ? 'sel' : '', current: p[0] === s.page ? 'page' : 'false', go: () => this.setState({ page: p[0], listening: null }) })),
+      pageTitle: page[1], pageLead: page[2],
+      isGeneral: s.page === 'general', isScenes: s.page === 'scenes', isSwitches: s.page === 'switches', isShortcuts: s.page === 'shortcuts', isLinks: s.page === 'links',
+      appearances: seg([['system', 'System'], ['light', 'Light'], ['dark', 'Dark']], s.appearance, (v) => this.setState({ appearance: v })),
+      generalToggles: [
+        Object.assign({ name: 'Start with Windows', hint: 'Opens quietly in the notification area when you sign in.', flip: flipGeneral('login') }, sw(s.general.login)),
+        Object.assign({ name: 'Confirm changes on screen', hint: 'Shows a brief confirmation when a shortcut or timer changes something.', flip: flipGeneral('hud') }, sw(s.general.hud)),
+        Object.assign({ name: 'Show status on the tray icon', hint: 'The icon changes while a scene is on or the microphone is muted.', flip: flipGeneral('tray') }, sw(s.general.tray))
+      ],
+      sayRestore: () => this.say('Everything restored.'),
+      sayReport: () => this.say('Diagnostic report copied. Review it before sharing.'),
+      sayFolder: () => this.say('Opens the Poise data folder in File Explorer.'),
+      scenes: seg([['record', 'Record'], ['present', 'Present'], ['focus', 'Focus']], s.scene, (v) => this.setState({ scene: v })),
+      sayNewScene: () => this.say('Adds an empty scene you can name and fill.'),
+      sceneHeading: sceneNames[s.scene] + ' turns on',
+      sceneSwitches: ALL.map((id) => Object.assign({ name: NAMES[id], flip: () => { const members = Object.assign({}, s.members); const list = members[s.scene].slice(); const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); else list.push(id); members[s.scene] = list; this.setState({ members: members }); } }, sw(s.members[s.scene].indexOf(id) >= 0))),
+      countdownCls: s.countdown ? 'on' : '', countdownChecked: s.countdown ? 'true' : 'false',
+      flipCountdown: () => this.setState({ countdown: !s.countdown }),
+      limit: s.limit, setLimit: (e) => this.setState({ limit: e.target.value }),
+      res: s.res, setRes: (e) => this.setState({ res: e.target.value }),
+      kept: s.kept.map((name) => ({ name: name, removeLabel: 'Remove ' + name, remove: () => this.setState({ kept: s.kept.filter((k) => k !== name) }) })),
+      pendingApp: s.pendingApp, setPendingApp: (e) => this.setState({ pendingApp: e.target.value }),
+      addApp: () => { if (s.kept.indexOf(s.pendingApp) >= 0) { this.say(s.pendingApp + ' is already on the list.'); return; } this.setState({ kept: s.kept.concat([s.pendingApp]) }); },
+      order: s.order.map((id, i) => ({ name: NAMES[id], vis: s.vis[id] || 'shown', visLabel: NAMES[id] + ' visibility', upLabel: 'Move ' + NAMES[id] + ' up', downLabel: 'Move ' + NAMES[id] + ' down', first: i === 0, last: i === s.order.length - 1, up: () => this.move(id, -1), down: () => this.move(id, 1), setVis: (e) => { const vis = Object.assign({}, s.vis); vis[id] = e.target.value; this.setState({ vis: vis }); } })),
+      hotkeys: HOT.map((h) => {
+        const listening = s.listening === h[0], combo = s.keys[h[0]];
+        return {
+          name: h[1], hint: listening ? 'Listening…' : combo ? 'Active' : 'Not set', capCls: '',
+          keysCls: listening ? 'listening' : '', changeLabel: 'Change shortcut for ' + h[1],
+          parts: listening || !combo ? [] : combo.split('+'),
+          prompt: listening ? 'Press a shortcut' : combo ? '' : 'Set shortcut',
+          listen: () => this.setState({ listening: listening ? null : h[0] }),
+          key: (e) => this.onKey(h[0], e),
+          clear: () => { const keys = Object.assign({}, s.keys); keys[h[0]] = ''; this.setState({ keys: keys, listening: null }); }
+        };
+      }),
+      linkModes: [['ask', 'Ask before a link changes anything', 'Recommended. Poise shows what the link wants to do and which app opened it.'], ['allow', 'Allow without asking', 'Links still cannot do anything on the list below.'], ['off', 'Turn links off', 'poise:// links are ignored. The command line keeps working.']].map((m) => ({ name: m[1], hint: m[2], checked: s.linkMode === m[0], pick: () => this.setState({ linkMode: m[0] }) })),
+      msg: s.msg
+    };
+  }
+}
+</script>
+</body>
+</html>
