@@ -250,6 +250,11 @@ public sealed class DesktopApp : Application
             Expect(Coordinator.Set("keyboardLock", false) == null && Coordinator.Read("keyboardLock").Value?.On == false, "the user's own off still unlocks");
             linkGuard = "exercised";
         }
+        // The backdrop takes clicks itself; only the spotlight lets them through. Uses the real overlays for a moment.
+        var overlays = resources.OfType<OverlayAdapter>().ToDictionary(o => o.Id);
+        Expect(Coordinator.Set("backdrop", true) == null && overlays["backdrop"].Shown && !overlays["backdrop"].ClickThrough, "a click on the backdrop does not reach the window underneath");
+        Expect(Coordinator.Set("spotlight", true) == null && overlays["spotlight"].Shown && overlays["spotlight"].ClickThrough, "the spotlight still lets clicks through");
+        Expect(Coordinator.RestoreAll() == null && !overlays["backdrop"].Shown && !overlays["spotlight"].Shown, "both overlays close on restore");
         DismissNotice();
         Expect(Coordinator.Journal.Entries.Count == 0, "the walk leaves nothing pending");
         // A problem raised while the flyout is closed is shown from the tray icon and is still there when the flyout opens.

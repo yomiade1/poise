@@ -14,6 +14,9 @@ internal sealed class OverlayAdapter(string id, Preferences preferences, Func<ni
     DispatcherTimer? timer;
     protected override Snapshot Observe() => new("owned-overlay-" + Id, windows.Count > 0 ? "1" : "0", windows.Count > 0);
     public void Refresh() { if (windows.Count > 0) Apply(new("owned-overlay-" + Id, "1", true)); }
+    // For the smoke walk.
+    internal bool Shown => windows.Count > 0;
+    internal bool ClickThrough => windows.All(w => w.ClickThrough);
     protected override void Apply(Snapshot target)
     {
         Dispose(); if (!target.On) return;
@@ -63,8 +66,18 @@ internal sealed class OverlayWindow : Window
         SourceInitialized += (_, _) =>
         {
             var handle = new WindowInteropHelper(this).Handle;
-            Native.SetWindowLongPtr(handle, -20, Native.GetWindowLongPtr(handle, -20) | 0x08000000 | 0x20 | 0x80);
+            // Both overlays never take focus and stay out of Alt+Tab. Only the spotlight lets clicks through:
+            // it covers the whole screen and the user works underneath it. The backdrop is a surface. A click
+            // on it used to land on whatever hidden window was underneath, which then jumped in front.
+            Native.SetWindowLongPtr(handle, -20, Native.GetWindowLongPtr(handle, -20) | 0x08000000 | 0x80 | (spotlight ? 0x20 : 0));
+            // A click on the backdrop must not activate it either (WM_MOUSEACTIVATE -> MA_NOACTIVATE).
+            if (!spotlight) HwndSource.FromHwnd(handle)?.AddHook((nint _, int message, nint _, nint _, ref bool handled) => { if (message != 0x21) return 0; handled = true; return 3; });
         };
+    }
+    // Whether mouse clicks pass through this window to what is underneath.
+    internal bool ClickThrough
+    {
+        get { nint handle = new WindowInteropHelper(this).Handle; return handle != 0 && (Native.GetWindowLongPtr(handle, -20) & 0x20) != 0; }
     }
     public void Position(nint foreground)
     {
