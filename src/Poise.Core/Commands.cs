@@ -20,7 +20,9 @@ public static class Commands
         return ResolveSwitch(id) ?? pending.FirstOrDefault(e => e.Switch.Equals(id, StringComparison.OrdinalIgnoreCase))?.Switch;
     }
     public const int MaxMinutes = 10080;
-    static readonly HashSet<string> UriCommands = ["show", "settings", "status", "list", "on", "off", "toggle", "recording-start", "recording-stop", "restore"];
+    static readonly HashSet<string> UriCommands = ["show", "settings", "status", "list", "on", "off", "toggle", "recording-start", "recording-stop", "scene-start", "scene-stop", "scenes", "restore"];
+    // Every command the command line accepts, for the message when one is not known.
+    public const string Known = "show, settings, list, status, on, off, toggle, scenes, scene-start, scene-stop, recording-start, recording-stop, restore, forget, quit";
     // A poise:// link can be opened by any web page or document, so it may only do things that are visible,
     // reversible and cannot reduce the user's privacy: it can never unmute the microphone, lock the keyboard,
     // quit (which skips confirmation), or forget a pending restoration.
@@ -39,11 +41,19 @@ public static class Commands
             if (id == "microphone" && command != "on") return Result<string[]>.Fail(FailureKind.Permission, "Links can mute the microphone but never unmute it.");
             args.Add(id);
         }
+        else if (command == "scene-start")
+        {
+            // The scene is looked up when the command runs. A name that looks like an option is refused here,
+            // so a link can never pass one on.
+            if (path.Length == 0) return Result<string[]>.Fail(FailureKind.Invalid, "Name the scene to start, such as poise://scene-start/present.");
+            if (path.StartsWith('-') || path.Contains('/') || path.Length > Scene.MaxName + 16) return Result<string[]>.Fail(FailureKind.Invalid, "Unknown scene.");
+            args.Add(path);
+        }
         else if (path.Length > 0) return Result<string[]>.Fail(FailureKind.Invalid, "This link has an unexpected path.");
         string? minutes = HttpUtility.ParseQueryString(uri.Query)["minutes"];
         if (minutes != null)
         {
-            if (command is not ("on" or "toggle" or "recording-start")) return Result<string[]>.Fail(FailureKind.Invalid, "Minutes apply only to on, toggle and recording-start.");
+            if (command is not ("on" or "toggle" or "recording-start" or "scene-start")) return Result<string[]>.Fail(FailureKind.Invalid, "Minutes apply only to on, toggle, scene-start and recording-start.");
             if (!int.TryParse(minutes, out int n) || n < 0 || n > MaxMinutes) return Result<string[]>.Fail(FailureKind.Invalid, $"Minutes must be 0 through {MaxMinutes}.");
             args.Add("--minutes"); args.Add(n.ToString());
         }
@@ -91,5 +101,9 @@ public static class Commands
         return null;
     }
     // What a shortcut is for, in words, for messages about it.
-    public static string HotkeyAction(string id) => id switch { "recording" => "Recording Mode", "panel" => "Open Poise", _ => Catalog.Find(Schema.Id(id))?.Name ?? id };
+    // A scene's shortcut is saved under the scene's owner name ("recording" for Record, as before).
+    public static string HotkeyAction(string id, Preferences? preferences = null) =>
+        id == "panel" ? "Open Poise"
+        : Scene.IsOwner(id) ? (preferences?.SceneName(id) ?? Scene.BuiltInName(Scene.IdOf(id)) ?? "A deleted") + " scene"
+        : Catalog.Find(Schema.Id(id))?.Name ?? id;
 }

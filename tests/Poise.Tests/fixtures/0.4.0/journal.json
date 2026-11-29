@@ -1,0 +1,123 @@
+{
+  "Version": 1,
+  "Identifiers": 2,
+  "Recording": true,
+  "RecordingEnd": "2026-11-29T04:07:07.1839572+00:00",
+  "RecordingStart": "2026-11-29T03:42:07.183935+00:00",
+  "Entries": [
+    {
+      "Token": "f294f965-e1bc-4c7b-bc4a-505a5a0af034",
+      "Switch": "darkMode",
+      "Owner": "manual",
+      "Before": {
+        "Identity": "fake-darkMode",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "fake-darkMode",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": "2026-11-29T05:12:07.1610662+00:00",
+      "Created": "2026-11-29T03:42:07.1626105+00:00",
+      "Error": null
+    },
+    {
+      "Token": "98c946b5-e2f1-48dc-84cd-40f5b20540b6",
+      "Switch": "recordingResolution",
+      "Owner": "recording",
+      "Before": {
+        "Identity": "fake-recordingResolution",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "fake-recordingResolution",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T03:42:07.1849824+00:00",
+      "Error": null
+    },
+    {
+      "Token": "556ff0ca-f210-4594-8dd6-96103ef4288a",
+      "Switch": "desktopIcons",
+      "Owner": "recording",
+      "Before": {
+        "Identity": "fake-desktopIcons",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "fake-desktopIcons",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T03:42:07.1873663+00:00",
+      "Error": null
+    },
+    {
+      "Token": "336f9ca8-aaf9-4ab3-8b8d-bd3e55566489",
+      "Switch": "keepAwake",
+      "Owner": "recording",
+      "Before": {
+        "Identity": "fake-keepAwake",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "fake-keepAwake",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T03:42:07.1890163+00:00",
+      "Error": null
+    },
+    {
+      "Token": "c5d03b7c-0219-4d8c-b659-e09604b1bf25",
+      "Switch": "microphone",
+      "Owner": "recording",
+      "Before": {
+        "Identity": "fake-microphone",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "fake-microphone",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T03:42:07.1910451+00:00",
+      "Error": null
+    },
+    {
+      "Token": "cf4869a5-31f9-4453-b9b0-d4c68b4c9a7e",
+      "Switch": "spotlight",
+      "Owner": "recording",
+      "Before": {
+        "Identity": "fake-spotlight",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "fake-spotlight",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T03:42:07.1931001+00:00",
+      "Error": null
+    }
+  ]
+}

@@ -2,7 +2,11 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace Poise.Windows;
-internal sealed class ResolutionAdapter(Preferences preferences) : Adapter("recordingResolution")
+// The display resolution a scene asks for while it runs. wanted is the running scene's choice ("As it is" when
+// none runs); held is the mode recorded in the journal while a change is pending. "On" means the display is in
+// the mode Poise put it in, read from the journal's record so that it still holds after the scene has stopped
+// or Poise has restarted, when the scene's setting can no longer be asked.
+internal sealed class ResolutionAdapter(Func<string> wanted, Func<string?> held) : Adapter("recordingResolution")
 {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct Device
@@ -54,7 +58,8 @@ internal sealed class ResolutionAdapter(Preferences preferences) : Adapter("reco
     protected override Snapshot Observe()
     {
         var (device, identity) = Primary(); var mode = Current(device.Name);
-        return new(identity, Value(mode), preferences.RecordingResolution == $"{mode.Width} × {mode.Height}");
+        string value = Value(mode);
+        return new(identity, value, held() is string recorded ? recorded == value : wanted() == $"{mode.Width} × {mode.Height}");
     }
     public static string[] Modes()
     {
@@ -69,8 +74,8 @@ internal sealed class ResolutionAdapter(Preferences preferences) : Adapter("reco
     public override Result<Change> Prepare(bool on) => Guard(() =>
     {
         var before = Observe(); if (before.On || !on) return new Change(before, before);
-        string[] parts = preferences.RecordingResolution.Split('×', StringSplitOptions.TrimEntries);
-        if (parts.Length != 2 || !uint.TryParse(parts[0], out uint width) || !uint.TryParse(parts[1], out uint height)) throw new InvalidOperationException("Choose a supported recording resolution first.");
+        string[] parts = wanted().Split('×', StringSplitOptions.TrimEntries);
+        if (parts.Length != 2 || !uint.TryParse(parts[0], out uint width) || !uint.TryParse(parts[1], out uint height)) throw new InvalidOperationException("Choose a supported resolution for this scene first.");
         var (device, _) = Primary(); var mode = Current(device.Name); mode.Width = width; mode.Height = height;
         mode.Fields = 0x80000 | 0x100000 | 0x40000 | 0x400000;
         if (ChangeDisplaySettingsEx(device.Name, ref mode, 0, 2, 0) != 0) throw new InvalidOperationException("This monitor does not support that resolution with its current refresh rate and color depth.");

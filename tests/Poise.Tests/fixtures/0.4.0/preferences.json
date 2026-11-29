@@ -1,0 +1,70 @@
+{
+  "Version": 2,
+  "Layout": "Compact",
+  "Theme": "Light",
+  "UsageOrder": true,
+  "Countdown": false,
+  "RecordingMinutes": 25,
+  "Recording": [
+    "desktopIcons",
+    "keepAwake",
+    "microphone",
+    "spotlight",
+    "nightLight"
+  ],
+  "Order": [
+    "darkMode",
+    "keepAwake",
+    "desktopIcons",
+    "doNotDisturb",
+    "otherApps",
+    "taskbar",
+    "alertSounds",
+    "microphone",
+    "backdrop",
+    "spotlight",
+    "keyboardLock",
+    "screenSaver",
+    "headphones",
+    "trayIcons",
+    "nightLight",
+    "adaptiveColor"
+  ],
+  "Shelves": {
+    "darkMode": "Hidden",
+    "spotlight": "Under Show all"
+  },
+  "Uses": {
+    "keepAwake": 8,
+    "darkMode": 1,
+    "recordingResolution": 1,
+    "desktopIcons": 1,
+    "microphone": 1,
+    "spotlight": 1
+  },
+  "Minutes": {
+    "keepAwake": 120,
+    "microphone": 30
+  },
+  "Hotkeys": {
+    "recording": "Ctrl\u002BShift\u002BF8",
+    "panel": "Ctrl\u002BAlt\u002BL",
+    "microphone": "Ctrl\u002BAlt\u002BM"
+  },
+  "KeptApps": [
+    "obs64",
+    "POWERPNT",
+    "Code"
+  ],
+  "Look": "Color",
+  "Color": "#294B3F",
+  "Color2": "#1CB8A8",
+  "Picture": "",
+  "Blur": 12,
+  "Angle": 45,
+  "SpotlightShape": "Square",
+  "SpotlightSize": 260,
+  "Dim": 0.4,
+  "WelcomeDone": true,
+  "RecordingResolution": "1280 \u00D7 720"
+}

@@ -20,6 +20,15 @@ public static class Placement
         int w = Math.Min(work.Width, (int)Math.Round(width * scale)), h = Math.Min(work.Height, (int)Math.Round(height * scale)), m = (int)Math.Round(margin * scale);
         return (new(Math.Max(work.Left, work.Right - w - m), Math.Max(work.Top, work.Bottom - h - m), w, h), h / scale);
     }
+    // On-screen feedback: a window of this size (in units) on the given monitor, centred above the bottom edge
+    // of its work area, or in its bottom-right corner. Never outside the work area.
+    public static PixelRect Hud(PixelRect work, double scale, double width, double height, bool corner = false, double margin = 24)
+    {
+        if (!(scale > 0)) scale = 1;
+        int w = Math.Min(work.Width, (int)Math.Ceiling(width * scale)), h = Math.Min(work.Height, (int)Math.Ceiling(height * scale)), m = (int)Math.Round(margin * scale);
+        int left = corner ? work.Right - w - m : work.Left + (work.Width - w) / 2;
+        return Into(new(left, work.Bottom - h - (corner ? m : 3 * m), w, h), work);
+    }
     // A window's preferred size, or as much of the work area as there is.
     public static (double Width, double Height) Fit(double width, double height, PixelRect work, double scale, double margin = 16)
     {

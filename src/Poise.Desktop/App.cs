@@ -151,7 +151,7 @@ public sealed class DesktopApp : Application
         var power = new PowerAdapter(); var backdrop = new OverlayAdapter("backdrop", Preferences, () => LastForeground); var spotlight = new OverlayAdapter("spotlight", Preferences, () => LastForeground);
         resources.AddRange([keyboard, power, backdrop, spotlight]);
         ForegroundChanged += backdrop.Follow;
-        ISwitchAdapter[] adapters = [new DesktopIconsAdapter(), backdrop, new OtherAppsAdapter(() => LastForeground, Preferences), new TaskbarAdapter(), new ThemeAdapter(), power, new MicrophoneAdapter(), new AlertsAdapter(), keyboard, spotlight, new ResolutionAdapter(Preferences),
+        ISwitchAdapter[] adapters = [new DesktopIconsAdapter(), backdrop, new OtherAppsAdapter(() => LastForeground, Preferences), new TaskbarAdapter(), new ThemeAdapter(), power, new MicrophoneAdapter(), new AlertsAdapter(), keyboard, spotlight, new ResolutionAdapter(() => Coordinator?.RunningScene?.Resolution ?? "As it is", () => Coordinator?.Pending("recordingResolution")?.After.Value),
             new Unavailable("trayIcons", "Manage notification-area icons in Windows Taskbar Settings. Individual tray icons cannot be hidden from this control."),
             new Unavailable("nightLight", "Use Windows Night light in Display Settings. This build cannot safely control it across Windows versions."),
             new Unavailable("adaptiveColor", "Adaptive color controls depend on your display hardware. Open Display Settings or your display manufacturer's app to see available options."),
@@ -304,7 +304,7 @@ public sealed class DesktopApp : Application
         // Recording Mode from its card: the card, and the caption of a switch it turned on.
         Expect(Flyout.RecordCard is { Title: "Recording Mode", Button: "Start" } idle && idle.Summary.StartsWith("Turns on hide desktop icons, backdrop, keep awake and mute alert sounds."), "the Recording Mode card says what it turns on: " + Flyout.RecordCard.Summary);
         string? recordingError = Coordinator.StartRecording(); Coordinator.TakeNote(); Flyout.Refresh(); await Pause();
-        Expect(Flyout.RecordCard is { Title: "Recording Mode is on", Button: "Stop" } && Flyout.Row("keepAwake") is { Caption: "On · Recording Mode" }, $"Recording Mode shows as on, and on the switches it turned on (start said: {recordingError ?? "nothing"})");
+        Expect(Flyout.RecordCard is { Title: "Recording Mode is on", Button: "Stop" } && Flyout.Row("keepAwake") is { Caption: "On · Record scene" }, $"Recording Mode shows as on, and on the switches it turned on (start said: {recordingError ?? "nothing"})");
         Flyout.CaptureAll(Path.Combine(output, "recording.png"));
         Expect(Coordinator.StopRecording() == null && Coordinator.Journal.Entries.Count == 0, "stopping Recording Mode restores what it turned on"); Flyout.Refresh(); DismissNotice();
         Expect(Flyout.RecordCard is { Title: "Recording Mode", Button: "Start" } && Flyout.Status == "All clear", "and the card goes back");
@@ -713,7 +713,13 @@ public sealed class DesktopApp : Application
                 args = parsed.Value!;
             }
             string command = Arg(args, "--command") ?? "show"; int i = Array.IndexOf(args, "--command"); string? named = i >= 0 && i + 2 < args.Length ? args[i + 2] : null; string? id = Commands.ResolveSwitch(named);
-            string? error = null;
+            string? error = null; bool listScenes = false;
+            static int? Limit(string[] a)
+            {
+                if (Arg(a, "--minutes") is not string duration) return null;
+                if (!int.TryParse(duration, out int n) || n < 0 || n > Commands.MaxMinutes) throw new ArgumentException($"Minutes must be 0 through {Commands.MaxMinutes}.");
+                return n;
+            }
             if (command is "on" or "off" or "toggle")
             {
                 if (id is null) throw new ArgumentException("Unknown switch identifier.");
@@ -725,12 +731,17 @@ public sealed class DesktopApp : Application
             {
                 case "show": Flyout.ShowAtTray(); break;
                 case "settings": OpenSettings(); break;
-                case "recording-start":
-                    int? limit = null;
-                    if (Arg(args, "--minutes") is string duration) { if (!int.TryParse(duration, out int n) || n < 0 || n > Commands.MaxMinutes) throw new ArgumentException($"Minutes must be 0 through {Commands.MaxMinutes}."); limit = n; }
-                    error = Coordinator.StartRecording(limit); break;
+                // Recording Mode is the Record scene: these two commands, and "recording" in the reply, are about it.
+                case "recording-start": error = Coordinator.StartRecording(Limit(args)); break;
                 // From a link, these leave the microphone muted and the keyboard locked.
                 case "recording-stop": error = Coordinator.StopRecording(fromLink); break;
+                case "scene-start":
+                    if (string.IsNullOrEmpty(named) || named.StartsWith('-')) throw new ArgumentException("Name the scene to start. Scenes: " + string.Join(", ", Preferences.AllScenes().Select(x => x.Name)) + ".");
+                    int? minutes = Limit(args);
+                    error = Preferences.FindScene(named) is { } scene ? Coordinator.StartScene(scene.Id, minutes) : $"Poise has no scene called '{named}'. Scenes: {string.Join(", ", Preferences.AllScenes().Select(x => x.Name))}.";
+                    break;
+                case "scene-stop": error = Coordinator.StopScene(fromLink); break;
+                case "scenes": listScenes = true; break;
                 case "restore": error = Coordinator.RestoreAll(fromLink); break;
                 case "forget":
                     // Any identifier in the journal, not only this version's switches.
@@ -738,10 +749,19 @@ public sealed class DesktopApp : Application
                     error = Commands.ResolvePending(named, Coordinator.Journal.Entries) is string pending ? Coordinator.Forget(pending) : $"Poise has no pending change named '{named}'."; break;
                 case "status": case "list": case "recording-status": break;
                 case "quit": Dispatcher.BeginInvoke(Quit); break;
-                default: throw new ArgumentException("Commands: show, settings, list, status, on, off, toggle, recording-start, recording-stop, restore, forget, quit.");
+                default: throw new ArgumentException($"Commands: {Commands.Known}.");
             }
             if (fromLink && error != null) Say(NoticeKind.Error, "A poise:// link: " + error);
-            return JsonSerializer.Serialize(new { ok = error == null, error, note = Coordinator.TakeNote(), recording = Coordinator.Journal.Recording, end = Coordinator.Journal.RecordingEnd, switches = Catalog.All.Select(d => new { d.Id, d.Name, state = State(d.Id) }), pending = Coordinator.Journal.Entries.Count }, FileStore.Json);
+            var journal = Coordinator.Journal; bool record = journal.RunningScene == Scene.RecordId;
+            return JsonSerializer.Serialize(new
+            {
+                ok = error == null, error, note = Coordinator.TakeNote(),
+                // As before: whether Recording Mode (the Record scene) is on, and when it ends.
+                recording = record, end = record ? journal.RecordingEnd : null,
+                scene = journal.RunningScene, sceneName = Coordinator.RunningSceneName, sceneEnd = journal.Recording ? journal.RecordingEnd : null,
+                scenes = listScenes ? Preferences.AllScenes().Select(x => new { x.Id, x.Name, builtIn = x.IsBuiltIn, switches = x.Switches, countdown = x.Countdown, minutes = x.Minutes, resolution = x.Resolution, shortcut = Preferences.Hotkeys.GetValueOrDefault(x.Owner, ""), running = journal.RunningScene == x.Id }) : null,
+                switches = Catalog.All.Select(d => new { d.Id, d.Name, state = State(d.Id) }), pending = journal.Entries.Count,
+            }, FileStore.Json);
         }
         catch (Exception ex)
         {

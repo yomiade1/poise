@@ -4,12 +4,14 @@ namespace Poise;
 
 // Gone: the exact target that was changed no longer exists, and nothing remains to restore on it.
 public enum FailureKind { Unavailable, NeedsSetup, Permission, Identity, Conflict, Io, Native, Invalid, Gone }
-public sealed record Failure(FailureKind Kind, string Message);
+// Message is a sentence for the user. Detail, when there is one, is what Windows itself said, with its code:
+// shown under Details and written to the log, never used as a caption.
+public sealed record Failure(FailureKind Kind, string Message, string? Detail = null);
 public sealed record Result<T>(T? Value, Failure? Error)
 {
     public bool Ok => Error is null;
     public static Result<T> Success(T value) => new(value, null);
-    public static Result<T> Fail(FailureKind kind, string message) => new(default, new(kind, message));
+    public static Result<T> Fail(FailureKind kind, string message, string? detail = null) => new(default, new(kind, message, detail));
 }
 public sealed record Snapshot(string Identity, string Value, bool On);
 public sealed record Change(Snapshot Before, Snapshot After);
@@ -80,12 +82,14 @@ public static class SwitchCaption
         : state.Value!.On ? "On" : "";
     // The caption of the 0.4.0 flyout. It always says something: why a switch is unavailable, that a change
     // needs restoring, that it is on and who turned it on or when it ends, or, when off, what the switch does.
-    public static string Describe(Result<Snapshot> state, JournalEntry? pending, DateTimeOffset now, string hint = "") =>
+    // scene is the name of the scene that turned the switch on, when the caller knows it (a scene the user made
+    // has a name only their settings know); the built-in scenes are named here.
+    public static string Describe(Result<Snapshot> state, JournalEntry? pending, DateTimeOffset now, string hint = "", string? scene = null) =>
         state.Error != null ? state.Error.Message
         : pending?.Error != null ? "Needs restoring"
         : !state.Value!.On ? hint
         : pending?.Deadline is DateTimeOffset end ? "On · off in " + Span(end - now)
-        : pending?.Owner == "recording" ? "On · Recording Mode"
+        : pending != null && Scene.IsOwner(pending.Owner) ? $"On · {scene ?? Scene.BuiltInName(Scene.IdOf(pending.Owner)) ?? "a"} scene"
         : "On";
     // "45 min", "2 h", "1 h 30 min". Rounded up to the minute, so a change with seconds left does not say 0.
     public static string Span(TimeSpan left)
@@ -106,6 +110,37 @@ public static class Failures
         || ex is System.Runtime.InteropServices.ExternalException { ErrorCode: unchecked((int)0x800401D0) }
         || ex is System.ComponentModel.Win32Exception && ex.StackTrace?.Contains("System.Diagnostics.Process.Start") == true;
 }
+// Several switches turned on together and restored together. Record is what Recording Mode was; Present and
+// Focus are built in beside it; the user can add their own. One scene runs at a time.
+public sealed class Scene
+{
+    public const string RecordId = "record", RecordOwner = "recording", OwnerPrefix = "scene:";
+    public const int MaxName = 24, MaxScenes = 11;
+    public static readonly string[] BuiltIn = [RecordId, "present", "focus"];
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public List<string> Switches { get; set; } = [];
+    public bool Countdown { get; set; }
+    // Stops by itself after this many minutes. 0: runs until it is stopped.
+    public int Minutes { get; set; }
+    public string Resolution { get; set; } = "As it is";
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsBuiltIn => BuiltIn.Contains(Id);
+    // Who a journal entry belongs to while this scene has it turned on, and the name its shortcut is saved under.
+    // Record keeps the owner Recording Mode used, so every earlier version reads a Record session as its own;
+    // the others are "scene:" and their identifier, which earlier versions restore at startup like any entry.
+    [System.Text.Json.Serialization.JsonIgnore] public string Owner => OwnerOf(Id);
+    public static string OwnerOf(string id) => id == RecordId ? RecordOwner : OwnerPrefix + id;
+    public static bool IsOwner(string? owner) => owner == RecordOwner || (owner != null && owner.StartsWith(OwnerPrefix, StringComparison.Ordinal) && owner.Length > OwnerPrefix.Length);
+    public static string IdOf(string owner) => owner == RecordOwner ? RecordId : owner[OwnerPrefix.Length..];
+    public static string? BuiltInName(string id) => id switch { RecordId => "Record", "present" => "Present", "focus" => "Focus", _ => null };
+    public static Scene Default(string id) => id switch
+    {
+        RecordId => new() { Id = RecordId, Name = "Record", Switches = ["desktopIcons", "backdrop", "keepAwake", "alertSounds"], Countdown = true },
+        "present" => new() { Id = "present", Name = "Present", Switches = ["desktopIcons", "spotlight", "keepAwake", "alertSounds", "microphone"] },
+        "focus" => new() { Id = "focus", Name = "Focus", Switches = ["otherApps", "taskbar", "alertSounds"] },
+        _ => throw new ArgumentException("Not a built-in scene: " + id),
+    };
+}
 public sealed class Preferences
 {
     // The identifier scheme this file was written with. See Schema.
@@ -113,9 +148,14 @@ public sealed class Preferences
     public string Layout { get; set; } = "List";
     public string Theme { get; set; } = "Dark";
     public bool UsageOrder { get; set; }
-    public bool Countdown { get; set; } = true;
-    public int RecordingMinutes { get; set; }
-    public List<string> Recording { get; set; } = ["desktopIcons", "backdrop", "keepAwake", "alertSounds"];
+    // The Record scene is what Recording Mode was. It is still stored in the members Recording Mode used
+    // (Countdown, RecordingMinutes, Recording, RecordingResolution, and the "recording" shortcut), so a settings
+    // file from any earlier version is the Record scene exactly, with nothing to convert, and an earlier
+    // version that opens a newer file finds its Recording Mode as the user left it.
+    [System.Text.Json.Serialization.JsonIgnore] public Scene Record { get; } = Scene.Default(Scene.RecordId);
+    public bool Countdown { get => Record.Countdown; set => Record.Countdown = value; }
+    public int RecordingMinutes { get => Record.Minutes; set => Record.Minutes = value; }
+    public List<string> Recording { get => Record.Switches; set => Record.Switches = value; }
     public List<string> Order { get; set; } = ["darkMode", "keepAwake", "desktopIcons", "doNotDisturb", "otherApps", "taskbar", "alertSounds", "microphone", "backdrop", "spotlight", "keyboardLock", "screenSaver", "headphones", "trayIcons", "nightLight", "adaptiveColor"];
     public Dictionary<string, string> Shelves { get; set; } = [];
     public Dictionary<string, int> Uses { get; set; } = [];
@@ -132,7 +172,23 @@ public sealed class Preferences
     public double SpotlightSize { get; set; } = 170;
     public double Dim { get; set; } = 0.65;
     public bool WelcomeDone { get; set; }
-    public string RecordingResolution { get; set; } = "As it is";
+    public string RecordingResolution { get => Record.Resolution; set => Record.Resolution = value; }
+    // Every other scene: Present and Focus, which are built in, and the ones the user made. Earlier versions
+    // ignore this member. A file without it gets the two built-in scenes as they come.
+    public List<Scene> Scenes { get; set; } = [Scene.Default("present"), Scene.Default("focus")];
+    // The scene the flyout's picker is on: what Start, the tray menu and Alt-click on the tray icon start.
+    public string CurrentScene { get; set; } = Scene.RecordId;
+    // On-screen confirmation when a shortcut, timer, link or scene changes something while the flyout is closed.
+    public bool Confirmations { get; set; } = true;
+    // The tray icon changes while a scene is on, the microphone is muted by Poise, or something needs attention.
+    public bool TrayStatus { get; set; } = true;
+    // Which displays the backdrop and the spotlight cover: one of DisplayTargets. With "Chosen", the display's
+    // device name is in the member beside it; when that display is gone, the primary one is used.
+    public string BackdropDisplay { get; set; } = "All";
+    public string BackdropDisplayName { get; set; } = "";
+    public string SpotlightDisplay { get; set; } = "All";
+    public string SpotlightDisplayName { get; set; } = "";
+    public static readonly string[] DisplayTargets = ["All", "Primary", "Pointer", "Chosen"];
     public static readonly string[] Layouts = ["List", "Compact", "Tiles"], Themes = ["System", "Light", "Dark"], Looks = ["Color", "Gradient", "Mesh", "Picture", "Wallpaper"],
         SpotlightShapes = ["Circle", "Square", "Rectangle", "Band"], ShelfNames = ["Shown", "Under Show all", "Hidden"];
     // Replaces switch names from before 0.3.0 wherever settings refer to a switch. Safe to run again.
@@ -159,8 +215,80 @@ public sealed class Preferences
             return renamed;
         }
         Recording = Names(Recording); Order = Names(Order);
+        if (Scenes != null) foreach (var scene in Scenes) if (scene != null) scene.Switches = Names(scene.Switches);
         Shelves = Keys(Shelves, (kept, _) => kept); Uses = Keys(Uses, (kept, old) => kept + old); Minutes = Keys(Minutes, (kept, _) => kept); Hotkeys = Keys(Hotkeys, (kept, _) => kept);
         return changed;
+    }
+    // --- Scenes ---
+    // Record first, then Present and Focus, then the user's own in the order they were made.
+    public IReadOnlyList<Scene> AllScenes() => [Record, .. Scenes];
+    // By identifier or by name, in any letter case. Identifiers win, so a scene named like another's identifier cannot hide it.
+    public Scene? FindScene(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        text = text.Trim(); var all = AllScenes();
+        return all.FirstOrDefault(s => s.Id.Equals(text, StringComparison.OrdinalIgnoreCase)) ?? all.FirstOrDefault(s => s.Name.Equals(text, StringComparison.OrdinalIgnoreCase));
+    }
+    public Scene SelectedScene() => AllScenes().FirstOrDefault(s => s.Id == CurrentScene) ?? Record;
+    // The name to show for whatever owns a journal entry, or null when it is not a scene this file knows.
+    public string? SceneName(string owner) => Scene.IsOwner(owner) ? AllScenes().FirstOrDefault(s => s.Owner == owner)?.Name ?? Scene.BuiltInName(Scene.IdOf(owner)) : null;
+    // Why a name cannot be used for a scene (other than the one named by except), or null.
+    public string? SceneNameProblem(string? name, string? except = null)
+    {
+        name = name?.Trim() ?? "";
+        if (name.Length == 0) return "Give the scene a name.";
+        if (name.Length > Scene.MaxName) return $"Use {Scene.MaxName} characters or fewer.";
+        if (name.StartsWith('-') || name.Any(char.IsControl) || name.Contains('/') || name.Contains('\\')) return "A scene name cannot start with a dash or contain a slash.";
+        if (AllScenes().Any(s => s.Id != except && (s.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || s.Id.Equals(name, StringComparison.OrdinalIgnoreCase)))) return $"There is already a scene called {name}.";
+        return null;
+    }
+    public Result<Scene> AddScene(string? name)
+    {
+        if (SceneNameProblem(name) is string problem) return Result<Scene>.Fail(FailureKind.Invalid, problem);
+        if (Scenes.Count >= Scene.MaxScenes) return Result<Scene>.Fail(FailureKind.Invalid, $"Poise keeps up to {Scene.MaxScenes + 1} scenes. Delete one first.");
+        string id; do id = "scene-" + Guid.NewGuid().ToString("N")[..8]; while (AllScenes().Any(s => s.Id == id));
+        var scene = new Scene { Id = id, Name = name!.Trim(), Countdown = false };
+        Scenes.Add(scene); return Result<Scene>.Success(scene);
+    }
+    // The built-in scenes keep their names: scripts and links start them by name.
+    public string? RenameScene(string id, string? name)
+    {
+        var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return "Poise has no such scene.";
+        if (scene.IsBuiltIn) return $"{scene.Name} is built in and keeps its name.";
+        if (SceneNameProblem(name, id) is string problem) return problem;
+        scene.Name = name!.Trim(); return null;
+    }
+    public string? DeleteScene(string id)
+    {
+        var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return "Poise has no such scene.";
+        if (scene.IsBuiltIn) return $"{scene.Name} is built in and cannot be deleted. You can reset it instead.";
+        Scenes.Remove(scene); Hotkeys.Remove(scene.Owner); if (CurrentScene == id) CurrentScene = Scene.RecordId; return null;
+    }
+    // Puts a built-in scene back to what it turns on when Poise is first installed. Its shortcut is not touched.
+    public string? ResetScene(string id)
+    {
+        var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return "Poise has no such scene.";
+        if (!scene.IsBuiltIn) return "Only the built-in scenes can be reset.";
+        var d = Scene.Default(id); scene.Switches = d.Switches; scene.Countdown = d.Countdown; scene.Minutes = d.Minutes; scene.Resolution = d.Resolution; return null;
+    }
+    // Present and Focus always exist, nothing else claims a built-in identifier, and every scene is whole.
+    void NormalizeScenes()
+    {
+        Scenes.RemoveAll(s => s is null || string.IsNullOrWhiteSpace(s.Id) || s.Id == Scene.RecordId);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Scenes.RemoveAll(s => !seen.Add(s.Id));
+        var builtIn = Scene.BuiltIn.Skip(1).Select(id => Scenes.FirstOrDefault(s => s.Id == id) ?? Scene.Default(id)).ToList();
+        Scenes = [.. builtIn, .. Scenes.Where(s => !s.IsBuiltIn).Take(Scene.MaxScenes - builtIn.Count)];
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Record.Name };
+        foreach (var s in Scenes)
+        {
+            if (s.IsBuiltIn) s.Name = Scene.BuiltInName(s.Id)!;
+            s.Name = string.IsNullOrWhiteSpace(s.Name) ? s.Id : s.Name.Trim(); if (s.Name.Length > Scene.MaxName) s.Name = s.Name[..Scene.MaxName];
+            // Two scenes with one name could not be told apart on the command line; the later one is numbered.
+            string wanted = s.Name; for (int n = 2; !names.Add(s.Name); n++) s.Name = $"{wanted} {n}";
+            s.Switches ??= []; s.Switches.RemoveAll(string.IsNullOrEmpty); s.Switches = [.. s.Switches.Distinct()];
+            s.Resolution ??= "As it is"; s.Minutes = Math.Clamp(s.Minutes, 0, Commands.MaxMinutes);
+        }
     }
     // Replace members a hand-edited or older file left null or out of range, so the rest of the app never sees them.
     public Preferences Normalize()
@@ -169,7 +297,12 @@ public sealed class Preferences
         Layout ??= d.Layout; Theme ??= d.Theme; Recording ??= d.Recording; Order ??= d.Order; Shelves ??= d.Shelves; Uses ??= d.Uses; Minutes ??= d.Minutes;
         Hotkeys ??= d.Hotkeys; KeptApps ??= d.KeptApps; Look ??= d.Look; Color ??= d.Color; Color2 ??= d.Color2; Picture ??= d.Picture; SpotlightShape ??= d.SpotlightShape; RecordingResolution ??= d.RecordingResolution;
         Recording.RemoveAll(string.IsNullOrEmpty); Order.RemoveAll(string.IsNullOrEmpty); KeptApps.RemoveAll(string.IsNullOrEmpty);
+        Scenes ??= d.Scenes; BackdropDisplay ??= d.BackdropDisplay; BackdropDisplayName ??= ""; SpotlightDisplay ??= d.SpotlightDisplay; SpotlightDisplayName ??= "";
         RenameIdentifiers();
+        NormalizeScenes();
+        if (CurrentScene is null || AllScenes().All(s => s.Id != CurrentScene)) CurrentScene = Scene.RecordId;
+        if (!DisplayTargets.Contains(BackdropDisplay)) BackdropDisplay = d.BackdropDisplay;
+        if (!DisplayTargets.Contains(SpotlightDisplay)) SpotlightDisplay = d.SpotlightDisplay;
         if (!Layouts.Contains(Layout)) Layout = d.Layout;
         if (!Themes.Contains(Theme)) Theme = d.Theme;
         if (!Looks.Contains(Look)) Look = d.Look;
@@ -202,7 +335,11 @@ public sealed class Journal
     public int Version { get; set; } = 1;
     // The identifier scheme of the switch names in Entries. See Schema.
     public int Identifiers { get; set; } = Schema.Current;
+    // A scene is running. Earlier versions read this as "Recording Mode is on" and restore everything at startup.
     public bool Recording { get; set; }
+    // Which scene. Earlier versions ignore this member; a journal without it that says Recording is a Record session.
+    public string? Scene { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? RunningScene => Recording ? string.IsNullOrWhiteSpace(Scene) ? Poise.Scene.RecordId : Scene : null;
     public DateTimeOffset? RecordingEnd { get; set; }
     public DateTimeOffset? RecordingStart { get; set; }
     public List<JournalEntry> Entries { get; set; } = [];
@@ -213,6 +350,7 @@ public sealed class Journal
     {
         Entries ??= [];
         Entries.RemoveAll(e => e is null);
+        if (!Recording || string.IsNullOrWhiteSpace(Scene)) Scene = null;
         foreach (var e in Entries)
         {
             bool whole = e.Before is { Identity: not null, Value: not null } && e.After is { Identity: not null, Value: not null };

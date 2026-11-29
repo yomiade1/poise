@@ -181,37 +181,56 @@ public sealed class Coordinator
         foreach (var e in entries) Remove(e);
         Save(); return null;
     }
-    public string? StartRecording(int? minutes = null)
+    // --- Scenes ---
+    // One scene runs at a time. What it turned on is owned by it in the journal and is put back when it stops.
+    public Scene? RunningScene => Journal.RunningScene is string id ? Preferences.AllScenes().FirstOrDefault(s => s.Id == id) : null;
+    // The running scene's name, also when settings no longer list it (deleted in another version, say).
+    public string? RunningSceneName => Journal.RunningScene is string id ? RunningScene?.Name ?? Scene.BuiltInName(id) ?? id : null;
+    // What a scene would change if it were started now: each of its switches, and its display resolution.
+    public int SceneChanges(Scene scene) => scene.Switches.Distinct().Count(adapters.ContainsKey) + (scene.Resolution != "As it is" ? 1 : 0);
+    public string? StartScene(string id, int? minutes = null)
     {
-        if (Journal.Recording) return null;
-        if (Journal.Entries.Any(e => e.Owner == "recording")) return "Restore the interrupted recording before starting another.";
-        Journal.Recording = true; Journal.RecordingStart = DateTimeOffset.UtcNow;
-        int duration = minutes ?? Preferences.RecordingMinutes;
+        var scene = Preferences.FindScene(id);
+        if (scene == null) return $"Poise has no scene called '{id}'.";
+        // Starting the scene that is already running changes nothing. Starting another is refused: stopping the
+        // first one silently would put back things the user is in the middle of using.
+        if (Journal.RunningScene is string running) return running == scene.Id ? null : $"The {RunningSceneName} scene is running. Stop it before starting {scene.Name}.";
+        if (Journal.Entries.FirstOrDefault(e => Scene.IsOwner(e.Owner)) is { } left)
+            return $"Changes from an interrupted {Preferences.SceneName(left.Owner) ?? "earlier"} scene are still waiting. Restore them, or forget them in Settings, before starting a scene.";
+        Journal.Recording = true; Journal.Scene = scene.Id; Journal.RecordingStart = DateTimeOffset.UtcNow;
+        int duration = minutes ?? scene.Minutes;
         Journal.RecordingEnd = DeadlineFor(duration); Save();
         var failures = new List<string>();
-        if (Preferences.RecordingResolution != "As it is")
+        if (scene.Resolution != "As it is")
         {
-            string? resolutionError = Set("recordingResolution", true, "recording");
+            string? resolutionError = Set("recordingResolution", true, scene.Owner);
             if (resolutionError != null) failures.Add("Resolution: " + resolutionError);
         }
-        foreach (string id in Preferences.Recording.Distinct())
+        foreach (string member in scene.Switches.Distinct().ToArray())
         {
-            string? error = Set(id, true, "recording");
-            if (error is not null) failures.Add($"{Catalog.All.FirstOrDefault(d => d.Id == id)?.Name ?? id}: {error}");
+            string? error = Set(member, true, scene.Owner);
+            if (error is not null) failures.Add($"{Catalog.All.FirstOrDefault(d => d.Id == member)?.Name ?? member}: {error}");
         }
         return failures.Count == 0 ? null : string.Join("\n", failures);
     }
-    public string? StopRecording(bool fromLink = false)
+    // Stops whichever scene is running and puts back what scenes turned on, including anything a scene that was
+    // interrupted left behind. From a link, the microphone and the keyboard lock stay as they are.
+    public string? StopScene(bool fromLink = false)
     {
-        Journal.Recording = false; Journal.RecordingEnd = null; Journal.RecordingStart = null; Save();
-        var owned = Journal.Entries.Where(e => e.Owner == "recording").Reverse();
+        Journal.Recording = false; Journal.Scene = null; Journal.RecordingEnd = null; Journal.RecordingStart = null; Save();
+        var owned = Journal.Entries.Where(e => Scene.IsOwner(e.Owner)).Reverse();
         return fromLink ? RestoreForLink(owned) : RestoreEntries(owned);
     }
-    public void ExtendRecording(int minutes)
+    public void ExtendScene(int minutes)
     {
         if (!Journal.Recording) return;
         Journal.RecordingEnd = (Journal.RecordingEnd ?? DateTimeOffset.UtcNow).AddMinutes(minutes); Save();
     }
+    // Recording Mode is the Record scene. These are what `recording-start`, `recording-stop` and older callers use.
+    public string? StartRecording(int? minutes = null) => StartScene(Scene.RecordId, minutes);
+    public string? StopRecording(bool fromLink = false) =>
+        Journal.RunningScene is string running && running != Scene.RecordId ? $"The {RunningSceneName} scene is running, not Record. Use scene-stop to stop it." : StopScene(fromLink);
+    public void ExtendRecording(int minutes) => ExtendScene(minutes);
     // Adds time to a running timer. A change with no end keeps no end.
     public string? Extend(string id, int minutes)
     {
@@ -241,7 +260,7 @@ public sealed class Coordinator
     public string? Tick(DateTimeOffset now)
     {
         var errors = new List<string>();
-        if (Journal.Recording && Journal.RecordingEnd <= now) { var error = StopRecording(); if (error != null) errors.Add(error); }
+        if (Journal.Recording && Journal.RecordingEnd <= now) { var error = StopScene(); if (error != null) errors.Add(error); }
         var due = Journal.Entries.Where(e => e.Deadline <= now && (e.Error == null || !lastRetry.TryGetValue(e.Token, out var last) || now - last >= RetryInterval)).Reverse().ToArray();
         if (due.Length > 0)
         {
@@ -253,7 +272,7 @@ public sealed class Coordinator
     }
     public string? RestoreAll(bool fromLink = false)
     {
-        Journal.Recording = false; Journal.RecordingEnd = null; Journal.RecordingStart = null; Save();
+        Journal.Recording = false; Journal.Scene = null; Journal.RecordingEnd = null; Journal.RecordingStart = null; Save();
         var all = Journal.Entries.AsEnumerable().Reverse();
         return fromLink ? RestoreForLink(all) : RestoreEntries(all);
     }
