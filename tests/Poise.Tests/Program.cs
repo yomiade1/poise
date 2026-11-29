@@ -456,7 +456,7 @@ try
     rec.StopRecording(); refuse = true; rec.Set("keepAwake", true); int beforeRetry = written.Count; refuse = false; rec.SetDeadline("keepAwake", 5);
     Check(written.Count == beforeRetry + 1 && written.Last() == recoverCommand, "an entry Windows refused is tried again at the next journal write");
     rec.RestoreAll(); Check(written.Last() == null, "and removed again after restore");
-    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
+    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement and sign-in recovery.");
 }
 finally { Directory.Delete(root, true); }
 
