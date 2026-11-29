@@ -872,6 +872,8 @@ try
         string text = File.ReadAllText(file);
         foreach (System.Text.RegularExpressions.Match hit in System.Text.RegularExpressions.Regex.Matches(text, @"\bT\.(S|F|N|Has)\(""([^""{}]+)""")) (hit.Groups[1].Value == "N" ? counted : asked).Add(hit.Groups[2].Value);
         foreach (System.Text.RegularExpressions.Match hit in System.Text.RegularExpressions.Regex.Matches(text, @"\{p:Str ([A-Za-z0-9_.]+)\}")) asked.Add(hit.Groups[1].Value);
+        // A key chosen between two in one call, T.F(on ? "A.On" : "A.Off", …), is a string that is a key.
+        foreach (System.Text.RegularExpressions.Match hit in System.Text.RegularExpressions.Regex.Matches(text, @"""([A-Z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+)""")) if (english.ContainsKey(hit.Groups[1].Value)) asked.Add(hit.Groups[1].Value);
     }
     string[] forms = [".zero", ".one", ".two", ".few", ".many", ".other"];
     var notThere = asked.Where(k => !english.ContainsKey(k)).Concat(counted.Where(k => !english.ContainsKey(k + ".other") || !english.ContainsKey(k + ".one")).Select(k => k + ".one/.other")).Order().ToList();
