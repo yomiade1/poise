@@ -83,20 +83,20 @@ public static class SwitchCaption
 {
     public static string For(Result<Snapshot> state, JournalEntry? pending, DateTimeOffset now) =>
         state.Error != null ? state.Error.Message
-        : pending?.Error != null ? "Needs restoration"
-        : pending?.Deadline is DateTimeOffset end ? $"Off in {Math.Max(0, (end - now).TotalMinutes):0} min"
-        : state.Value!.On ? "On" : "";
+        : pending?.Error != null ? T.S("Caption.NeedsRestoration")
+        : pending?.Deadline is DateTimeOffset end ? T.F("Caption.OffIn", Math.Max(0, (end - now).TotalMinutes))
+        : state.Value!.On ? T.S("Caption.On") : "";
     // The caption of the 0.4.0 flyout. It always says something: why a switch is unavailable, that a change
     // needs restoring, that it is on and who turned it on or when it ends, or, when off, what the switch does.
     // scene is the name of the scene that turned the switch on, when the caller knows it (a scene the user made
     // has a name only their settings know); the built-in scenes are named here.
     public static string Describe(Result<Snapshot> state, JournalEntry? pending, DateTimeOffset now, string hint = "", string? scene = null) =>
         state.Error != null ? state.Error.Message
-        : pending?.Error != null ? "Needs restoring"
+        : pending?.Error != null ? T.S("Caption.NeedsRestoring")
         : !state.Value!.On ? hint
-        : pending?.Deadline is DateTimeOffset end ? "On · off in " + Span(end - now)
-        : pending != null && Scene.IsOwner(pending.Owner) ? $"On · {scene ?? Scene.BuiltInName(Scene.IdOf(pending.Owner)) ?? "a"} scene"
-        : "On";
+        : pending?.Deadline is DateTimeOffset end ? T.F("Caption.OnOffIn", Span(end - now))
+        : pending != null && Scene.IsOwner(pending.Owner) ? (scene ?? Scene.BuiltInName(Scene.IdOf(pending.Owner))) is string named ? T.F("Caption.OnScene", named) : T.S("Caption.OnSomeScene")
+        : T.S("Caption.On");
     // "45 min", "2 h", "1 h 30 min". Rounded up to the minute, so a change with seconds left does not say 0.
     public static string Span(TimeSpan left)
     {
@@ -105,7 +105,7 @@ public static class SwitchCaption
         return minutes % 60 == 0 ? T.F("Span.Hours", minutes / 60) : T.F("Span.HoursMinutes", minutes / 60, minutes % 60);
     }
 }
-public sealed class SettingsSaveException(Exception inner) : IOException("Your settings could not be saved: " + inner.Message, inner);
+public sealed class SettingsSaveException(Exception inner) : IOException(T.F("Error.SettingsSave", inner.Message), inner);
 public static class Failures
 {
     // An unhandled failure is benign only when it is known to leave Poise's state intact: a cancelled wait,
@@ -257,16 +257,16 @@ public sealed class Preferences
     public string? SceneNameProblem(string? name, string? except = null)
     {
         name = name?.Trim() ?? "";
-        if (name.Length == 0) return "Give the scene a name.";
-        if (name.Length > Scene.MaxName) return $"Use {Scene.MaxName} characters or fewer.";
-        if (name.StartsWith('-') || name.Any(char.IsControl) || name.Contains('/') || name.Contains('\\')) return "A scene name cannot start with a dash or contain a slash.";
-        if (AllScenes().Any(s => s.Id != except && (s.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || s.Id.Equals(name, StringComparison.OrdinalIgnoreCase)))) return $"There is already a scene called {name}.";
+        if (name.Length == 0) return T.S("Scene.NameEmpty");
+        if (name.Length > Scene.MaxName) return T.F("Scene.NameTooLong", Scene.MaxName);
+        if (name.StartsWith('-') || name.Any(char.IsControl) || name.Contains('/') || name.Contains('\\')) return T.S("Scene.NameCharacters");
+        if (AllScenes().Any(s => s.Id != except && (s.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || s.Id.Equals(name, StringComparison.OrdinalIgnoreCase)))) return T.F("Scene.NameTaken", name);
         return null;
     }
     public Result<Scene> AddScene(string? name)
     {
         if (SceneNameProblem(name) is string problem) return Result<Scene>.Fail(FailureKind.Invalid, problem);
-        if (Scenes.Count >= Scene.MaxScenes) return Result<Scene>.Fail(FailureKind.Invalid, $"Poise keeps up to {Scene.MaxScenes + 1} scenes. Delete one first.");
+        if (Scenes.Count >= Scene.MaxScenes) return Result<Scene>.Fail(FailureKind.Invalid, T.F("Scene.TooMany", Scene.MaxScenes + 1));
         string id; do id = "scene-" + Guid.NewGuid().ToString("N")[..8]; while (AllScenes().Any(s => s.Id == id));
         var scene = new Scene { Id = id, Name = name!.Trim(), Countdown = false };
         Scenes.Add(scene); return Result<Scene>.Success(scene);
@@ -274,23 +274,23 @@ public sealed class Preferences
     // The built-in scenes keep their names: scripts and links start them by name.
     public string? RenameScene(string id, string? name)
     {
-        var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return "Poise has no such scene.";
-        if (scene.IsBuiltIn) return $"{scene.Name} is built in and keeps its name.";
+        var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return T.S("Scene.NoSuch");
+        if (scene.IsBuiltIn) return T.F("Scene.BuiltInKeepsName", scene.Name);
         if (SceneNameProblem(name, id) is string problem) return problem;
         scene.Name = name!.Trim(); return null;
     }
     public string? DeleteScene(string id)
     {
-        var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return "Poise has no such scene.";
-        if (scene.IsBuiltIn) return $"{scene.Name} is built in and cannot be deleted. You can reset it instead.";
+        var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return T.S("Scene.NoSuch");
+        if (scene.IsBuiltIn) return T.F("Scene.BuiltInStays", scene.Name);
         Scenes.Remove(scene); Hotkeys.Remove(scene.Owner); if (CurrentScene == id) CurrentScene = Scene.RecordId;
         LinkAllowed.RemoveAll(key => key.StartsWith($"scene-start/{id}=", StringComparison.Ordinal)); return null;
     }
     // Puts a built-in scene back to what it turns on when Poise is first installed. Its shortcut is not touched.
     public string? ResetScene(string id)
     {
-        var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return "Poise has no such scene.";
-        if (!scene.IsBuiltIn) return "Only the built-in scenes can be reset.";
+        var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return T.S("Scene.NoSuch");
+        if (!scene.IsBuiltIn) return T.S("Scene.OnlyBuiltInReset");
         var d = Scene.Default(id); scene.Switches = d.Switches; scene.Countdown = d.Countdown; scene.Minutes = d.Minutes; scene.Resolution = d.Resolution; return null;
     }
     // Present and Focus always exist, nothing else claims a built-in identifier, and every scene is whole.
@@ -367,7 +367,7 @@ public sealed class Journal
     public DateTimeOffset? RecordingEnd { get; set; }
     public DateTimeOffset? RecordingStart { get; set; }
     public List<JournalEntry> Entries { get; set; } = [];
-    public const string Incomplete = "This record is incomplete, so Poise cannot tell what to restore. Check the setting yourself, then Forget this change.";
+    public static string Incomplete => T.S("Error.JournalIncomplete");
     // Makes a hand-edited or damaged journal safe to work with, without dropping anything that names a change:
     // a record with missing parts is kept, marked, never written to the PC, and can be forgotten.
     public Journal Validate()
@@ -400,7 +400,7 @@ public sealed class FileStore
     {
         var path = Path.Combine(Root, name);
         if (!File.Exists(path)) return empty();
-        return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) ?? throw new InvalidDataException($"{name} is empty.");
+        return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) ?? throw new InvalidDataException(Poise.T.F("Error.FileEmpty", name));
     }
     // For data that is not safety-critical: a malformed file falls back to its backup, then to defaults.
     // The unreadable file is kept beside it (never deleted) so the user can recover it by hand.
@@ -412,10 +412,10 @@ public sealed class FileStore
         {
             string path = Path.Combine(Root, name), kept = path + ".unreadable-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss") + "-" + Guid.NewGuid().ToString("N")[..6];
             File.Copy(path, kept);
-            T value;
-            try { value = File.Exists(path + ".bak") ? JsonSerializer.Deserialize<T>(File.ReadAllText(path + ".bak"), Json) ?? empty() : empty(); notice = $"{name} could not be read, so its last backup was used."; }
-            catch (Exception inner) when (inner is JsonException or NotSupportedException) { value = empty(); notice = $"{name} could not be read, so defaults were used."; }
-            notice += $" The unreadable copy was kept as {Path.GetFileName(kept)}.";
+            T value; bool backup = true;
+            try { value = File.Exists(path + ".bak") ? JsonSerializer.Deserialize<T>(File.ReadAllText(path + ".bak"), Json) ?? empty() : empty(); }
+            catch (Exception inner) when (inner is JsonException or NotSupportedException) { value = empty(); backup = false; }
+            notice = Poise.T.F(backup ? "Notice.Unreadable.BackupUsed" : "Notice.Unreadable.DefaultsUsed", name, Path.GetFileName(kept));
             Save(name, value); return value;
         }
     }

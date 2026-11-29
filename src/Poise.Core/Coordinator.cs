@@ -25,7 +25,7 @@ public sealed class Coordinator
     // A switch that policy has turned off reads as unavailable, with the reason, unless Poise is still holding a
     // change for it, which must stay visible until it is restored.
     public Result<Snapshot> Read(string id) => Policy.SwitchRefusal(id) is string refused && !Owns(id) ? Result<Snapshot>.Fail(FailureKind.Permission, refused) : Raw(id);
-    Result<Snapshot> Raw(string id) => adapters.TryGetValue(id, out var a) ? a.Read() : Result<Snapshot>.Fail(FailureKind.Unavailable, "Not available on this Windows build.");
+    Result<Snapshot> Raw(string id) => adapters.TryGetValue(id, out var a) ? a.Read() : Result<Snapshot>.Fail(FailureKind.Unavailable, T.S("Error.NotAvailable"));
     public void SavePreferences()
     {
         // Settings are not what lets Poise undo its changes, so a failed write is reported, not treated as fatal.
@@ -35,16 +35,16 @@ public sealed class Coordinator
     }
     // Switches a poise:// link may turn on but must never turn off, directly or as a side effect.
     public static readonly IReadOnlySet<string> LinkGuarded = new HashSet<string> { "microphone", "keyboardLock" };
-    const string LinkRefusal = "Links cannot unmute the microphone or unlock the keyboard. Use the Poise window.";
+    static string LinkRefusal => T.S("Error.LinkGuarded");
     void Save() { store.Save("journal.json", Journal); JournalChanged?.Invoke(); Changed?.Invoke(); }
     static DateTimeOffset? DeadlineFor(int minutes) => minutes > 0 ? DateTimeOffset.UtcNow.AddMinutes(minutes) : null;
     // minutes is a duration from now (0: no end). until, when given, is an absolute end for this change only.
     public string? Set(string id, bool on, string owner = "manual", int minutes = 0, bool fromLink = false, DateTimeOffset? until = null)
     {
-        if (!adapters.TryGetValue(id, out var adapter)) return "Unknown switch.";
+        if (!adapters.TryGetValue(id, out var adapter)) return T.S("Error.UnknownSwitch");
         bool guarded = fromLink && LinkGuarded.Contains(id);
         if (guarded && !on) return LinkRefusal;
-        if (on && fromLink && LinkConsent.NeverOn.Contains(id)) return "Links cannot lock the keyboard.";
+        if (on && fromLink && LinkConsent.NeverOn.Contains(id)) return T.S("Error.LinkCannotLock");
         // Policy refuses turning on, never turning off: what is already held can always be put back.
         if (on && Policy.SwitchRefusal(id) is string refused) return refused;
         var deadline = until?.ToUniversalTime() ?? DeadlineFor(minutes);
@@ -69,7 +69,7 @@ public sealed class Coordinator
             // Nothing already held is written to, so a mute request can never unmute anything. Records Poise
             // cannot explain (an interrupted change) still block.
             if (existing.Length > 0 && adapter is IMovingTarget moving && existing.All(e => e.Phase == "applied" && e.After.On == on)) moved = moving;
-            else if (existing.Length > 0) return "A previous change needs restoration first. Use Restore Everything, or Forget it in the switch's options.";
+            else if (existing.Length > 0) return T.S("Error.PreviousChange");
         }
         var prepared = moved != null ? moved.PrepareAdditional(existing.Select(e => e.After).ToArray()) : adapter.Prepare(on);
         if (!prepared.Ok) return prepared.Error!.Message;
@@ -88,7 +88,7 @@ public sealed class Coordinator
         if (applied.Value != entry.After)
         {
             if (applied.Value!.Identity == entry.Before.Identity) { entry.After = applied.Value; entry.Phase = "applied"; }
-            entry.Error = "Windows did not confirm the requested state. Restore is still available."; Save(); return entry.Error;
+            entry.Error = T.S("Error.NotConfirmed"); Save(); return entry.Error;
         }
         if (moved != null && takeOver) foreach (var e in existing) { e.Owner = entry.Owner; e.Deadline = entry.Deadline; }
         entry.Phase = "applied"; entry.Error = null;
@@ -130,15 +130,15 @@ public sealed class Coordinator
         if (kept.Length == 0) return error;
         foreach (var e in kept) e.Owner = "manual";
         Save();
-        string names = string.Join(" and ", kept.Select(e => Catalog.All.FirstOrDefault(d => d.Id == e.Switch)?.Name ?? e.Switch).Distinct());
-        string note = $"{names} stayed on. {LinkRefusal}";
+        var names = kept.Select(e => Catalog.Title(e.Switch)).Distinct().ToList();
+        string note = LinkText.Sentences(T.N("Notice.StayedOn", names.Count, T.List(names)), LinkRefusal);
         return error == null ? note : error + "\n" + note;
     }
     // Tries again to restore one switch's pending changes. Works for any identifier in the journal.
     public string? Retry(string id)
     {
         var entries = Journal.Entries.Where(e => e.Switch == id).Reverse().ToArray();
-        return entries.Length == 0 ? "Poise has no pending change for this switch." : RestoreEntries(entries);
+        return entries.Length == 0 ? T.S("Error.NoPendingChange") : RestoreEntries(entries);
     }
     string? RestoreEntries(IEnumerable<JournalEntry> entries)
     {
@@ -148,34 +148,34 @@ public sealed class Coordinator
             if (!adapters.TryGetValue(entry.Switch, out var adapter))
             {
                 // Written by a different version; keep the record rather than guess how to undo it.
-                entry.Error = "This version of Poise cannot restore this change. Forget it once you have checked the setting."; errors.Add($"{entry.Switch}: {entry.Error}"); Save(); continue;
+                entry.Error = T.S("Error.OtherVersion"); errors.Add(T.F("Error.Labelled", entry.Switch, entry.Error)); Save(); continue;
             }
             // A record with no target (see Journal.Validate) is never acted on.
-            if (entry.Before.Identity.Length == 0 && entry.After.Identity.Length == 0) { entry.Error = Journal.Incomplete; errors.Add($"{entry.Switch}: {entry.Error}"); Save(); continue; }
+            if (entry.Before.Identity.Length == 0 && entry.After.Identity.Length == 0) { entry.Error = Journal.Incomplete; errors.Add(T.F("Error.Labelled", entry.Switch, entry.Error)); Save(); continue; }
             if (adapter is ICompositeRestore composite)
             {
                 entry.Phase = "restoring"; Save();
                 var outcome = composite.Restore(new(entry.Before, entry.After));
                 if (outcome.Ok && outcome.Value) Remove(entry);
-                else { entry.Error = outcome.Error?.Message ?? "Some targets still need restoration."; errors.Add(entry.Error); }
+                else { entry.Error = outcome.Error?.Message ?? T.S("Error.SomeTargets"); errors.Add(entry.Error); }
                 Save(); continue;
             }
             var current = ReadOriginal(adapter, entry);
             if (!current.Ok && current.Error!.Kind == FailureKind.Gone) { Remove(entry); Save(); continue; }
-            if (!current.Ok) { entry.Error = current.Error!.Message; errors.Add($"{entry.Switch}: {entry.Error}"); Save(); continue; }
+            if (!current.Ok) { entry.Error = current.Error!.Message; errors.Add(T.F("Error.Labelled", entry.Switch, entry.Error)); Save(); continue; }
             if (current.Value!.Identity != entry.Before.Identity)
-            { entry.Error = "Target identity changed; restoration retained for review."; errors.Add($"{entry.Switch}: {entry.Error}"); Save(); continue; }
+            { entry.Error = T.S("Error.IdentityChanged"); errors.Add(T.F("Error.Labelled", entry.Switch, entry.Error)); Save(); continue; }
             if (current.Value == entry.Before) { Remove(entry); Save(); continue; }
             if (current.Value != entry.After)
             {
-                if (entry.Phase is "prepared" or "restoring") { entry.Error = "The interrupted change has an ambiguous result. Restoration remains pending."; errors.Add(entry.Error); Save(); continue; }
+                if (entry.Phase is "prepared" or "restoring") { entry.Error = T.S("Error.Ambiguous"); errors.Add(entry.Error); Save(); continue; }
                 // A known value changed outside this operation. Preserve that user's choice.
                 Remove(entry); Save(); continue;
             }
             entry.Phase = "restoring"; Save();
             var restored = adapter.Write(entry.Before);
             if (restored.Ok && restored.Value == entry.Before) Remove(entry);
-            else { entry.Error = restored.Error?.Message ?? "Restoration readback did not match."; errors.Add($"{entry.Switch}: {entry.Error}"); }
+            else { entry.Error = restored.Error?.Message ?? T.S("Error.ReadbackMismatch"); errors.Add(T.F("Error.Labelled", entry.Switch, entry.Error)); }
             Save();
         }
         return errors.Count == 0 ? null : string.Join("\n", errors);
@@ -185,7 +185,7 @@ public sealed class Coordinator
     public string? Forget(string id)
     {
         var entries = Journal.Entries.Where(e => e.Switch == id).ToArray();
-        if (entries.Length == 0) return "Poise has no pending change for this switch.";
+        if (entries.Length == 0) return T.S("Error.NoPendingChange");
         foreach (var e in entries) Remove(e);
         Save(); return null;
     }
@@ -201,32 +201,32 @@ public sealed class Coordinator
     public string? StartScene(string id, int? minutes = null, bool fromLink = false)
     {
         var scene = Preferences.FindScene(id);
-        if (scene == null) return $"Poise has no scene called '{id}'.";
+        if (scene == null) return T.F("Scene.NoneCalled", id);
         // Starting the scene that is already running changes nothing. Starting another is refused: stopping the
         // first one silently would put back things the user is in the middle of using.
-        if (Journal.RunningScene is string running) return running == scene.Id ? null : $"The {RunningSceneName} scene is running. Stop it before starting {scene.Name}.";
+        if (Journal.RunningScene is string running) return running == scene.Id ? null : T.F("Scene.AnotherRunning", RunningSceneName, scene.Name);
         if (Journal.Entries.FirstOrDefault(e => Scene.IsOwner(e.Owner)) is { } left)
-            return $"Changes from an interrupted {Preferences.SceneName(left.Owner) ?? "earlier"} scene are still waiting. Restore them, or forget them in Settings, before starting a scene.";
+            return Preferences.SceneName(left.Owner) is string interrupted ? T.F("Scene.Interrupted.Named", interrupted) : T.S("Scene.Interrupted.Earlier");
         Journal.Recording = true; Journal.Scene = scene.Id; Journal.RecordingStart = DateTimeOffset.UtcNow;
         int duration = minutes ?? scene.Minutes;
         Journal.RecordingEnd = DeadlineFor(duration); Save();
         var failures = new List<string>();
         if (scene.Resolution != "As it is")
         {
-            if (Policy.SwitchRefusal("recordingResolution") is string managed) notes.Add("The display resolution was left as it is. " + managed);
+            if (Policy.SwitchRefusal("recordingResolution") is string managed) notes.Add(LinkText.Sentences(T.S("Notice.ResolutionLeft"), managed));
             else
             {
                 string? resolutionError = Set("recordingResolution", true, scene.Owner);
-                if (resolutionError != null) failures.Add("Resolution: " + resolutionError);
+                if (resolutionError != null) failures.Add(T.F("Error.Resolution", resolutionError));
             }
         }
         foreach (string member in scene.Switches.Distinct().ToArray())
         {
-            string memberName = Catalog.All.FirstOrDefault(d => d.Id == member)?.Name ?? member;
-            if (Policy.SwitchRefusal(member) is string off) { notes.Add($"{memberName} was left out. {off}"); continue; }
-            if (fromLink && LinkConsent.NeverOn.Contains(member)) { notes.Add($"{memberName} was left out. Links cannot lock the keyboard."); continue; }
+            string memberName = Catalog.Title(member);
+            if (Policy.SwitchRefusal(member) is string off) { notes.Add(LinkText.Sentences(T.F("Notice.LeftOut", memberName), off)); continue; }
+            if (fromLink && LinkConsent.NeverOn.Contains(member)) { notes.Add(LinkText.Sentences(T.F("Notice.LeftOut", memberName), T.S("Error.LinkCannotLock"))); continue; }
             string? error = Set(member, true, scene.Owner);
-            if (error is not null) failures.Add($"{Catalog.All.FirstOrDefault(d => d.Id == member)?.Name ?? member}: {error}");
+            if (error is not null) failures.Add(T.F("Error.Labelled", memberName, error));
         }
         return failures.Count == 0 ? null : string.Join("\n", failures);
     }
@@ -246,13 +246,13 @@ public sealed class Coordinator
     // Recording Mode is the Record scene. These are what `recording-start`, `recording-stop` and older callers use.
     public string? StartRecording(int? minutes = null, bool fromLink = false) => StartScene(Scene.RecordId, minutes, fromLink);
     public string? StopRecording(bool fromLink = false) =>
-        Journal.RunningScene is string running && running != Scene.RecordId ? $"The {RunningSceneName} scene is running, not Record. Use scene-stop to stop it." : StopScene(fromLink);
+        Journal.RunningScene is string running && running != Scene.RecordId ? T.F("Scene.NotRecord", RunningSceneName, Scene.BuiltInName(Scene.RecordId), "scene-stop") : StopScene(fromLink);
     public void ExtendRecording(int minutes) => ExtendScene(minutes);
     // Adds time to a running timer. A change with no end keeps no end.
     public string? Extend(string id, int minutes)
     {
         var timed = Journal.Entries.Where(e => e.Switch == id && e.Deadline != null).ToArray();
-        if (timed.Length == 0) return Owns(id) ? "This switch has no timer. Choose a duration to add one." : "This switch is not on a timer.";
+        if (timed.Length == 0) return Owns(id) ? T.S("Error.NoTimer") : T.S("Error.NotOnTimer");
         foreach (var e in timed) e.Deadline = e.Deadline!.Value.AddMinutes(minutes);
         Save(); return null;
     }
@@ -269,8 +269,8 @@ public sealed class Coordinator
     public string? SetDeadlineUntil(string id, DateTimeOffset end)
     {
         var entries = Journal.Entries.Where(e => e.Switch == id).ToArray();
-        if (entries.Length == 0) return "This switch has nothing to end. Turn it on first.";
-        if (end <= DateTimeOffset.UtcNow) return "Choose a time that has not passed yet.";
+        if (entries.Length == 0) return T.S("Error.NothingToEnd");
+        if (end <= DateTimeOffset.UtcNow) return T.S("Error.TimePassed");
         foreach (var e in entries) { e.Owner = "manual"; e.Deadline = end.ToUniversalTime(); }
         Save(); return null;
     }

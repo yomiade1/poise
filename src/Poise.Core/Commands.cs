@@ -28,33 +28,33 @@ public static class Commands
     // quit (which skips confirmation), or forget a pending restoration.
     public static Result<string[]> FromUri(string text)
     {
-        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme != "poise") return Result<string[]>.Fail(FailureKind.Invalid, "Not a poise:// link.");
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme != "poise") return Result<string[]>.Fail(FailureKind.Invalid, T.S("Error.NotALink"));
         string command = uri.Host.ToLowerInvariant();
-        if (!UriCommands.Contains(command)) return Result<string[]>.Fail(FailureKind.Permission, $"Links cannot run '{command}'. Use the Poise window or the command line.");
+        if (!UriCommands.Contains(command)) return Result<string[]>.Fail(FailureKind.Permission, T.F("Error.LinkCannotRun", command));
         var args = new List<string> { "--command", command };
         string path = Uri.UnescapeDataString(uri.AbsolutePath.Trim('/'));
         if (command is "on" or "off" or "toggle")
         {
             string? id = ResolveSwitch(path);
-            if (id is null) return Result<string[]>.Fail(FailureKind.Invalid, "Unknown switch identifier.");
-            if (id == "keyboardLock") return Result<string[]>.Fail(FailureKind.Permission, "Links cannot lock the keyboard.");
-            if (id == "microphone" && command != "on") return Result<string[]>.Fail(FailureKind.Permission, "Links can mute the microphone but never unmute it.");
+            if (id is null) return Result<string[]>.Fail(FailureKind.Invalid, T.S("Error.UnknownSwitchId"));
+            if (id == "keyboardLock") return Result<string[]>.Fail(FailureKind.Permission, T.S("Error.LinkCannotLock"));
+            if (id == "microphone" && command != "on") return Result<string[]>.Fail(FailureKind.Permission, T.S("Error.LinkCannotUnmute"));
             args.Add(id);
         }
         else if (command == "scene-start")
         {
             // The scene is looked up when the command runs. A name that looks like an option is refused here,
             // so a link can never pass one on.
-            if (path.Length == 0) return Result<string[]>.Fail(FailureKind.Invalid, "Name the scene to start, such as poise://scene-start/present.");
-            if (path.StartsWith('-') || path.Contains('/') || path.Length > Scene.MaxName + 16) return Result<string[]>.Fail(FailureKind.Invalid, "Unknown scene.");
+            if (path.Length == 0) return Result<string[]>.Fail(FailureKind.Invalid, T.F("Error.LinkSceneName", "poise://scene-start/present"));
+            if (path.StartsWith('-') || path.Contains('/') || path.Length > Scene.MaxName + 16) return Result<string[]>.Fail(FailureKind.Invalid, T.S("Error.UnknownScene"));
             args.Add(path);
         }
-        else if (path.Length > 0) return Result<string[]>.Fail(FailureKind.Invalid, "This link has an unexpected path.");
+        else if (path.Length > 0) return Result<string[]>.Fail(FailureKind.Invalid, T.S("Error.LinkPath"));
         string? minutes = HttpUtility.ParseQueryString(uri.Query)["minutes"];
         if (minutes != null)
         {
-            if (command is not ("on" or "toggle" or "recording-start" or "scene-start")) return Result<string[]>.Fail(FailureKind.Invalid, "Minutes apply only to on, toggle, scene-start and recording-start.");
-            if (!int.TryParse(minutes, out int n) || n < 0 || n > MaxMinutes) return Result<string[]>.Fail(FailureKind.Invalid, $"Minutes must be 0 through {MaxMinutes}.");
+            if (command is not ("on" or "toggle" or "recording-start" or "scene-start")) return Result<string[]>.Fail(FailureKind.Invalid, T.F("Error.MinutesApply", T.List(["on", "toggle", "scene-start", "recording-start"])));
+            if (!int.TryParse(minutes, out int n) || n < 0 || n > MaxMinutes) return Result<string[]>.Fail(FailureKind.Invalid, T.F("Error.MinutesRange", MaxMinutes));
             args.Add("--minutes"); args.Add(n.ToString());
         }
         return Result<string[]>.Success([.. args]);
@@ -65,7 +65,7 @@ public static class Commands
     {
         error = null;
         if (!args.Contains("--uri")) return false;
-        if (args.Length != 2 || args[0] != "--uri") error = "A poise:// link was combined with other options and was refused.";
+        if (args.Length != 2 || args[0] != "--uri") error = T.S("Error.LinkCombined");
         return true;
     }
     // A global shortcut is taken from every app while Poise runs, so it must include Ctrl or Win, or Alt together
@@ -76,7 +76,7 @@ public static class Commands
     static string? HotkeyProblem(string text, out uint modifiers, out uint key)
     {
         modifiers = 0; key = 0;
-        const string keys = "Use one letter, digit or function key (F1 to F24) with Ctrl or Win, or with Alt and another modifier, such as Ctrl+Alt+R.";
+        string keys = T.S("Hotkey.Keys");
         var parts = (text ?? "").Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         foreach (string part in parts)
         {
@@ -96,14 +96,14 @@ public static class Commands
             }
         }
         if (key == 0) return keys;
-        if (modifiers == 1) return "Alt with a single key is used by menus in other apps. Add Ctrl, Shift or Win.";
-        if ((modifiers & (1 | 2 | 8)) == 0) return "Add Ctrl or Win, or Alt with Shift. A shortcut without one would take that key away from every app while you type.";
+        if (modifiers == 1) return T.S("Hotkey.AltAlone");
+        if ((modifiers & (1 | 2 | 8)) == 0) return T.S("Hotkey.NeedsModifier");
         return null;
     }
     // What a shortcut is for, in words, for messages about it.
     // A scene's shortcut is saved under the scene's owner name ("recording" for Record, as before).
     public static string HotkeyAction(string id, Preferences? preferences = null) =>
-        id == "panel" ? "Open Poise"
-        : Scene.IsOwner(id) ? (preferences?.SceneName(id) ?? Scene.BuiltInName(Scene.IdOf(id)) ?? "A deleted") + " scene"
-        : Catalog.Find(Schema.Id(id))?.Name ?? id;
+        id == "panel" ? T.S("Hotkey.Action.Panel")
+        : Scene.IsOwner(id) ? (preferences?.SceneName(id) ?? Scene.BuiltInName(Scene.IdOf(id))) is string scene ? T.F("Hotkey.Action.Scene", scene) : T.S("Hotkey.Action.DeletedScene")
+        : Catalog.Find(Schema.Id(id)) is { } known ? Catalog.Title(known.Id) : id;
 }
