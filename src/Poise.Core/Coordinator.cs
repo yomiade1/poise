@@ -30,11 +30,13 @@ public sealed class Coordinator
     const string LinkRefusal = "Links cannot unmute the microphone or unlock the keyboard. Use the Poise window.";
     void Save() { store.Save("journal.json", Journal); Changed?.Invoke(); }
     static DateTimeOffset? DeadlineFor(int minutes) => minutes > 0 ? DateTimeOffset.UtcNow.AddMinutes(minutes) : null;
-    public string? Set(string id, bool on, string owner = "manual", int minutes = 0, bool fromLink = false)
+    // minutes is a duration from now (0: no end). until, when given, is an absolute end for this change only.
+    public string? Set(string id, bool on, string owner = "manual", int minutes = 0, bool fromLink = false, DateTimeOffset? until = null)
     {
         if (!adapters.TryGetValue(id, out var adapter)) return "Unknown switch.";
         bool guarded = fromLink && LinkGuarded.Contains(id);
         if (guarded && !on) return LinkRefusal;
+        var deadline = until?.ToUniversalTime() ?? DeadlineFor(minutes);
         var existing = Journal.Entries.Where(e => e.Switch == id).ToArray();
         IMovingTarget? moved = null;
         if (existing.Length > 0)
@@ -45,7 +47,7 @@ public sealed class Coordinator
             {
                 // An explicit manual request takes ownership without losing the original restore state.
                 // A link must not do this to the microphone or keyboard lock: replacing the timer would end the change early.
-                if (owner == "manual" && !guarded) foreach (var e in existing) { e.Owner = owner; e.Deadline = DeadlineFor(minutes); }
+                if (owner == "manual" && !guarded) foreach (var e in existing) { e.Owner = owner; e.Deadline = deadline; }
                 Save(); return null;
             }
             if (!on || existing.All(e => e.Before.On == on)) return RestoreEntries(existing.Reverse());
@@ -65,7 +67,7 @@ public sealed class Coordinator
         // Everything held for one switch ends together: by default the added record joins the owner and timer
         // already in place. Only the user's own request replaces them, as it does for a single record.
         bool takeOver = owner == "manual" && !guarded;
-        var entry = new JournalEntry { Switch = id, Owner = owner, Before = change.Before, After = change.After, Deadline = DeadlineFor(minutes) };
+        var entry = new JournalEntry { Switch = id, Owner = owner, Before = change.Before, After = change.After, Deadline = deadline };
         if (moved != null && !takeOver) { entry.Owner = existing[0].Owner; entry.Deadline = existing[0].Deadline; }
         Journal.Entries.Add(entry);
         Save(); // Never mutate before a durable intent exists.
@@ -216,6 +218,16 @@ public sealed class Coordinator
         var entries = Journal.Entries.Where(e => e.Switch == id).ToArray();
         if (entries.Length == 0) return null;
         foreach (var e in entries) { e.Owner = "manual"; e.Deadline = DeadlineFor(minutes); }
+        Save(); return null;
+    }
+    // Ends an owned change at a clock time. This applies to the change that is on now and to nothing else:
+    // the switch's usual duration (Preferences.Minutes) is a separate setting and is not touched.
+    public string? SetDeadlineUntil(string id, DateTimeOffset end)
+    {
+        var entries = Journal.Entries.Where(e => e.Switch == id).ToArray();
+        if (entries.Length == 0) return "This switch has nothing to end. Turn it on first.";
+        if (end <= DateTimeOffset.UtcNow) return "Choose a time that has not passed yet.";
+        foreach (var e in entries) { e.Owner = "manual"; e.Deadline = end.ToUniversalTime(); }
         Save(); return null;
     }
     public string? Tick(DateTimeOffset now)

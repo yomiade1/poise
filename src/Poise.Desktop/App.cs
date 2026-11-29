@@ -271,7 +271,17 @@ public sealed class DesktopApp : Application
         if (closing) return;
         var read = Coordinator.Read(id);
         if (!read.Ok) { Panel.ShowDetail(id); return; }
-        Notice = Coordinator.Set(id, !read.Value!.On, minutes: Preferences.Minutes.GetValueOrDefault(id)) ?? "";
+        bool on = !read.Value!.On;
+        // An until time chosen while the switch was off applies to this one change, then is forgotten.
+        DateTimeOffset? end = on && nextUntil.Remove(id, out var chosen) && chosen > DateTimeOffset.Now ? chosen : null;
+        Notice = Coordinator.Set(id, on, minutes: Preferences.Minutes.GetValueOrDefault(id), until: end) ?? "";
+        Updated?.Invoke();
+    }
+    readonly Dictionary<string, DateTimeOffset> nextUntil = [];
+    public void Until(string id, DateTime end)
+    {
+        if (Coordinator.Owns(id)) { nextUntil.Remove(id); Notice = Coordinator.SetDeadlineUntil(id, end) ?? "Until " + end.ToString("g"); }
+        else { nextUntil[id] = end; Notice = $"The next time you turn this on, it stays on until {end:g}."; }
         Updated?.Invoke();
     }
     public async void ToggleRecording()

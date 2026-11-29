@@ -350,6 +350,22 @@ try
     m = Mics("mic-undone"); m.C.Set("microphone", true); m.Mic.Muted["A"] = false; m.Mic.Defaults = ["B"];
     Check(m.C.Set("microphone", true) == null && m.Mic.Muted["B"] && !m.Mic.Muted["A"] && m.C.Journal.Entries.Single().Before.Identity == "B", "a first mute the user undid is dropped, not re-applied, when the new default is muted");
     m.C.RestoreAll();
+
+    // B4. "Until" a clock time ends the current change only; the switch's usual duration is left alone.
+    var (until, ua, _) = Create("until"); until.Preferences.Minutes["keepAwake"] = 120; var untilNow = DateTimeOffset.UtcNow;
+    until.Set("keepAwake", true, minutes: until.Preferences.Minutes["keepAwake"]); var tomorrow = new DateTimeOffset(untilNow.AddHours(15).Ticks, TimeSpan.Zero);
+    Check(until.SetDeadlineUntil("keepAwake", tomorrow) == null && until.Journal.Entries.Single().Deadline == tomorrow && until.Preferences.Minutes["keepAwake"] == 120, "an until time is applied to the change that is on and the usual duration stays 120 minutes");
+    until.Tick(untilNow.AddHours(3)); Check(ua.State.On, "the change outlives its usual duration when an until time was chosen");
+    until.Tick(untilNow.AddHours(16)); Check(!ua.State.On && until.Journal.Entries.Count == 0, "the change ends at the until time");
+    until.Set("keepAwake", true, minutes: until.Preferences.Minutes["keepAwake"]);
+    Check(until.Journal.Entries.Single().Deadline < untilNow.AddMinutes(125), "the next time the switch is turned on it runs for its usual duration again");
+    Check(until.SetDeadlineUntil("keepAwake", untilNow.AddMinutes(-1)) != null && until.Journal.Entries.Single().Deadline > untilNow, "an until time in the past is refused and the timer is unchanged");
+    until.RestoreAll();
+    Check(until.SetDeadlineUntil("keepAwake", tomorrow) != null && until.Journal.Entries.Count == 0 && !ua.State.On, "an until time for a switch that is off changes nothing");
+    var local = new DateTimeOffset(2030, 1, 1, 9, 0, 0, TimeSpan.FromHours(5.5));
+    Check(until.Set("keepAwake", true, minutes: 120, until: local) == null && until.Journal.Entries.Single().Deadline == local && until.Journal.Entries.Single().Deadline!.Value.Offset == TimeSpan.Zero, "a change can be started with an until time, stored in UTC, which wins over the duration");
+    Check(until.Set("keepAwake", true, minutes: 5) == null && until.Journal.Entries.Single().Deadline < untilNow.AddMinutes(10) && until.SetDeadline("keepAwake", 0) == null && until.Journal.Entries.Single().Deadline == null, "relative presets still replace the timer afterwards");
+    until.RestoreAll();
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }

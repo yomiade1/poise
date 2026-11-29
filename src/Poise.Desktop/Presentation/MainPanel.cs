@@ -206,10 +206,8 @@ public sealed class MainPanel : Window
         include.Click += (_, _) => { if (include.IsChecked == true) { if (!app.Preferences.Recording.Contains(id)) app.Preferences.Recording.Add(id); } else app.Preferences.Recording.Remove(id); app.SavePreferences(); };
         body.Children.Add(Ui.Card(include)); Refresh(); scroll.ScrollToTop();
     }
-    void SetUntil(string id, DateTime end)
-    {
-        int minutes = Math.Max(1, (int)Math.Ceiling((end - DateTime.Now).TotalMinutes)); app.Preferences.Minutes[id] = minutes; app.SavePreferences(); app.Coordinator.SetDeadline(id, minutes); app.Notice = "Until " + end.ToString("g"); Refresh();
-    }
+    // An "until" time belongs to the change that is on now. It is never stored as the switch's usual duration.
+    void SetUntil(string id, DateTime end) { app.Until(id, end); Refresh(); }
     void AddSlider(string title, double min, double max, double initial, Action<double> set)
     {
         body.Children.Add(Ui.Text(title, 12, true)); var slider = new Slider { Minimum = min, Maximum = max, Value = initial, Margin = new Thickness(3, 10, 3, 15) }; slider.ValueChanged += (_, _) => set(slider.Value);
