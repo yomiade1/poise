@@ -28,7 +28,7 @@ public sealed partial class DesktopApp
         string[] Data() =>
         [
             .. Preferences.AllScenes().Select(s => s.Name), .. Preferences.Hotkeys.Values.Where(v => !string.IsNullOrWhiteSpace(v)), .. Preferences.KeptApps, .. Preferences.AppNames.Values,
-            .. Screens.All().Select(d => d.Name), Store.Root, ProductInfo.Version, "Ctrl", "Alt", "Shift", "Win", "Esc", "Poise.exe", "poise://", "Poise", "retiredSwitch", "recordingResolution",
+            .. Screens.All().Select(d => d.Name), .. Settings?.View.RunningApps.Select(r => r.Name) ?? [], Store.Root, ProductInfo.Version, "Ctrl", "Alt", "Shift", "Win", "Esc", "Poise.exe", "poise://", "Poise", "retiredSwitch", "recordingResolution",
         ];
         string WithoutData(string text)
         {

@@ -143,10 +143,24 @@ public sealed class ReflowRow : Panel
         if (stacked)
         {
             label.Measure(new Size(width, double.PositiveInfinity));
-            return new Size(Math.Min(width, Math.Max(label.DesiredSize.Width, controls)), label.DesiredSize.Height + Gap * 0.5 + tallest);
+            // Controls go side by side under the label, onto further lines when they do not fit.
+            var lines = Lines(rest, width); double used = lines.Max(l => l.Width);
+            return new Size(Math.Min(width, Math.Max(label.DesiredSize.Width, used)), label.DesiredSize.Height + Gap * 0.5 + lines.Sum(l => l.Height) + Gap * 0.5 * (lines.Count - 1));
         }
         label.Measure(new Size(Math.Max(0, width - controls - (rest.Length > 0 ? Gap : 0)), double.PositiveInfinity));
         return new Size(double.IsInfinity(available.Width) ? label.DesiredSize.Width + Gap + controls : width, Math.Max(label.DesiredSize.Height, tallest));
+    }
+    List<(List<UIElement> Items, double Width, double Height)> Lines(UIElement[] controls, double width)
+    {
+        var lines = new List<(List<UIElement> Items, double Width, double Height)>(); var items = new List<UIElement>(); double x = 0, tallest = 0;
+        foreach (var c in controls)
+        {
+            double w = c.DesiredSize.Width;
+            if (items.Count > 0 && x + Gap + w > width) { lines.Add((items, x, tallest)); items = []; x = 0; tallest = 0; }
+            x += (items.Count > 0 ? Gap : 0) + w; tallest = Math.Max(tallest, c.DesiredSize.Height); items.Add(c);
+        }
+        if (items.Count > 0 || lines.Count == 0) lines.Add((items, x, tallest));
+        return lines;
     }
     protected override Size ArrangeOverride(Size final)
     {
@@ -156,8 +170,13 @@ public sealed class ReflowRow : Panel
         if (stacked)
         {
             label.Arrange(new Rect(0, 0, final.Width, label.DesiredSize.Height));
-            double x = 0, y = label.DesiredSize.Height + Gap * 0.5;
-            foreach (var c in rest) { double w = Math.Min(c.DesiredSize.Width, Math.Max(0, final.Width - x)); c.Arrange(new Rect(x, y, w, Math.Max(0, final.Height - y))); x += w + Gap; }
+            double y = label.DesiredSize.Height + Gap * 0.5;
+            foreach (var line in Lines(rest, final.Width))
+            {
+                double x = 0;
+                foreach (var c in line.Items) { double w = Math.Min(c.DesiredSize.Width, Math.Max(0, final.Width - x)); c.Arrange(new Rect(x, y, w, line.Height)); x += w + Gap; }
+                y += line.Height + Gap * 0.5;
+            }
             return final;
         }
         label.Arrange(new Rect(0, 0, Math.Max(0, final.Width - controls - (rest.Length > 0 ? Gap : 0)), final.Height));

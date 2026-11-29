@@ -170,7 +170,10 @@ internal static class Inspect
             Look(e, System.Windows.Automation.AutomationProperties.GetName(e), "the accessible name");
             Look(e, System.Windows.Automation.AutomationProperties.GetHelpText(e), "the help text");
             Look(e, e.ToolTip as string, "the tooltip");
-            if (e is ContentControl { Content: string content }) Look(e, content, "the label");
+            // A list item's content is its data (a stored value such as "Compact"). What it shows is drawn by its
+            // template, whose text is looked at above, and what it is called is its accessible name.
+            bool listItem = ItemsControl.ItemsControlFromItemContainer(e) is { } owner && owner.ItemContainerGenerator.ItemFromContainer(e) != DependencyProperty.UnsetValue && (owner.ItemTemplate != null || owner.ItemTemplateSelector != null);
+            if (e is ContentControl { Content: string content } && !listItem) Look(e, content, "the label");
             if (e is HeaderedItemsControl { Header: string header }) Look(e, header, "the label");
             if (e is MenuItem { InputGestureText.Length: > 0 } item) Look(e, item.InputGestureText, "the note");
             if (e is Window w) Look(e, w.Title, "the title");
@@ -193,7 +196,8 @@ internal static class Inspect
             if (t.TextWrapping == TextWrapping.NoWrap) { if (text.WidthIncludingTrailingWhitespace > room + 1.5) problems.Add($"{Where(t)} needs {text.WidthIncludingTrailingWhitespace:0} and has {room:0}: its text is cut off"); }
             else
             {
-                text.MaxTextWidth = Math.Max(1, room);
+                // Layout rounding can leave ActualWidth a fraction short of the width the text was laid out in.
+                text.MaxTextWidth = Math.Max(1, room + 1);
                 if (text.Height > t.ActualHeight + 2) problems.Add($"{Where(t)} needs {text.Height:0} of height and has {t.ActualHeight:0}: its text is cut off");
             }
         }
