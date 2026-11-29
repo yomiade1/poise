@@ -31,6 +31,12 @@ public sealed class DesktopApp : Application
     }
     // The outcome of an action: its error if it has one, otherwise the given confirmation (or nothing).
     public void Report(string? error, string success = "") => Say(error != null ? NoticeKind.Error : NoticeKind.Success, error ?? success);
+    // The outcome of turning something on: its error, or what the switch had to leave out, or nothing.
+    void ReportChange(string? error)
+    {
+        string? note = Coordinator.TakeNote();
+        if (error != null || note == null) Report(error); else Say(NoticeKind.Warning, note);
+    }
     public void DismissNotice() { notices.Dismiss(); Updated?.Invoke(); }
     // Until the on-screen feedback of a later release, problems raised while the flyout is closed use the tray
     // icon's notification. Clicking it opens the flyout, where the full text is.
@@ -353,7 +359,7 @@ public sealed class DesktopApp : Application
         bool on = !read.Value!.On;
         // An until time chosen while the switch was off applies to this one change, then is forgotten.
         DateTimeOffset? end = on && nextUntil.Remove(id, out var chosen) && chosen > DateTimeOffset.Now ? chosen : null;
-        Report(Coordinator.Set(id, on, minutes: Preferences.Minutes.GetValueOrDefault(id), until: end));
+        ReportChange(Coordinator.Set(id, on, minutes: Preferences.Minutes.GetValueOrDefault(id), until: end));
     }
     readonly Dictionary<string, DateTimeOffset> nextUntil = [];
     public void Until(string id, DateTime end)
@@ -370,7 +376,7 @@ public sealed class DesktopApp : Application
         try
         {
             if (Preferences.Countdown) for (int i = 3; i > 0; i--) { Say(NoticeKind.Info, $"Get ready… {i}   ·   Click Start again to cancel"); await Task.Delay(1000, countdown.Token); }
-            Report(closing ? null : Coordinator.StartRecording());
+            ReportChange(closing ? null : Coordinator.StartRecording());
         }
         catch (OperationCanceledException) { Say(NoticeKind.Info, "Recording Mode cancelled. Nothing was changed."); }
         catch (Exception ex) { Say(NoticeKind.Error, ex.Message); }
@@ -469,7 +475,7 @@ public sealed class DesktopApp : Application
                 default: throw new ArgumentException("Commands: show, settings, list, status, on, off, toggle, recording-start, recording-stop, restore, forget, quit.");
             }
             if (fromLink && error != null) Say(NoticeKind.Error, "A poise:// link: " + error);
-            return JsonSerializer.Serialize(new { ok = error == null, error, recording = Coordinator.Journal.Recording, end = Coordinator.Journal.RecordingEnd, switches = Catalog.All.Select(d => new { d.Id, d.Name, state = State(d.Id) }), pending = Coordinator.Journal.Entries.Count }, FileStore.Json);
+            return JsonSerializer.Serialize(new { ok = error == null, error, note = Coordinator.TakeNote(), recording = Coordinator.Journal.Recording, end = Coordinator.Journal.RecordingEnd, switches = Catalog.All.Select(d => new { d.Id, d.Name, state = State(d.Id) }), pending = Coordinator.Journal.Entries.Count }, FileStore.Json);
         }
         catch (Exception ex)
         {

@@ -66,7 +66,8 @@ public sealed class Coordinator
         var prepared = moved != null ? moved.PrepareAdditional(existing.Select(e => e.After).ToArray()) : adapter.Prepare(on);
         if (!prepared.Ok) return prepared.Error!.Message;
         var change = prepared.Value!;
-        if (change.Before == change.After) return null;
+        string? note = (adapter as IChangeNote)?.Note;
+        if (change.Before == change.After) { if (note != null) notes.Add(note); return null; }
         // Everything held for one switch ends together: by default the added record joins the owner and timer
         // already in place. Only the user's own request replaces them, as it does for a single record.
         bool takeOver = owner == "manual" && !guarded;
@@ -84,8 +85,12 @@ public sealed class Coordinator
         if (moved != null && takeOver) foreach (var e in existing) { e.Owner = entry.Owner; e.Deadline = entry.Deadline; }
         entry.Phase = "applied"; entry.Error = null;
         Preferences.Uses[id] = Preferences.Uses.GetValueOrDefault(id) + 1;
+        if (note != null) notes.Add(note);
         store.Save("preferences.json", Preferences); Save(); return null;
     }
+    // What adapters had to say about changes that succeeded since this was last asked. Not errors.
+    readonly List<string> notes = [];
+    public string? TakeNote() { if (notes.Count == 0) return null; string all = string.Join("\n", notes.Distinct()); notes.Clear(); return all; }
     // Reads the exact target an entry changed. Adapters without a targeted read report the current target,
     // and an identity mismatch then stays pending because Poise cannot tell what happened to the original.
     Result<Snapshot> ReadOriginal(ISwitchAdapter adapter, JournalEntry entry) => adapter is ITargetedRead targeted ? targeted.ReadTarget(entry.Before) : adapter.Read();

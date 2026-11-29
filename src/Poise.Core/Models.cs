@@ -31,6 +31,12 @@ public interface ITargetedRead
     // Returns FailureKind.Gone only when the original target provably no longer exists and needs no restoration.
     Result<Snapshot> ReadTarget(Snapshot before);
 }
+// An adapter with something to tell the user about the change it has just prepared: what it left out, and why.
+// It is passed on only when the change succeeds, and it is not an error.
+public interface IChangeNote
+{
+    string? Note { get; }
+}
 // A switch whose target can change while its change is in effect (the default microphone). Asked to turn on
 // again after the target has moved, it adds the new target to what Poise holds instead of refusing, and never
 // touches a target Poise already holds.

@@ -115,8 +115,15 @@ internal sealed class ThemeAdapter() : Adapter("darkMode"), IBackgroundRead
     }
 }
 internal sealed record WindowState(long Handle, string Identity, bool Minimized);
-internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs) : Adapter("otherApps"), ICompositeRestore, IBackgroundRead
+internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs) : Adapter("otherApps"), ICompositeRestore, IBackgroundRead, IChangeNote
 {
+    static readonly bool selfElevated = Native.Elevated((uint)Environment.ProcessId);
+    // What the last Prepare left alone, for the user. Windows refuses to let Poise minimize a window that runs
+    // as administrator, and a window that is not responding would not act on the request in time; waiting for
+    // either only stalled the flyout for a second and then reported a failure.
+    public string? Note { get; private set; }
+    static string Count(int n, string one, string many) => n == 1 ? one : $"{n} {many}";
+
     // What Poise minimized, and whether that is in effect. Replaced as a whole and never edited in place,
     // so a read on the background thread always sees one consistent pair.
     sealed record Held(IReadOnlyList<WindowState> Targets, bool Applied);
@@ -139,7 +146,9 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
     }
     public override Result<Change> Prepare(bool on) => Guard(() =>
     {
+        Note = null;
         if (!on) return new Change(Observe(), new("owned-window-set", "[]", false));
+        int elevated = 0, busy = 0;
         nint keep = foreground(); Native.GetWindowThreadProcessId(keep, out uint keepPid);
         var found = new List<WindowState>();
         Native.EnumWindows((w, _) =>
@@ -148,9 +157,16 @@ internal sealed class OtherAppsAdapter(Func<nint> foreground, Preferences prefs)
             Native.GetWindowThreadProcessId(w, out uint pid);
             if (pid == Environment.ProcessId || pid == keepPid) return true;
             if (Native.Class(w) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return true;
-            try { using var p = Process.GetProcessById((int)pid); if (prefs.KeptApps.Contains(p.ProcessName, StringComparer.OrdinalIgnoreCase) || p.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)) return true; found.Add(new(w.ToInt64(), Native.Identity(w), false)); } catch (Exception ex) when (ex is Win32Exception or ArgumentException or InvalidOperationException) { }
+            try { using var p = Process.GetProcessById((int)pid); if (prefs.KeptApps.Contains(p.ProcessName, StringComparer.OrdinalIgnoreCase) || p.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)) return true;
+                if (!selfElevated && Native.Elevated(pid)) { elevated++; return true; }
+                if (Native.IsHungAppWindow(w)) { busy++; return true; }
+                found.Add(new(w.ToInt64(), Native.Identity(w), false)); } catch (Exception ex) when (ex is Win32Exception or ArgumentException or InvalidOperationException) { }
             return true;
         }, 0);
+        var left = new List<string>();
+        if (elevated > 0) left.Add(Count(elevated, "One window that runs as administrator was left as it is", "windows that run as administrator were left as they are") + ". Poise can only minimize those when it is itself run as administrator.");
+        if (busy > 0) left.Add(Count(busy, "One window that is not responding was left as it is", "windows that are not responding were left as they are") + ".");
+        Note = left.Count == 0 ? null : string.Join(" ", left);
         held = new(found, false);
         var before = Observe();
         return new Change(before, new(before.Identity, JsonSerializer.Serialize(found.Select(t => t with { Minimized = true }).ToArray()), found.Count > 0));

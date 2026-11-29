@@ -413,6 +413,19 @@ try
     var (events, _, _) = Create("journal-event"); int journalWrites = 0, anyChange = 0; events.JournalChanged += () => journalWrites++; events.Changed += () => anyChange++;
     events.SavePreferences(); Check(journalWrites == 0 && anyChange == 1, "saving settings does not report a journal write");
     events.Set("keepAwake", true); Check(journalWrites > 0 && anyChange == journalWrites + 1, "every journal write is reported, alongside the existing change event"); events.RestoreAll();
+
+    // R2. An adapter can say what it left out (windows running as administrator). That is a note, not an error.
+    var noteStore = new FileStore(Path.Combine(root, "notes")); var apps = new NoteFake("otherApps") { Note = "2 windows running as administrator were left as they are." }; var plain = new Fake(noteStore);
+    var noted = new Coordinator(noteStore, new Preferences { Recording = ["otherApps", "keepAwake"], Countdown = false }, [apps, plain]);
+    Check(noted.TakeNote() == null && noted.Set("otherApps", true) == null && apps.State.On && noted.TakeNote() == apps.Note && noted.TakeNote() == null, "a successful change passes its note on once, and still reports success");
+    noted.RestoreAll(); apps.FailWrite = true;
+    Check(noted.Set("otherApps", true) != null && noted.TakeNote() == null, "a failed change reports its error, not the note");
+    apps.FailWrite = false; noted.RestoreAll(); apps.NothingToDo = true;
+    Check(noted.Set("otherApps", true) == null && noted.Journal.Entries.Count == 0 && noted.TakeNote() == apps.Note, "when everything was left out, nothing is recorded and the note explains why nothing happened");
+    apps.NothingToDo = false;
+    Check(noted.StartRecording() == null && noted.TakeNote() == apps.Note && plain.State.On, "Recording Mode passes on notes from its switches and reports success");
+    Check(noted.StopRecording() == null && noted.TakeNote() == null && !apps.State.On, "restoring adds no note"); apps.Note = null;
+    Check(noted.Set("otherApps", true) == null && noted.TakeNote() == null, "no note when nothing was left out"); noted.RestoreAll();
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }
@@ -496,4 +509,15 @@ sealed class ReadFake(string id) : ISwitchAdapter, IBackgroundRead
     public Result<Snapshot> Read() { Reads++; var seen = State; DuringRead?.Invoke(); if (Throw) throw new TimeoutException("the audio service did not answer"); return Result<Snapshot>.Success(seen); }
     public Result<Change> Prepare(bool on) { Others++; return Result<Change>.Success(new(State, State)); }
     public Result<Snapshot> Write(Snapshot state) { Others++; return Read(); }
+}
+
+sealed class NoteFake(string id) : ISwitchAdapter, IChangeNote
+{
+    public string Id => id;
+    public string? Note { get; set; }
+    public Snapshot State = new("set", "0", false);
+    public bool FailWrite, NothingToDo;
+    public Result<Snapshot> Read() => Result<Snapshot>.Success(State);
+    public Result<Change> Prepare(bool on) => Result<Change>.Success(new(State, NothingToDo || State.On == on ? State : new(State.Identity, on ? "1" : "0", on)));
+    public Result<Snapshot> Write(Snapshot state) { if (FailWrite) return Result<Snapshot>.Fail(FailureKind.Native, "failed"); State = state; return Read(); }
 }

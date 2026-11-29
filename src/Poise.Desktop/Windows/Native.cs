@@ -44,6 +44,25 @@ internal static class Native
     [DllImport("kernel32.dll", SetLastError = true)] internal static extern bool PowerClearRequest(nint handle, int type);
     [DllImport("kernel32.dll")] internal static extern bool CloseHandle(nint handle);
     [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] internal static extern bool IsHungAppWindow(nint hwnd);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern nint OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(nint process, uint access, out nint token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(nint token, int kind, out int value, int size, out int needed);
+    // Whether a process runs elevated (as administrator). Windows does not let a process that is not elevated
+    // minimize, restore or message the windows of one that is. A process that cannot even be opened for a
+    // limited query is beyond our reach in the same way.
+    internal static bool Elevated(uint pid)
+    {
+        nint process = OpenProcess(0x1000, false, pid);
+        if (process == 0) return Marshal.GetLastWin32Error() == 5;
+        try
+        {
+            if (!OpenProcessToken(process, 8, out nint token)) return Marshal.GetLastWin32Error() == 5;
+            try { return GetTokenInformation(token, 20, out int elevated, sizeof(int), out _) && elevated != 0; }
+            finally { CloseHandle(token); }
+        }
+        finally { CloseHandle(process); }
+    }
     [StructLayout(LayoutKind.Sequential)] internal struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] internal struct Message { public nint Hwnd; public uint Id; public nint WParam, LParam; public uint Time; public Point Point; public uint Private; }
     [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left, Top, Right, Bottom; }
