@@ -21,15 +21,15 @@ $resultPath = Join-Path $data 'smoke-result.json'
 if (-not (Test-Path -LiteralPath $resultPath)) { throw 'The smoke walk exited 0 but wrote no smoke-result.json.' }
 $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
 if (-not $result.ok) { throw 'smoke-result.json does not report ok.' }
-foreach ($name in @('main.png', 'main-all.png', 'backdrop.png', 'settings.png', 'general.png', 'welcome.png', 'about.png', 'taskbar-tray.png', 'feedback-confirmation.png', 'feedback-countdown.png', 'feedback-problem.png', 'keyboard-lock-progress.png', 'tray/attention-dark-16.png')) {
+foreach ($name in @('main.png', 'main-all.png', 'backdrop.png', 'settings.png', 'general.png', 'welcome.png', 'about.png', 'taskbar-tray.png', 'feedback-confirmation.png', 'feedback-countdown.png', 'feedback-problem.png', 'keyboard-lock-progress.png', 'tray/attention-dark-16.png', 'feedback-consent.png', 'settings-links.png')) {
     if (-not (Test-Path -LiteralPath (Join-Path $shots $name))) { throw "Missing screenshot: $name" }
 }
 foreach ($theme in @('Dark', 'Light', 'Contrast')) {
     $count = @(Get-ChildItem -LiteralPath (Join-Path $shots $theme) -Filter *.png -ErrorAction SilentlyContinue).Count
     if ($count -lt 9) { throw "Expected at least 9 screenshots for the $theme theme, found $count" }
-    foreach ($name in @('feedback-confirmation.png', 'feedback-countdown.png', 'feedback-problem.png', 'keyboard-lock.png', 'tray-menu.png', 'settings-scenes.png', 'settings-recovery.png')) {
+    foreach ($name in @('feedback-confirmation.png', 'feedback-countdown.png', 'feedback-problem.png', 'feedback-consent.png', 'feedback-consent-waiting.png', 'keyboard-lock.png', 'tray-menu.png', 'settings-scenes.png', 'settings-recovery.png')) {
         if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $shots $theme) $name))) { throw "Missing $theme screenshot: $name" }
     }
 }
-"PASS UI smoke walk: $($result.switches) switches; link guard on the real keyboard lock: $($result.linkGuard); tray menu keyboard: $($result.trayMenuKeyboard); kept apps: $($result.keptApps)"
+"PASS UI smoke walk: $($result.switches) switches; link guard on the real keyboard lock: $($result.linkGuard); tray menu keyboard: $($result.trayMenuKeyboard); consent card keyboard: $($result.consentKeyboard); kept apps: $($result.keptApps)"
 "Evidence: $Output"

@@ -244,6 +244,7 @@ public sealed class DesktopApp : Application
             var now = DateTimeOffset.UtcNow; var journal = Coordinator.Journal;
             var due = journal.Entries.Where(e => e.Deadline <= now && e.Error == null).Select(e => e.Switch).Distinct().ToList();
             string? ending = journal.Recording && journal.RecordingEnd <= now ? Coordinator.RunningSceneName : null;
+            ExpireLink();
             string? err = Coordinator.Tick(now); if (err != null) Say(NoticeKind.Error, err);
             if (ending != null && !journal.Recording) Confirm(Confirmations.SceneStopped(ending, timeLimit: true));
             else if (due.Count > 0) Confirm(Confirmations.TimerEnded([.. due.Where(id => !Coordinator.Owns(id))]));
@@ -282,6 +283,12 @@ public sealed class DesktopApp : Application
         static Task Pause() => Task.Delay(60);
         Directory.CreateDirectory(output);
         var keyboard = resources.OfType<KeyboardLockAdapter>().Single();
+        // The steps written before 0.6.0 open links and expect them to run at once, which is now the "allow
+        // without asking" mode. Asking, which is the default, has its own steps below. The walk opens more
+        // links in a few seconds than a person could, so it starts each group of them with the count at zero.
+        Expect(Preferences.LinkMode == LinkModes.Ask && LinkMode == LinkModes.Ask && Preferences.LinkAllowed.Count == 0, "a fresh installation asks before a link changes anything");
+        Preferences.LinkMode = LinkModes.Allow;
+        void FreshLinks() => links = new LinkGate();
         // On-screen feedback: null when a window is shown the way feedback must be, otherwise what is wrong with it.
         // It may never become the active window, must stay on top, and belongs on the display the pointer is on.
         string? Feedback(Window? w, bool corner = false)
@@ -383,6 +390,7 @@ public sealed class DesktopApp : Application
         Expect(Flyout.RecordCard is { Title: "Record scene", Button: "Start" } && Flyout.Status == "All clear" && Flyout.CanPickScene, "and the card goes back");
         using (var started = JsonDocument.Parse(Execute(["--command", "recording-start", "--minutes", "5"])))
             Expect(started.RootElement.GetProperty("recording").GetBoolean() && started.RootElement.GetProperty("end").ValueKind == JsonValueKind.String && Coordinator.Journal.RunningScene == "record" && Coordinator.Journal.Entries.All(e => e.Owner == "recording"), "recording-start still starts Recording Mode, as the Record scene, with its time limit");
+        FreshLinks();
         using (var sceneStopped = JsonDocument.Parse(Execute(["--uri", "poise://scene-stop"])))
             Expect(sceneStopped.RootElement.GetProperty("ok").GetBoolean() && !Coordinator.Journal.Recording && Coordinator.Journal.Entries.Count == 0, "a link's scene-stop stops it");
         Hud.EndConfirmation(); Flyout.Refresh(); DismissNotice();
@@ -424,6 +432,7 @@ public sealed class DesktopApp : Application
             Expect(lockWindow is { FilledDots: 0 } && Coordinator.Read("keyboardLock").Value?.On == true, "another key starts the count again and stays locked");
             foreach (string link in new[] { "poise://restore", "poise://recording-stop", "poise://scene-stop", "poise://off/keyboardLock", "poise://toggle/keyboardLock" })
             {
+                FreshLinks();
                 // As if a scene had locked it, so that stopping the scene is asked to undo it.
                 if (link == "poise://recording-stop") Coordinator.Pending("keyboardLock")!.Owner = "recording";
                 if (link == "poise://scene-stop") Coordinator.Pending("keyboardLock")!.Owner = "scene:present";
@@ -486,7 +495,7 @@ public sealed class DesktopApp : Application
         Inspect.Capture(Hud.Confirmation!, Path.Combine(output, "feedback-confirmation.png"));
         Toggle("keepAwake", "Ctrl+Alt+K"); await Pause();
         Expect(Coordinator.Read("keepAwake").Value?.On == false && Hud.Confirmation is { } off && off.PillTitle.Text == "Keep Awake off" && off.PillDetail.Text == "Ctrl+Alt+K to turn it on", "and turning it off replaces the confirmation that was showing");
-        Hud.EndConfirmation();
+        Hud.EndConfirmation(); FreshLinks();
         using (var linked = JsonDocument.Parse(Execute(["--uri", "poise://on/keepAwake?minutes=5"])))
             Expect(linked.RootElement.GetProperty("ok").GetBoolean() && Hud.Confirmation is { } byLink && byLink.PillTitle.Text == "Keep Awake on" && byLink.PillDetail.Text == "Requested by a link.", "a change a link made is confirmed, and says it came from a link");
         Hud.EndConfirmation();
@@ -499,6 +508,93 @@ public sealed class DesktopApp : Application
         Expect(Coordinator.Read("keepAwake").Value?.On == true && Hud.Confirmation == null, "with confirmations off, a shortcut still works and nothing is shown");
         Toggle("keepAwake"); Preferences.Confirmations = true;
         Expect(Coordinator.Journal.Entries.Count == 0, "the feedback checks leave nothing pending");
+        // --- Link consent (S2) ---
+        // In the default mode a link that would change something is asked about first, on a card that never
+        // takes focus and whose Allow cannot be pressed at once.
+        JsonElement Open(string link) { using var reply = JsonDocument.Parse(Execute(["--uri", link])); return reply.RootElement.Clone(); }
+        bool Asked(JsonElement reply) => reply.TryGetProperty("consent", out var c) && c.GetString() == "asked";
+        Task AllowDelay() => Task.Delay(LinkGate.AllowDelay + TimeSpan.FromMilliseconds(400));
+        Preferences.LinkMode = LinkModes.Ask; FreshLinks(); DismissNotice(); hud?.DismissProblem(); Flyout.Hide(); await Pause();
+        foreach (string readOnly in new[] { "poise://status", "poise://list", "poise://scenes" })
+            Expect(Open(readOnly).GetProperty("ok").GetBoolean() && Hud.ConsentCard == null, readOnly + " runs without asking");
+        nint beforeConsent = Native.GetForegroundWindow(); string toastBefore = LastToast;
+        var asked = Open("poise://on/keepAwake?minutes=5"); await Pause();
+        Expect(Asked(asked) && asked.GetProperty("ok").GetBoolean() && Coordinator.Read("keepAwake").Value?.On == false && Coordinator.Journal.Entries.Count == 0, "a link that would change something changes nothing until it is allowed");
+        Expect(Hud.ConsentCard is { } ask1 && ask1.ConsentTitle.Text == "A link wants to keep this PC awake" && ask1.ConsentDetail.Text == "It turns off by itself after 5 min. You can undo it with Restore in Poise." && ask1.ConsentSource.Text == LinkText.Source && (ask1.ConsentAllow.Content as string) == "Allow once" && (ask1.ConsentRefuse.Content as string) == "Don't allow" && (ask1.ConsentAlways.Content as string) == "Always allow this action" && ask1.ConsentAlways.IsChecked == false && ask1.ConsentKeys.Text == "To answer from the keyboard, press Ctrl+Alt+L.", "the card names the action in plain words, with Allow once, Don't allow and Always allow this action: " + Hud.ConsentCard?.ConsentTitle.Text + " / " + Hud.ConsentCard?.ConsentDetail.Text);
+        Expect(Feedback(Hud.ConsentCard) == null && Native.GetForegroundWindow() == beforeConsent && !Hud.ConsentCard!.IsActive && Hud.ConsentCard.NoActivate && !Hud.ConsentCard.ClickThrough && Hud.LastAnnounced.StartsWith("A link wants to keep this PC awake"), "the card takes no focus, stays on top on the pointer's display, and is announced: " + Feedback(Hud.ConsentCard));
+        Expect(!Hud.ConsentCard.ConsentAllow.IsEnabled && !Hud.ConsentCard.ConsentAllow.IsDefault && !Hud.ConsentCard.ConsentRefuse.IsDefault && !Hud.ConsentCard.ConsentRefuse.IsCancel && !Hud.ConsentCard.IsKeyboardFocusWithin, "Allow is not available at first, there is no default button, and the keyboard is not on the card");
+        Hud.PressConsent(true); AnswerLink(true, false); await Pause();
+        Expect(Hud.ConsentCard != null && links.Pending != null && Coordinator.Read("keepAwake").Value?.On == false, "an Allow that comes before the delay has passed is ignored, and the question stays");
+        Expect(!Open("poise://on/spotlight").GetProperty("ok").GetBoolean() && LastLinkRefusal == LinkText.Busy && Hud.ConsentCard!.ConsentTitle.Text == "A link wants to keep this PC awake", "a second link that needs asking is refused while the first waits; questions do not pile up");
+        DismissNotice(); hud?.DismissProblem();
+        await AllowDelay();
+        Expect(Hud.ConsentCard!.ConsentAllow.IsEnabled, "after a moment Allow can be pressed");
+        Inspect.Capture(Hud.ConsentCard, Path.Combine(output, "feedback-consent.png"));
+        Hud.PressConsent(true); await Pause();
+        Expect(Hud.ConsentCard == null && links.Pending == null && Coordinator.Read("keepAwake").Value?.On == true && Coordinator.Pending("keepAwake")?.Deadline != null && Preferences.LinkAllowed.Count == 0 && LastConfirmation is { Title: "Keep Awake on", Detail: "Requested by a link." }, "Allow once runs exactly what was asked, confirms it, and remembers nothing");
+        Hud.EndConfirmation(); FreshLinks();
+        var askedOff = Open("poise://toggle/keepAwake"); await Pause();
+        Expect(Asked(askedOff) && Hud.ConsentCard is { } ask2 && ask2.ConsentTitle.Text == "A link wants to let this PC sleep again" && ask2.ConsentDetail.Text == "You can turn it on again in Poise.", "a toggle is asked about as what it would do now: " + Hud.ConsentCard?.ConsentTitle.Text);
+        Hud.PressConsent(false); await Pause();
+        Expect(Hud.ConsentCard == null && links.Pending == null && Coordinator.Read("keepAwake").Value?.On == true && LastLinkRefusal == LinkText.Refused, "Don't allow is taken at once and nothing changes");
+        // Always allow this action: remembered, saved, used the next time, listed in Settings, and removable there.
+        Open("poise://off/keepAwake"); await AllowDelay(); Hud.PressConsent(true, always: true); await Pause();
+        Expect(Hud.ConsentCard == null && Coordinator.Read("keepAwake").Value?.On == false && Preferences.LinkAllowed.SequenceEqual(["off/keepAwake"]) && Schema.LoadPreferences(Store, out _).LinkAllowed.SequenceEqual(["off/keepAwake"]), "Always allow this action runs it and saves the allowance");
+        Hud.EndConfirmation(); FreshLinks();
+        Expect(Coordinator.Set("keepAwake", true) == null && Open("poise://off/keepAwake").GetProperty("ok").GetBoolean() && Hud.ConsentCard == null && Coordinator.Read("keepAwake").Value?.On == false, "the next link for that action runs without asking");
+        Hud.EndConfirmation();
+        Expect(Asked(Open("poise://on/keepAwake")) && Hud.ConsentCard != null, "and a link for any other action still asks");
+        ExpireLink(DateTimeOffset.UtcNow + LinkGate.Timeout + TimeSpan.FromSeconds(1)); await Pause();
+        Expect(Hud.ConsentCard == null && links.Pending == null && Coordinator.Read("keepAwake").Value?.On == false && LastLinkRefusal == LinkText.Unanswered, "a question nobody answers goes away as a no");
+        OpenSettings("Links and automation"); await Task.Delay(200); var linkView = Settings!.View;
+        Expect(linkView is { LinksAsk: true, LinksAllow: false, LinksOff: false, CanChangeLinks: true, LinksNote: "", HasLinkAllowed: true } && linkView.LinkAllowed.Single().Name == "Let this PC sleep again" && Settings.HasButton("Stop always allowing: Let this PC sleep again") && Inspect.Visuals(Settings).OfType<System.Windows.Controls.RadioButton>().Where(r => r.IsVisible).Select(System.Windows.Automation.AutomationProperties.GetName).SequenceEqual(["Ask before a link changes anything", "Allow without asking", "Turn links off"]), "Settings shows the three modes with ask chosen, and what is always allowed");
+        Settings.CaptureAll(Path.Combine(output, "settings-links.png"));
+        linkView.LinkAllowed.Single().Remove.Execute(null); await Pause();
+        Expect(!linkView.HasLinkAllowed && Preferences.LinkAllowed.Count == 0 && Schema.LoadPreferences(Store, out _).LinkAllowed.Count == 0 && !Settings.HasButton("Stop always allowing: Let this PC sleep again"), "removing an allowance means being asked again");
+        FreshLinks(); Expect(Coordinator.Set("keepAwake", true) == null && Asked(Open("poise://off/keepAwake")) && Coordinator.Read("keepAwake").Value?.On == true, "and it is");
+        Hud.PressConsent(false); Expect(Coordinator.Set("keepAwake", false) == null, "put back");
+        // A scene is named, with what it turns on. From a link it never locks the keyboard, in any mode (S1).
+        var presentScene = Preferences.FindScene("present")!; var presentSwitches = presentScene.Switches.ToList();
+        presentScene.Switches = ["keepAwake", "keyboardLock"]; FreshLinks();
+        Expect(Asked(Open("poise://scene-start/Present?minutes=30")) && Hud.ConsentCard is { } ask3 && ask3.ConsentTitle.Text == "A link wants to start the Present scene" && ask3.ConsentDetail.Text == "It turns on keep awake. It stops by itself after 30 min. Lock Keyboard is left out: a link can never lock the keyboard." && !Coordinator.Journal.Recording, "a scene is asked about by name, with what it turns on and what a link leaves out: " + Hud.ConsentCard?.ConsentDetail.Text);
+        await AllowDelay(); Hud.PressConsent(true); await Pause();
+        Expect(Coordinator.Journal.RunningScene == "present" && Coordinator.Read("keepAwake").Value?.On == true && Coordinator.Read("keyboardLock").Value?.On == false && !Coordinator.Owns("keyboardLock") && Coordinator.Journal.RecordingEnd != null, "allowed, the scene starts with its time limit and without locking the keyboard");
+        Coordinator.TakeNote(); Hud.EndConfirmation(); FreshLinks();
+        Expect(Asked(Open("poise://scene-stop")) && Hud.ConsentCard!.ConsentTitle.Text == "A link wants to stop the Present scene", "stopping it is asked about too");
+        await AllowDelay(); Hud.PressConsent(true); await Pause();
+        Expect(!Coordinator.Journal.Recording && Coordinator.Journal.Entries.Count == 0, "and allowed, it stops");
+        Hud.EndConfirmation();
+        // The modes, chosen in Settings and saved. Allow runs without a card; off ignores links without a word.
+        linkView.LinksAllow = true; FreshLinks();
+        Expect(Preferences.LinkMode == "Allow" && Schema.LoadPreferences(Store, out _).LinkMode == "Allow" && linkView is { LinksAllow: true, LinksAsk: false } && !linkView.MessageIsProblem, "Allow without asking is saved as it is chosen");
+        Expect(Open("poise://scene-start/present").GetProperty("ok").GetBoolean() && Hud.ConsentCard == null && Coordinator.Journal.RunningScene == "present" && Coordinator.Read("keyboardLock").Value?.On == false, "with allow, the link runs at once, and a scene still does not lock the keyboard");
+        Expect(Open("poise://scene-stop").GetProperty("ok").GetBoolean() && !Coordinator.Journal.Recording && Coordinator.Journal.Entries.Count == 0, "and stops");
+        FreshLinks();
+        foreach (string never in new[] { "poise://off/microphone", "poise://on/keyboardLock", "poise://quit", "poise://forget/keepAwake" })
+            Expect(!Open(never).GetProperty("ok").GetBoolean() && Hud.ConsentCard == null, never + " is refused with links allowed without asking");
+        Hud.EndConfirmation(); DismissNotice(); hud?.DismissProblem(); presentScene.Switches = presentSwitches; Coordinator.TakeNote();
+        linkView.LinksOff = true; FreshLinks(); string toastOff = LastToast;
+        Expect(Schema.LoadPreferences(Store, out _).LinkMode == "Off" && !Open("poise://on/keepAwake").GetProperty("ok").GetBoolean() && !Open("poise://status").GetProperty("ok").GetBoolean() && Hud.ConsentCard == null && Hud.ProblemCard == null && LastToast == toastOff && LastLinkRefusal == LinkText.TurnedOff && Coordinator.Read("keepAwake").Value?.On == false, "with links off every link is ignored, and nothing is shown");
+        using (var byCommand = JsonDocument.Parse(Execute(["--command", "status"]))) Expect(byCommand.RootElement.GetProperty("ok").GetBoolean(), "the command line keeps working with links off");
+        linkView.LinksAsk = true; Expect(Schema.LoadPreferences(Store, out _).LinkMode == "Ask", "and back to asking");
+        // More links than a person opens are refused without being looked at.
+        FreshLinks(); int listened = 0; for (int i = 0; i < 12; i++) if (Open("poise://status").GetProperty("ok").GetBoolean()) listened++;
+        Expect(listened == LinkGate.MaxInWindow && LastLinkRefusal == LinkText.TooMany, $"a flood of links is cut off after {LinkGate.MaxInWindow} ({listened} were listened to)");
+        // The keyboard reaches the card only when the user sends it there, and lands on Don't allow.
+        FreshLinks(); Expect(Asked(Open("poise://on/keepAwake")), "a question to answer from the keyboard"); await Pause();
+        string consentKeys;
+        if (Hud.FocusConsent() && Hud.ConsentCard is { IsActive: true } focusedCard)
+        {
+            await Pause();
+            Expect(ReferenceEquals(System.Windows.Input.Keyboard.FocusedElement, focusedCard.ConsentRefuse), "sent to the card, the keyboard is on Don't allow");
+            focusedCard.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(focusedCard)!, 0, System.Windows.Input.Key.Escape) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent }); await Pause();
+            Expect(Hud.ConsentCard == null && Coordinator.Read("keepAwake").Value?.On == false && LastLinkRefusal == LinkText.Refused, "Esc there is a no");
+            consentKeys = "exercised";
+        }
+        else { consentKeys = "not exercised: the card could not be activated in this session"; Hud.PressConsent(false); }
+        Log.Write("consent card keyboard: " + consentKeys);
+        Expect(Hud.ConsentCard == null && links.Pending == null && Coordinator.Journal.Entries.Count == 0 && Preferences.LinkMode == LinkModes.Ask, "the consent checks leave nothing pending and links asking");
+        Settings.ShowPage("General"); Preferences.LinkMode = LinkModes.Allow; FreshLinks(); DismissNotice(); hud?.DismissProblem(); Hud.EndConfirmation();
         Flyout.ShowAtTray(); await Pause();
         // Window chrome. First with the system backdrop allowed, to see what this Windows grants; then solid, for
         // the screenshots, which WPF renders and which cannot include what the Desktop Window Manager draws.
@@ -712,6 +808,12 @@ public sealed class DesktopApp : Application
             Inspect.Capture(Hud.CountdownCard!, Path.Combine(output, theme, "feedback-countdown.png")); themeProblems.AddRange(Inspect.All(Hud.CountdownCard!, $"countdown, {theme}", out int countControls)); controls += countControls;
             Expect(countControls == 1, "the countdown has one control, Cancel");
             Hud.EndCountdown();
+            Hud.Consent(new LinkAsk("scene-start/present", "A link wants to start the Present scene", "It turns on hide desktop icons, pointer spotlight, keep awake, mute alert sounds and mute microphone. It stops by itself after 45 min.", []), true, "Ctrl+Alt+L", TimeSpan.FromMilliseconds(40), (_, _) => { }); await Task.Delay(160);
+            Inspect.Capture(Hud.ConsentCard!, Path.Combine(output, theme, "feedback-consent.png")); themeProblems.AddRange(Inspect.All(Hud.ConsentCard!, $"consent card, {theme}", out int consentControls)); controls += consentControls;
+            Expect(consentControls == 3 && Hud.ConsentCard!.ConsentAllow.IsEnabled, "the consent card has three controls: Always allow this action, Don't allow and Allow once");
+            Hud.Consent(new LinkAsk("on/microphone", "A link wants to mute the microphone", "You can undo it with Restore in Poise.", []), false, null, TimeSpan.FromSeconds(30), (_, _) => { }); await Task.Delay(120);
+            Inspect.Capture(Hud.ConsentCard!, Path.Combine(output, theme, "feedback-consent-waiting.png")); themeProblems.AddRange(Inspect.All(Hud.ConsentCard!, $"consent card before Allow is available, {theme}", out _));
+            Hud.EndConsent();
             Hud.Problem("Hide Taskbar could not be restored", "Hide Taskbar: The Windows taskbar is unavailable in this desktop session. Poise will try again in a minute.", () => { }, () => { }, null); await Task.Delay(120);
             Inspect.Capture(Hud.ProblemCard!, Path.Combine(output, theme, "feedback-problem.png")); themeProblems.AddRange(Inspect.All(Hud.ProblemCard!, $"problem card, {theme}", out int cardControls)); controls += cardControls;
             Expect(cardControls == 3, "a card that waits has three controls: Retry now, Details and Dismiss");
@@ -890,7 +992,7 @@ public sealed class DesktopApp : Application
         foreach (string id in states.Ids) Expect(states.Get(id) is { } cached && cached == Coordinator.Read(id), $"the background pass cached the current state of {id}");
         Expect(states.Ids.Count() >= 6 && !states.Covers("keyboardLock") && !states.Covers("keepAwake"), "slow switches are cached and Poise-owned ones are read live");
         if (failing) return;
-        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count(), chrome, controls, runningApps = running, keptApps = keptCheck, trayMenuKeyboard = menuKeys, displays = displays.Count, plainErrors = plain }); Quit();
+        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count(), chrome, controls, runningApps = running, keptApps = keptCheck, trayMenuKeyboard = menuKeys, consentKeyboard = consentKeys, displays = displays.Count, plainErrors = plain }); Quit();
     }
     void Unhandled(Exception ex)
     {
@@ -1155,25 +1257,86 @@ public sealed class DesktopApp : Application
         {
             handled = true; string keys = Preferences.Hotkeys.GetValueOrDefault(id, "");
             // A scene's shortcut is saved under the scene's owner name ("recording" for Record).
-            if (Scene.IsOwner(id)) ToggleScene(Scene.IdOf(id), keys); else if (id == "panel") Flyout.ShowAtTray(); else Toggle(id, keys);
+            if (Scene.IsOwner(id)) ToggleScene(Scene.IdOf(id), keys); else if (id == "panel") { if (hud?.FocusConsent() != true) Flyout.ShowAtTray(); } else Toggle(id, keys);
         }
         return 0;
     }
+    // --- Links (S2) ---
+    // Every poise:// link comes through Execute. It is counted, parsed and checked against what a link may
+    // never do, and then the gate decides: run it, ask first, or refuse. See LinkGate and LinkConsent.
+    LinkGate links = new();
+    internal LinkGate Links => links;
+    // What an administrator has restricted. Read once at startup (ReadPolicy); the smoke walk sets it directly.
+    public PolicySettings Policy => Coordinator.Policy;
+    public string LinkMode => Policy.EffectiveLinkMode(Preferences);
+    // For the smoke walk: what was last said about a link that was not run.
+    internal string LastLinkRefusal { get; private set; } = "";
+    void AskAboutLink(LinkAsk ask)
+    {
+        // An allowance is a setting, so it is not offered where settings are managed.
+        bool canRemember = !Policy.LockSettings && !Policy.LinksManaged;
+        Hud.Consent(ask, canRemember, Preferences.Hotkeys.GetValueOrDefault("panel"), LinkGate.AllowDelay, AnswerLink);
+    }
+    void AnswerLink(bool allow, bool always)
+    {
+        switch (links.Answer(allow, DateTimeOffset.UtcNow, out var ask))
+        {
+            case LinkAnswer.TooSoon: return;
+            case LinkAnswer.Nothing: hud?.EndConsent(); return;
+            case LinkAnswer.Refused: hud?.EndConsent(); LastLinkRefusal = LinkText.Refused; Log.Write($"a poise:// link was not allowed ({ask!.Key}): {LinkText.Refused}"); return;
+            case LinkAnswer.Allowed:
+                hud?.EndConsent();
+                if (closing) return;
+                if (always && !Policy.LockSettings && !Policy.LinksManaged) { Preferences.AllowLink(ask!.Key); SavePreferences(); Settings?.View.RefreshLinks(); }
+                Log.Write($"a poise:// link was allowed{(always ? " for good" : " once")}: {ask!.Key}");
+                Run(ask.Args, fromLink: true);
+                return;
+        }
+    }
+    // A question nobody answered is a no. Called once a second.
+    void ExpireLink(DateTimeOffset? at = null)
+    {
+        if (links.Expire(at ?? DateTimeOffset.UtcNow) is not { } expired) return;
+        hud?.EndConsent(); LastLinkRefusal = LinkText.Unanswered; Log.Write($"a poise:// link was not allowed ({expired.Key}): {LinkText.Unanswered}");
+    }
     public string Execute(string[] args)
     {
-        bool fromLink = false;
+        if (!Commands.IsUriLaunch(args, out string? refused)) return Run(args, fromLink: false);
         try
         {
             if (closing) throw new InvalidOperationException("Poise is restoring changes and quitting. Try again after it restarts.");
-            if (Commands.IsUriLaunch(args, out string? refused))
+            var now = DateTimeOffset.UtcNow;
+            // Counted before anything else, so a flood of links is cheap to refuse. With links off, they are
+            // ignored without a word on screen: a page must not be able to make Poise say anything.
+            string mode = LinkMode; bool listened = links.Count(now);
+            if (mode == LinkModes.Off || !listened)
             {
-                fromLink = true;
-                if (refused != null) throw new ArgumentException(refused);
-                var parsed = Commands.FromUri(args[1]);
-                if (!parsed.Ok) throw new ArgumentException(parsed.Error!.Message);
-                args = parsed.Value!;
+                LastLinkRefusal = mode == LinkModes.Off ? Policy.LinksManaged ? LinkText.TurnedOffByPolicy : LinkText.TurnedOff : LinkText.TooMany;
+                Log.Write("a poise:// link was ignored: " + LastLinkRefusal);
+                return JsonSerializer.Serialize(new { ok = false, error = LastLinkRefusal });
             }
+            if (refused != null) throw new ArgumentException(refused);
+            var parsed = Commands.FromUri(args[1]);
+            if (!parsed.Ok) throw new ArgumentException(parsed.Error!.Message);
+            var (verdict, reason) = links.Admit(mode, LinkConsent.Describe(parsed.Value!, Coordinator), Preferences.LinkAllowed, now, canAsk: Watched, offByPolicy: Policy.LinksManaged);
+            if (verdict == LinkVerdict.Refuse) throw new ArgumentException(reason);
+            if (verdict == LinkVerdict.Ask) { AskAboutLink(links.Pending!); return JsonSerializer.Serialize(new { ok = true, consent = "asked", note = LinkText.Asked }); }
+            return Run(parsed.Value!, fromLink: true);
+        }
+        catch (Exception ex)
+        {
+            string refusal = "A poise:// link was refused: " + ex.Message; LastLinkRefusal = ex.Message; Log.Write(refusal); Say(NoticeKind.Error, refusal);
+            return JsonSerializer.Serialize(new { ok = false, error = ex.Message });
+        }
+    }
+    // Runs a command. fromLink: it came from a link that has been let through; S1's rules apply to everything it does.
+    string Run(string[] args, bool fromLink)
+    {
+        try
+        {
+            if (closing) throw new InvalidOperationException("Poise is restoring changes and quitting. Try again after it restarts.");
             string command = Arg(args, "--command") ?? "show"; int i = Array.IndexOf(args, "--command"); string? named = i >= 0 && i + 2 < args.Length ? args[i + 2] : null; string? id = Commands.ResolveSwitch(named);
+            if (!fromLink && Policy.CommandRefusal(command) is string managed) throw new InvalidOperationException(managed);
             string? error = null; bool listScenes = false, turnedOn = false;
             string? by = fromLink ? "Requested by a link." : null, wasRunning = Coordinator.RunningSceneName; int heldBefore = Coordinator.Journal.Entries.Select(e => e.Switch).Distinct().Count();
             static int? Limit(string[] a)
@@ -1196,13 +1359,13 @@ public sealed class DesktopApp : Application
                 case "show": Flyout.ShowAtTray(); break;
                 case "settings": OpenSettings(); break;
                 // Recording Mode is the Record scene: these two commands, and "recording" in the reply, are about it.
-                case "recording-start": error = Coordinator.StartRecording(Limit(args)); break;
+                case "recording-start": error = Coordinator.StartRecording(Limit(args), fromLink); break;
                 // From a link, these leave the microphone muted and the keyboard locked.
                 case "recording-stop": error = Coordinator.StopRecording(fromLink); break;
                 case "scene-start":
                     if (string.IsNullOrEmpty(named) || named.StartsWith('-')) throw new ArgumentException("Name the scene to start. Scenes: " + string.Join(", ", Preferences.AllScenes().Select(x => x.Name)) + ".");
                     int? minutes = Limit(args);
-                    error = Preferences.FindScene(named) is { } scene ? Coordinator.StartScene(scene.Id, minutes) : $"Poise has no scene called '{named}'. Scenes: {string.Join(", ", Preferences.AllScenes().Select(x => x.Name))}.";
+                    error = Preferences.FindScene(named) is { } scene ? Coordinator.StartScene(scene.Id, minutes, fromLink) : $"Poise has no scene called '{named}'. Scenes: {string.Join(", ", Preferences.AllScenes().Select(x => x.Name))}.";
                     break;
                 case "scene-stop": error = Coordinator.StopScene(fromLink); break;
                 case "scenes": listScenes = true; break;

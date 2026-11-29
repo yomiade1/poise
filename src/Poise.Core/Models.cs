@@ -191,6 +191,14 @@ public sealed class Preferences
     public string BackdropDisplayName { get; set; } = "";
     public string SpotlightDisplay { get; set; } = "All";
     public string SpotlightDisplayName { get; set; } = "";
+    // What happens when a poise:// link would change something: "Ask" (the default, also for settings saved
+    // before 0.6.0, which have no such member), "Allow" without asking, or "Off". See LinkGate.
+    public string LinkMode { get; set; } = LinkModes.Ask;
+    // The actions the user chose "Always allow this action" for, by LinkAsk.Key.
+    public List<string> LinkAllowed { get; set; } = [];
+    public const int MaxLinkAllowed = 64;
+    public void AllowLink(string key) { if (string.IsNullOrWhiteSpace(key) || LinkAllowed.Contains(key)) return; LinkAllowed.Add(key); if (LinkAllowed.Count > MaxLinkAllowed) LinkAllowed.RemoveRange(0, LinkAllowed.Count - MaxLinkAllowed); }
+    public bool ForgetLink(string key) => LinkAllowed.Remove(key);
     public static readonly string[] DisplayTargets = ["All", "Primary", "Pointer", "Chosen"];
     // "Tiles" was a third layout until 0.5.0. A file that still says it loads as List (Normalize, below).
     public static readonly string[] Layouts = ["List", "Compact"], Themes = ["System", "Light", "Dark"], Looks = ["Color", "Gradient", "Mesh", "Picture", "Wallpaper"],
@@ -266,7 +274,8 @@ public sealed class Preferences
     {
         var scene = AllScenes().FirstOrDefault(s => s.Id == id); if (scene == null) return "Poise has no such scene.";
         if (scene.IsBuiltIn) return $"{scene.Name} is built in and cannot be deleted. You can reset it instead.";
-        Scenes.Remove(scene); Hotkeys.Remove(scene.Owner); if (CurrentScene == id) CurrentScene = Scene.RecordId; return null;
+        Scenes.Remove(scene); Hotkeys.Remove(scene.Owner); if (CurrentScene == id) CurrentScene = Scene.RecordId;
+        LinkAllowed.RemoveAll(key => key.StartsWith($"scene-start/{id}=", StringComparison.Ordinal)); return null;
     }
     // Puts a built-in scene back to what it turns on when Poise is first installed. Its shortcut is not touched.
     public string? ResetScene(string id)
@@ -303,6 +312,7 @@ public sealed class Preferences
         Recording.RemoveAll(string.IsNullOrEmpty); Order.RemoveAll(string.IsNullOrEmpty); KeptApps.RemoveAll(string.IsNullOrEmpty);
         Scenes ??= d.Scenes; AppNames ??= []; foreach (string key in AppNames.Where(n => string.IsNullOrWhiteSpace(n.Value)).Select(n => n.Key).ToArray()) AppNames.Remove(key);
         BackdropDisplay ??= d.BackdropDisplay; BackdropDisplayName ??= ""; SpotlightDisplay ??= d.SpotlightDisplay; SpotlightDisplayName ??= "";
+        LinkMode = LinkModes.Parse(LinkMode) ?? d.LinkMode; LinkAllowed ??= []; LinkAllowed.RemoveAll(string.IsNullOrWhiteSpace); LinkAllowed = [.. LinkAllowed.Distinct().Take(MaxLinkAllowed)];
         RenameIdentifiers();
         NormalizeScenes();
         if (CurrentScene is null || AllScenes().All(s => s.Id != CurrentScene)) CurrentScene = Scene.RecordId;

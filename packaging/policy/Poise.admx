@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Group Policy template for Poise. Copy Poise.admx to %SystemRoot%\PolicyDefinitions (or the domain's central
+     store) and en-US\Poise.adml to its en-US folder. Every policy can be set for the computer or for the user;
+     the computer's value wins. See docs/POLICY.md. A test keeps this file in step with PolicySettings.Values. -->
+<policyDefinitions xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <policyNamespaces>
+    <target prefix="poise" namespace="Poise.Policies" />
+    <using prefix="windows" namespace="Microsoft.Policies.Windows" />
+  </policyNamespaces>
+  <resources minRequiredRevision="1.0" />
+  <categories>
+    <category name="Poise" displayName="$(string.Poise)" explainText="$(string.Poise_Explain)" />
+  </categories>
+  <policies>
+    <policy name="DisableLinks" class="Both" displayName="$(string.DisableLinks)" explainText="$(string.DisableLinks_Explain)" key="Software\Policies\Poise" valueName="DisableLinks">
+      <parentCategory ref="Poise" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0_NOSERVER" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="LinkMode" class="Both" displayName="$(string.LinkMode)" explainText="$(string.LinkMode_Explain)" key="Software\Policies\Poise" presentation="$(presentation.LinkMode)">
+      <parentCategory ref="Poise" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0_NOSERVER" />
+      <elements>
+        <enum id="LinkMode" valueName="LinkMode" required="true">
+          <item displayName="$(string.LinkMode_Ask)"><value><string>Ask</string></value></item>
+          <item displayName="$(string.LinkMode_Allow)"><value><string>Allow</string></value></item>
+          <item displayName="$(string.LinkMode_Off)"><value><string>Off</string></value></item>
+        </enum>
+      </elements>
+    </policy>
+    <policy name="DisableKeyboardLock" class="Both" displayName="$(string.DisableKeyboardLock)" explainText="$(string.DisableKeyboardLock_Explain)" key="Software\Policies\Poise" valueName="DisableKeyboardLock">
+      <parentCategory ref="Poise" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0_NOSERVER" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableAutomation" class="Both" displayName="$(string.DisableAutomation)" explainText="$(string.DisableAutomation_Explain)" key="Software\Policies\Poise" valueName="DisableAutomation">
+      <parentCategory ref="Poise" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0_NOSERVER" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableResolutionChange" class="Both" displayName="$(string.DisableResolutionChange)" explainText="$(string.DisableResolutionChange_Explain)" key="Software\Policies\Poise" valueName="DisableResolutionChange">
+      <parentCategory ref="Poise" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0_NOSERVER" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="LockSettings" class="Both" displayName="$(string.LockSettings)" explainText="$(string.LockSettings_Explain)" key="Software\Policies\Poise" valueName="LockSettings">
+      <parentCategory ref="Poise" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0_NOSERVER" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+    <policy name="DisableUpdateCheck" class="Both" displayName="$(string.DisableUpdateCheck)" explainText="$(string.DisableUpdateCheck_Explain)" key="Software\Policies\Poise" valueName="DisableUpdateCheck">
+      <parentCategory ref="Poise" />
+      <supportedOn ref="windows:SUPPORTED_Windows_10_0_NOSERVER" />
+      <enabledValue><decimal value="1" /></enabledValue>
+      <disabledValue><decimal value="0" /></disabledValue>
+    </policy>
+  </policies>
+</policyDefinitions>

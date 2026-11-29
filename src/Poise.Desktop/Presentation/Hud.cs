@@ -14,7 +14,7 @@ namespace Poise;
 // windows with buttons. All are topmost, stay out of Alt+Tab and never become the active window.
 public partial class HudWindow : Window
 {
-    public enum Kind { Confirmation, Countdown, Problem }
+    public enum Kind { Confirmation, Countdown, Problem, Consent }
     public Kind What { get; }
     public HudWindow(Kind what)
     {
@@ -22,7 +22,7 @@ public partial class HudWindow : Window
         // A window with per-pixel transparency can be any shape and can pass clicks through. Only the
         // confirmation needs either, so only it pays for being layered.
         if (what == Kind.Confirmation) { AllowsTransparency = true; Background = Brushes.Transparent; }
-        (what switch { Kind.Confirmation => Pill, Kind.Countdown => Count, _ => Problem }).Visibility = Visibility.Visible;
+        (what switch { Kind.Confirmation => Pill, Kind.Countdown => Count, Kind.Consent => Consent, _ => Problem }).Visibility = Visibility.Visible;
         SourceInitialized += (_, _) => { Hud.NeverActive(this, clickThrough: what == Kind.Confirmation); if (what != Kind.Confirmation) Chrome.Refresh(this); };
     }
     internal FrameworkElement Body => Root;
@@ -33,10 +33,12 @@ public partial class HudWindow : Window
 // On-screen feedback for what happens while the flyout is closed. Owned by the UI thread.
 public sealed class Hud(DesktopApp app)
 {
-    HudWindow? pill, count, problem;
+    HudWindow? pill, count, problem, consent;
     readonly DispatcherTimer pillTimer = new() { Interval = TimeSpan.FromSeconds(2.8) }, problemTimer = new();
     bool wired;
     Action? cancelCountdown, retry, details;
+    Action<bool, bool>? answer;
+    readonly DispatcherTimer allowTimer = new();
     // The last thing said to assistive technology, for the smoke walk.
     internal static string LastAnnounced { get; private set; } = "";
     internal HudWindow? Confirmation => pill is { IsVisible: true } ? pill : null;
@@ -154,5 +156,57 @@ public sealed class Hud(DesktopApp app)
     public void DismissProblem() { problemTimer.Stop(); retry = null; details = null; Leave(problem); }
     internal void PressProblem(string which) { if (which == "retry") retry?.Invoke(); else if (which == "details") { var open = details; DismissProblem(); open?.Invoke(); } else DismissProblem(); }
     internal void PressCancel() => cancelCountdown?.Invoke();
-    public void Close() { pillTimer.Stop(); problemTimer.Stop(); foreach (var w in new[] { pill, count, problem }) w?.Close(); pill = count = problem = null; }
+
+    // A poise:// link asks to change something (S2). The card is shown like the others, without taking focus, so
+    // whatever the user was typing goes where it was going and cannot answer it. It has no default and no
+    // cancel button, and Allow is disabled until allowAfter has passed. answer is called with (allow, always).
+    // The keyboard reaches it only on purpose: FocusConsent, which the shortcut that opens Poise calls.
+    public void Consent(LinkAsk ask, bool canRemember, string? openShortcut, TimeSpan allowAfter, Action<bool, bool> answer)
+    {
+        Wire();
+        if (consent == null)
+        {
+            consent = new HudWindow(HudWindow.Kind.Consent);
+            consent.ConsentGlyph.Text = Glyphs.Link; consent.ConsentSource.Text = LinkText.Source;
+            consent.ConsentAlways.Content = LinkText.Always; consent.ConsentRefuse.Content = LinkText.Refuse; consent.ConsentAllow.Content = LinkText.AllowOnce;
+            AutomationProperties.SetName(consent, LinkText.CardName);
+            consent.ConsentRefuse.Click += (_, _) => this.answer?.Invoke(false, false);
+            consent.ConsentAllow.Click += (_, _) => this.answer?.Invoke(true, consent.ConsentAlways.IsChecked == true);
+            // Esc, once the user has moved the keyboard here, is a no. Enter does nothing unless a button has focus.
+            consent.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; this.answer?.Invoke(false, false); } };
+            allowTimer.Tick += (_, _) => { allowTimer.Stop(); if (consent is { IsVisible: true }) consent.ConsentAllow.IsEnabled = true; };
+        }
+        this.answer = answer;
+        consent.ConsentTitle.Text = ask.Title; consent.ConsentDetail.Text = ask.Detail;
+        consent.ConsentAlways.IsChecked = false; consent.ConsentAlways.Visibility = canRemember ? Visibility.Visible : Visibility.Collapsed;
+        consent.ConsentAllow.IsEnabled = false; allowTimer.Stop(); allowTimer.Interval = allowAfter; allowTimer.Start();
+        consent.ConsentKeys.Text = string.IsNullOrWhiteSpace(openShortcut) ? "" : LinkText.Keys(openShortcut); consent.ConsentKeys.Visibility = consent.ConsentKeys.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // The confirmation sits in the same place; a question matters more.
+        EndConfirmation();
+        // If the keyboard was moved here for an earlier question, the card goes back to never taking focus.
+        if (new WindowInteropHelper(consent).Handle is nint shown && shown != 0) Native.SetWindowLongPtr(shown, -20, Native.GetWindowLongPtr(shown, -20) | 0x08000000);
+        Place(consent); Arrive(consent);
+        Announce(consent.ConsentTitle, $"{ask.Title}. {ask.Detail} {LinkText.Source}", important: true);
+        Log.Write("asked on screen: " + ask.Title);
+    }
+    internal HudWindow? ConsentCard => consent is { IsVisible: true } ? consent : null;
+    public void EndConsent() { allowTimer.Stop(); answer = null; if (consent is { IsVisible: true }) { consent.Hide(); } }
+    // Moves the keyboard to the card, because the user asked to. Focus lands on Don't allow, never on Allow.
+    public bool FocusConsent()
+    {
+        if (consent is not { IsVisible: true }) return false;
+        nint handle = new WindowInteropHelper(consent).Handle;
+        Native.SetWindowLongPtr(handle, -20, (nint)((long)Native.GetWindowLongPtr(handle, -20) & ~0x08000000L));
+        consent.Activate(); consent.ConsentRefuse.Focus();
+        return true;
+    }
+    internal void PressConsent(bool allow, bool always = false)
+    {
+        if (consent is not { IsVisible: true }) return;
+        // As a click would: a disabled Allow does nothing.
+        if (allow && !consent.ConsentAllow.IsEnabled) return;
+        consent.ConsentAlways.IsChecked = always && consent.ConsentAlways.Visibility == Visibility.Visible;
+        answer?.Invoke(allow, consent.ConsentAlways.IsChecked == true);
+    }
+    public void Close() { pillTimer.Stop(); problemTimer.Stop(); allowTimer.Stop(); foreach (var w in new[] { pill, count, problem, consent }) w?.Close(); pill = count = problem = consent = null; }
 }

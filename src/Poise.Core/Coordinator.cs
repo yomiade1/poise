@@ -20,7 +20,12 @@ public sealed class Coordinator
         this.store = store; Preferences = preferences; this.adapters = adapters.ToDictionary(a => a.Id);
         Journal = Schema.LoadJournal(store);
     }
-    public Result<Snapshot> Read(string id) => adapters.TryGetValue(id, out var a) ? a.Read() : Result<Snapshot>.Fail(FailureKind.Unavailable, "Not available on this Windows build.");
+    // What an administrator has restricted (S4). Set once at startup; nothing here changes it.
+    public PolicySettings Policy { get; set; } = PolicySettings.None;
+    // A switch that policy has turned off reads as unavailable, with the reason, unless Poise is still holding a
+    // change for it, which must stay visible until it is restored.
+    public Result<Snapshot> Read(string id) => Policy.SwitchRefusal(id) is string refused && !Owns(id) ? Result<Snapshot>.Fail(FailureKind.Permission, refused) : Raw(id);
+    Result<Snapshot> Raw(string id) => adapters.TryGetValue(id, out var a) ? a.Read() : Result<Snapshot>.Fail(FailureKind.Unavailable, "Not available on this Windows build.");
     public void SavePreferences()
     {
         // Settings are not what lets Poise undo its changes, so a failed write is reported, not treated as fatal.
@@ -39,6 +44,9 @@ public sealed class Coordinator
         if (!adapters.TryGetValue(id, out var adapter)) return "Unknown switch.";
         bool guarded = fromLink && LinkGuarded.Contains(id);
         if (guarded && !on) return LinkRefusal;
+        if (on && fromLink && LinkConsent.NeverOn.Contains(id)) return "Links cannot lock the keyboard.";
+        // Policy refuses turning on, never turning off: what is already held can always be put back.
+        if (on && Policy.SwitchRefusal(id) is string refused) return refused;
         var deadline = until?.ToUniversalTime() ?? DeadlineFor(minutes);
         var existing = Journal.Entries.Where(e => e.Switch == id).ToArray();
         IMovingTarget? moved = null;
@@ -46,7 +54,7 @@ public sealed class Coordinator
         {
             bool sameWay = existing.All(e => e.Phase == "applied" && e.After.On == on);
             // For a switch whose target can move, "already on" is asked of what it points at now.
-            if (sameWay && (adapter is IMovingTarget ? Read(id).Value?.On == on : Read(id).Value == existing.Last().After))
+            if (sameWay && (adapter is IMovingTarget ? Raw(id).Value?.On == on : Raw(id).Value == existing.Last().After))
             {
                 // An explicit manual request takes ownership without losing the original restore state.
                 // A link must not do this to the microphone or keyboard lock: replacing the timer would end the change early.
@@ -187,8 +195,10 @@ public sealed class Coordinator
     // The running scene's name, also when settings no longer list it (deleted in another version, say).
     public string? RunningSceneName => Journal.RunningScene is string id ? RunningScene?.Name ?? Scene.BuiltInName(id) ?? id : null;
     // What a scene would change if it were started now: each of its switches, and its display resolution.
-    public int SceneChanges(Scene scene) => scene.Switches.Distinct().Count(adapters.ContainsKey) + (scene.Resolution != "As it is" ? 1 : 0);
-    public string? StartScene(string id, int? minutes = null)
+    public int SceneChanges(Scene scene) => scene.Switches.Distinct().Count(s => adapters.ContainsKey(s) && Policy.SwitchRefusal(s) == null) + (scene.Resolution != "As it is" && Policy.SwitchRefusal("recordingResolution") == null ? 1 : 0);
+    // From a link, a scene never locks the keyboard (S1), and whatever policy has turned off is left out of a
+    // scene however it is started. Both are said in a note; neither is a failure.
+    public string? StartScene(string id, int? minutes = null, bool fromLink = false)
     {
         var scene = Preferences.FindScene(id);
         if (scene == null) return $"Poise has no scene called '{id}'.";
@@ -203,11 +213,18 @@ public sealed class Coordinator
         var failures = new List<string>();
         if (scene.Resolution != "As it is")
         {
-            string? resolutionError = Set("recordingResolution", true, scene.Owner);
-            if (resolutionError != null) failures.Add("Resolution: " + resolutionError);
+            if (Policy.SwitchRefusal("recordingResolution") is string managed) notes.Add("The display resolution was left as it is. " + managed);
+            else
+            {
+                string? resolutionError = Set("recordingResolution", true, scene.Owner);
+                if (resolutionError != null) failures.Add("Resolution: " + resolutionError);
+            }
         }
         foreach (string member in scene.Switches.Distinct().ToArray())
         {
+            string memberName = Catalog.All.FirstOrDefault(d => d.Id == member)?.Name ?? member;
+            if (Policy.SwitchRefusal(member) is string off) { notes.Add($"{memberName} was left out. {off}"); continue; }
+            if (fromLink && LinkConsent.NeverOn.Contains(member)) { notes.Add($"{memberName} was left out. Links cannot lock the keyboard."); continue; }
             string? error = Set(member, true, scene.Owner);
             if (error is not null) failures.Add($"{Catalog.All.FirstOrDefault(d => d.Id == member)?.Name ?? member}: {error}");
         }
@@ -227,7 +244,7 @@ public sealed class Coordinator
         Journal.RecordingEnd = (Journal.RecordingEnd ?? DateTimeOffset.UtcNow).AddMinutes(minutes); Save();
     }
     // Recording Mode is the Record scene. These are what `recording-start`, `recording-stop` and older callers use.
-    public string? StartRecording(int? minutes = null) => StartScene(Scene.RecordId, minutes);
+    public string? StartRecording(int? minutes = null, bool fromLink = false) => StartScene(Scene.RecordId, minutes, fromLink);
     public string? StopRecording(bool fromLink = false) =>
         Journal.RunningScene is string running && running != Scene.RecordId ? $"The {RunningSceneName} scene is running, not Record. Use scene-stop to stop it." : StopScene(fromLink);
     public void ExtendRecording(int minutes) => ExtendScene(minutes);

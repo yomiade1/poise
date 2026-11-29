@@ -709,10 +709,149 @@ try
     Check(Schema.LoadPreferences(tiles, out _).Layout == "List" && File.ReadAllText(tiles.PathOf("preferences.json")).Contains("\"Layout\": \"List\""), "the next save writes List");
     Check(JsonSerializer.Deserialize<Preferences>("{\"Layout\":\"Compact\"}", FileStore.Json)!.Normalize().Layout == "Compact" && JsonSerializer.Deserialize<Preferences>("{\"Layout\":\"tiles\"}", FileStore.Json)!.Normalize().Layout == "List", "Compact is kept, and any other spelling of a layout that is not offered is List");
 
-    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement, sign-in recovery, flyout captions, theme contrast, scenes and their migration, links with scenes, display choice, on-screen feedback, plain error sentences, the tray and the recovery centre.");
+
+    // --- 0.6.0 ---
+    // Files written by 0.5.0's own code (fixtures/0.5.0) load as they are: nothing rewritten, nothing backed up,
+    // nothing lost, and links ask, because the file has no opinion about them.
+    var store5 = new FileStore(Path.Combine(root, "fixture-0.5.0"));
+    foreach (string file in new[] { "preferences.json", "journal.json" }) File.Copy(Path.Combine(fixtures, "0.5.0", file), store5.PathOf(file));
+    byte[] p5 = File.ReadAllBytes(store5.PathOf("preferences.json")), j5 = File.ReadAllBytes(store5.PathOf("journal.json"));
+    var pref5 = Schema.LoadPreferences(store5, out string? notice5);
+    Check(notice5 == null && File.ReadAllBytes(store5.PathOf("preferences.json")).SequenceEqual(p5) && Directory.GetFiles(store5.Root).Length == 2, "0.5.0 settings load without being rewritten or backed up");
+    Check(!System.Text.Encoding.UTF8.GetString(p5).Contains("LinkMode") && pref5.LinkMode == "Ask" && pref5.LinkAllowed.Count == 0, "settings from before 0.6.0 get: links ask, and nothing is always allowed");
+    Check(pref5 is { Theme: "Light", Layout: "Compact", UsageOrder: true, WelcomeDone: true, Confirmations: false, TrayStatus: false, CurrentScene: "focus", BackdropDisplay: "Chosen", BackdropDisplayName: @"\\.\DISPLAY2", SpotlightDisplay: "Pointer", Look: "Picture", Dim: 0.4 } && pref5.Picture.EndsWith("studio.jpg") && pref5.KeptApps.SequenceEqual(["obs64", "Zoom"]) && pref5.AppNames["obs64"] == "OBS Studio" && pref5.Shelves["spotlight"] == "Under Show all" && pref5.Minutes["keepAwake"] == 30, "0.5.0 settings load with every value");
+    Check(pref5.Record is { Countdown: false, Minutes: 40, Resolution: "1920 × 1080" } && pref5.Record.Switches.SequenceEqual(["desktopIcons", "keepAwake", "alertSounds"]) && pref5.Hotkeys["recording"] == "Ctrl+Shift+F9" && pref5.FindScene("present") is { Minutes: 60 } present5 && present5.Switches.SequenceEqual(["spotlight", "keepAwake", "microphone"]), "0.5.0's Record and Present scenes are as the user left them");
+    Check(pref5.AllScenes().Count == 4 && pref5.FindScene("deep WORK") is { Id: "scene-5d0e7a11", Minutes: 90, Resolution: "1280 × 720", IsBuiltIn: false } deep5 && deep5.Switches.SequenceEqual(["otherApps", "keyboardLock", "keepAwake"]) && pref5.Hotkeys[deep5.Owner] == "Ctrl+Alt+D", "a scene the user made in 0.5.0 is there, with its shortcut");
+    var fakes5 = new[] { "otherApps", "keyboardLock", "keepAwake", "darkMode", "recordingResolution" }.ToDictionary(id => id, id => new Fake(store5, id));
+    foreach (var f in fakes5.Values) f.State = new(f.Id, "1", true);
+    fakes5["recordingResolution"].State = new(@"\\.\DISPLAY1", "1280x720@60", true);
+    var c5 = new Coordinator(store5, pref5, fakes5.Values);
+    Check(File.ReadAllBytes(store5.PathOf("journal.json")).SequenceEqual(j5) && c5.Journal is { Recording: true, RunningScene: "scene-5d0e7a11" } && c5.RunningSceneName == "Deep work" && c5.Journal.Entries.Count == 5 && c5.Journal.Entries.Count(e => e.Owner == "scene:scene-5d0e7a11") == 4 && c5.Pending("darkMode") is { Owner: "manual", Deadline: not null }, "a 0.5.0 journal with a scene interrupted loads untouched, as that scene running");
+    Check(c5.RestoreAll() == null && c5.Journal.Entries.Count == 0 && !c5.Journal.Recording && fakes5.Values.All(f => !f.State.On) && fakes5["recordingResolution"].State.Value == "2560x1440@60", "and everything 0.5.0 left behind is restored");
+    var back5 = JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(new Preferences { LinkMode = "Allow", LinkAllowed = ["restore"] }, FileStore.Json), FileStore.Json)!.Normalize();
+    Check(back5 is { LinkMode: "Allow" } && back5.LinkAllowed.SequenceEqual(["restore"]) && new Preferences { LinkMode = "sometimes", LinkAllowed = null! }.Normalize() is { LinkMode: "Ask", LinkAllowed.Count: 0 } && new Preferences { LinkMode = "off" }.Normalize().LinkMode == "Off", "the link setting is saved and loaded, and a value that is not a mode means ask");
+
+    // S2. Link consent: what needs asking.
+    var ln = Stage("link-consent", "keepAwake", "microphone", "keyboardLock", "spotlight", "darkMode", "recordingResolution");
+    string[] Link(string text) => Commands.FromUri(text).Value!;
+    foreach (string readOnly in new[] { "poise://status", "poise://list", "poise://scenes", "poise://show", "poise://settings" })
+        Check(LinkConsent.Describe(Link(readOnly), ln.C) == null, readOnly + " does not ask");
+    Check(LinkConsent.ReadOnly.SetEquals(["show", "settings", "status", "list", "scenes"]), "the links that never ask are exactly the ones that change nothing");
+    var askOn = LinkConsent.Describe(Link("poise://on/keepAwake?minutes=90"), ln.C)!;
+    Check(askOn is { Key: "on/keepAwake", Title: "A link wants to keep this PC awake" } && askOn.Detail == "It turns off by itself after 1 h 30 min. You can undo it with Restore in Poise." && askOn.Args.SequenceEqual(["--command", "on", "keepAwake", "--minutes", "90"]), "turning a switch on is asked about in plain words, with its timer: " + askOn.Title + " / " + askOn.Detail);
+    var askToggle = LinkConsent.Describe(Link("poise://toggle/darkMode"), ln.C)!;
+    Check(askToggle is { Key: "on/darkMode", Title: "A link wants to switch Windows to dark mode" } && askToggle.Args.SequenceEqual(["--command", "on", "darkMode"]), "a toggle is asked about as what it would do now, and that is what runs");
+    ln.A["darkMode"].State = new("fake", "1", true);
+    var askToggleOff = LinkConsent.Describe(Link("poise://toggle/darkMode"), ln.C)!;
+    Check(askToggleOff is { Key: "off/darkMode", Title: "A link wants to switch Windows out of dark mode" } && askToggleOff.Args.SequenceEqual(["--command", "off", "darkMode"]), "and the other way when the switch is on");
+    ln.A["darkMode"].State = new("fake", "0", false);
+    Check(LinkConsent.Describe(Link("poise://off/keepAwake"), ln.C) == null && LinkConsent.Describe(Link("poise://on/trayIcons"), ln.C) == null, "turning off what is already off, or a switch that cannot be read, changes nothing and is not asked about");
+    Check(LinkConsent.Describe(Link("poise://on/microphone"), ln.C) is { Key: "on/microphone", Title: "A link wants to mute the microphone" }, "muting the microphone is asked about");
+    Check(LinkConsent.Describe(Link("poise://restore"), ln.C) == null && LinkConsent.Describe(Link("poise://scene-stop"), ln.C) == null && LinkConsent.Describe(Link("poise://recording-stop"), ln.C) == null, "restore and scene-stop with nothing to put back are not asked about");
+    ln.P.FindScene("present")!.Switches = ["spotlight", "keepAwake", "microphone", "keyboardLock", "nightLight"]; ln.P.FindScene("present")!.Resolution = "1280 × 720";
+    var askScene = LinkConsent.Describe(Link("poise://scene-start/PRESENT?minutes=45"), ln.C)!;
+    Check(askScene.Title == "A link wants to start the Present scene" && askScene.Detail == "It turns on pointer spotlight, keep awake and mute microphone. It sets the display to 1280 × 720. It stops by itself after 45 min. Lock Keyboard is left out: a link can never lock the keyboard." && askScene.Args.SequenceEqual(["--command", "scene-start", "PRESENT", "--minutes", "45"]), "a scene is named, with what it turns on, its display change, its limit, and what a link leaves out: " + askScene.Detail);
+    Check(askScene.Key == LinkConsent.SceneKey(ln.P.FindScene("present")!) && askScene.Key.StartsWith("scene-start/present=") && LinkConsent.Describe(Link("poise://scene-start/nowhere"), ln.C) == null, "a scene's question is keyed by the scene and what it turns on; an unknown scene is not asked about");
+    var askRecord = LinkConsent.Describe(Link("poise://recording-start"), ln.C)!;
+    Check(askRecord.Title == "A link wants to start the Record scene" && askRecord.Detail == "It turns on keep awake." && askRecord.Key == LinkConsent.SceneKey(ln.P.Record), "recording-start is asked about as the Record scene");
+    // A link that starts a scene never locks the keyboard (S1), in any mode; the user's own start still does.
+    ln.P.FindScene("present")!.Switches.Remove("nightLight");
+    Check(ln.C.StartScene("present", fromLink: true) == null && !ln.A["keyboardLock"].State.On && ln.A["microphone"].State.On && ln.A["spotlight"].State.On && (ln.C.TakeNote() ?? "").Contains("Lock Keyboard was left out"), "a scene started by a link leaves the keyboard unlocked and says so");
+    Check(ln.C.Set("keyboardLock", true, fromLink: true) == "Links cannot lock the keyboard." && !ln.A["keyboardLock"].State.On, "a link cannot lock the keyboard through the coordinator either");
+    var askStop = LinkConsent.Describe(Link("poise://scene-stop"), ln.C)!;
+    Check(askStop is { Key: "scene-stop", Title: "A link wants to stop the Present scene" } && askStop.Detail == "Everything the scene changed is put back. A muted microphone or a locked keyboard stays as it is." && LinkConsent.Describe(Link("poise://scene-start/focus"), ln.C) == null && LinkConsent.Describe(Link("poise://recording-stop"), ln.C) == null, "stopping a running scene is asked about; a start or a Record stop that will be refused is not");
+    var askRestore = LinkConsent.Describe(Link("poise://restore"), ln.C)!;
+    Check(askRestore is { Key: "restore", Title: "A link wants to restore everything Poise changed" } && askRestore.Detail == "The Present scene stops. 3 changes are put back. A muted microphone or a locked keyboard stays as it is.", "restore says what it puts back: " + askRestore.Detail);
+    ln.C.RestoreAll(); Check(ln.C.StartScene("present") == null && ln.A["keyboardLock"].State.On, "the user's own start of the same scene still locks the keyboard"); ln.C.RestoreAll(); ln.C.TakeNote();
+
+    // S2. The gate: modes, remembered allowances, one question at a time, the delay before Allow, the timeout.
+    var gate = new LinkGate(); var g0 = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
+    Check(gate.Admit("Ask", null, [], g0) == (LinkVerdict.Run, null) && gate.Pending == null, "a link with nothing to ask runs");
+    Check(gate.Admit("Off", null, [], g0) is (LinkVerdict.Refuse, LinkText.TurnedOff) && gate.Admit("Off", askOn, ["on/keepAwake"], g0).Verdict == LinkVerdict.Refuse && gate.Admit("Off", null, [], g0, offByPolicy: true).Reason == LinkText.TurnedOffByPolicy, "with links off every link is refused, read-only and always-allowed ones too");
+    Check(gate.Admit("Allow", askOn, [], g0).Verdict == LinkVerdict.Run && gate.Pending == null, "allow without asking runs it");
+    Check(gate.Admit("Ask", askOn, ["on/keepAwake"], g0).Verdict == LinkVerdict.Run && gate.Admit("Ask", askScene, ["on/keepAwake", "scene-stop"], g0, canAsk: false) is (LinkVerdict.Refuse, LinkText.Nobody) && gate.Pending == null, "an action the user always allows runs; with nobody to ask, anything else is refused");
+    Check(gate.Admit("Ask", askOn, [], g0).Verdict == LinkVerdict.Ask && gate.Pending == askOn, "in ask mode a change is asked about");
+    Check(gate.Admit("Ask", askScene, [], g0.AddSeconds(1)) is (LinkVerdict.Refuse, LinkText.Busy) && gate.Pending == askOn && gate.Admit("Ask", null, [], g0.AddSeconds(1)).Verdict == LinkVerdict.Run, "one question at a time: a second link that needs asking is refused, a read-only one still runs");
+    Check(!gate.CanAllow(g0.AddMilliseconds(1400)) && gate.Answer(true, g0.AddMilliseconds(1400), out var early) == LinkAnswer.TooSoon && early == null && gate.Pending == askOn, "Allow pressed before the card has been up a moment is ignored, and the question stays");
+    Check(gate.CanAllow(g0 + LinkGate.AllowDelay) && gate.Answer(true, g0.AddSeconds(2), out var allowed) == LinkAnswer.Allowed && allowed == askOn && gate.Pending == null && gate.Answer(true, g0.AddSeconds(3), out _) == LinkAnswer.Nothing, "after the delay Allow is taken, once");
+    Check(gate.Admit("Ask", askOn, [], g0.AddSeconds(3)).Verdict == LinkVerdict.Ask && gate.Answer(false, g0.AddSeconds(3), out var refusedAsk) == LinkAnswer.Refused && refusedAsk == askOn && gate.Pending == null, "Don't allow is taken at once");
+    Check(gate.Admit("Ask", askOn, [], g0.AddSeconds(4)).Verdict == LinkVerdict.Ask && gate.Expire(g0.AddSeconds(33)) == null && gate.Expire(g0.AddSeconds(34)) == askOn && gate.Pending == null && gate.Expire(g0.AddSeconds(35)) == null, "a question nobody answers ends after thirty seconds");
+    Check(gate.Admit("Ask", askOn, [], g0.AddSeconds(40)).Verdict == LinkVerdict.Ask && gate.Answer(true, g0.AddSeconds(71), out var late) == LinkAnswer.Nothing && late == null && gate.Pending == null, "an answer after the timeout allows nothing");
+    Check(gate.Admit("Ask", askOn, [], g0.AddSeconds(80)).Verdict == LinkVerdict.Ask && gate.Admit("Ask", askScene, [], g0.AddSeconds(111)).Verdict == LinkVerdict.Ask && gate.Pending == askScene, "a question that has timed out does not block the next one");
+    // The rate limit.
+    var flood = new LinkGate(); bool firstFive = true; for (int i = 0; i < LinkGate.MaxInWindow; i++) firstFive &= flood.Count(g0.AddSeconds(i));
+    Check(firstFive && !flood.Count(g0.AddSeconds(5)) && !flood.Count(g0.AddSeconds(9)), "five links in ten seconds are listened to, and no more");
+    bool anyThrough = false; for (int i = 10; i <= 40; i++) anyThrough |= flood.Count(g0.AddSeconds(i));
+    Check(!anyThrough, "links that keep coming stay refused: refused ones count too");
+    Check(flood.Count(g0.AddSeconds(51)) && flood.Count(g0.AddSeconds(52)), "after a quiet ten seconds links are listened to again");
+    // Remembered allowances.
+    var remember = new Preferences(); remember.AllowLink("on/keepAwake"); remember.AllowLink("on/keepAwake"); remember.AllowLink(" "); remember.AllowLink(askScene.Key);
+    Check(remember.LinkAllowed.SequenceEqual(["on/keepAwake", askScene.Key]) && remember.ForgetLink("on/keepAwake") && !remember.ForgetLink("on/keepAwake") && remember.LinkAllowed.Count == 1, "an allowance is remembered once and can be forgotten");
+    string keyBefore = LinkConsent.SceneKey(ln.P.FindScene("focus")!); ln.P.FindScene("focus")!.Switches.Add("microphone");
+    Check(keyBefore != LinkConsent.SceneKey(ln.P.FindScene("focus")!) && gate.Admit("Ask", LinkConsent.Describe(Link("poise://scene-start/focus"), ln.C), [keyBefore], g0.AddSeconds(200)).Verdict == LinkVerdict.Ask, "an allowance given for a scene does not cover the scene once it turns on something else");
+    var mineScene = ln.P.AddScene("Calls").Value!; ln.P.AllowLink(LinkConsent.SceneKey(mineScene)); ln.P.AllowLink("restore");
+    Check(ln.P.DeleteScene(mineScene.Id) == null && ln.P.LinkAllowed.SequenceEqual(["restore"]), "deleting a scene forgets the allowance given for it");
+    for (int i = 0; i < 80; i++) remember.AllowLink("on/x" + i);
+    Check(remember.LinkAllowed.Count == Preferences.MaxLinkAllowed && remember.LinkAllowed[^1] == "on/x79", "the list of allowances is bounded, newest kept");
+    Check(LinkText.Remembered("on/keepAwake", ln.P) == "Keep this PC awake" && LinkText.Remembered("off/taskbar", ln.P) == "Show the taskbar" && LinkText.Remembered(LinkConsent.SceneKey(ln.P.Record), ln.P) == "Start the Record scene" && LinkText.Remembered("scene-stop", ln.P) == "Stop the scene that is running" && LinkText.Remembered("restore", ln.P) == "Restore everything Poise changed", "a remembered allowance is listed in words");
+    // S1 is untouched by any of this: what a link may never do never reaches the gate, and no mode or allowance brings it back.
+    foreach (string never in new[] { "poise://off/microphone", "poise://toggle/microphone", "poise://on/keyboardLock", "poise://off/keyboardLock", "poise://toggle/keyboardLock", "poise://quit", "poise://forget/microphone" })
+        Check(!Commands.FromUri(never).Ok, never + " is refused before any mode or allowance is looked at");
+    ln.C.Set("microphone", true); ln.C.Set("keyboardLock", true);
+    Check(ln.C.RestoreAll(fromLink: true) != null && ln.A["microphone"].State.On && ln.A["keyboardLock"].State.On && ln.C.Set("microphone", false, fromLink: true) != null, "an allowed link's restore still leaves the microphone muted and the keyboard locked");
+    ln.C.RestoreAll();
+
+    // S4. Policy, read through a source that is not the registry.
+    PolicySettings Policy(params (bool Machine, string Name, object Value)[] values) => PolicySettings.Load(new FakePolicy(values));
+    Check(PolicySettings.Load(new NoPolicy()) == PolicySettings.None && !PolicySettings.None.Any && Policy() == PolicySettings.None && !PolicySettings.None.InForce().Any(), "with nothing set, nothing is restricted");
+    Check(PolicySettings.Values.Select(v => v.Name).SequenceEqual(["DisableLinks", "LinkMode", "DisableKeyboardLock", "DisableAutomation", "DisableResolutionChange", "LockSettings", "DisableUpdateCheck"]), "the policy values are the documented seven");
+    foreach (var value in PolicySettings.Values.Where(v => v.Type == "REG_DWORD"))
+    {
+        bool Is(PolicySettings s) => (bool)typeof(PolicySettings).GetProperty(value.Name)!.GetValue(s)!;
+        Check(Is(Policy((true, value.Name, 1))) && Is(Policy((false, value.Name, 1))) && !Is(Policy((true, value.Name, 0))) && Policy((true, value.Name, 1)).InForce().Single() == value.Name && Policy((true, value.Name, 1)).Any, value.Name + " is read from either hive, and 0 is off");
+        Check(!Is(Policy((true, value.Name, 0), (false, value.Name, 1))) && Is(Policy((true, value.Name, 1), (false, value.Name, 0))), value.Name + ": the machine's value wins over the user's");
+        Check(Is(Policy((true, value.Name, "1"))) && Is(Policy((true, value.Name, "yes"))) && !Is(Policy((true, value.Name, "0"))) && Is(Policy((true, value.Name, new byte[] { 1 }))), value.Name + ": a value of the wrong type restricts rather than being ignored");
+    }
+    var userAllow = new Preferences { LinkMode = "Allow" };
+    Check(PolicySettings.None.EffectiveLinkMode(userAllow) == "Allow" && !PolicySettings.None.LinksManaged && PolicySettings.None.EffectiveLinkMode(new Preferences { LinkMode = "bogus" }) == "Ask", "without policy the user's link mode stands");
+    Check(Policy((true, "DisableLinks", 1)).EffectiveLinkMode(userAllow) == "Off" && Policy((true, "DisableLinks", 1)).LinksManaged && Policy((true, "DisableLinks", 1), (true, "LinkMode", "Allow")).EffectiveLinkMode(userAllow) == "Off", "DisableLinks turns links off whatever the user or LinkMode says");
+    Check(Policy((true, "LinkMode", "ask")).EffectiveLinkMode(userAllow) == "Ask" && Policy((false, "LinkMode", "OFF")).EffectiveLinkMode(userAllow) == "Off" && Policy((true, "LinkMode", "Allow")).EffectiveLinkMode(new Preferences()) == "Allow" && Policy((true, "LinkMode", "Ask"), (false, "LinkMode", "Allow")).LinkMode == "Ask" && Policy((true, "LinkMode", "Ask")).LinksManaged, "LinkMode forces the mode, in any letter case, machine over user");
+    Check(Policy((true, "LinkMode", "whatever")).LinkMode == "Off" && Policy((true, "LinkMode", 7)).LinkMode == "Off" && Policy((true, "LinkMode", 0)).LinkMode == "Ask" && Policy((true, "LinkMode", "")).LinkMode == null, "a forced mode that cannot be read is the most restrictive one; an empty one is not set");
+    Check(gate.Admit(Policy((true, "LinkMode", "Ask")).EffectiveLinkMode(userAllow), askStop, [], g0.AddSeconds(300)).Verdict == LinkVerdict.Ask && gate.Answer(false, g0.AddSeconds(301), out _) == LinkAnswer.Refused, "a forced ask mode asks even though the user chose allow");
+    var automation = Policy((true, "DisableAutomation", 1));
+    Check(Commands.Known.Split(", ").Where(c => automation.CommandRefusal(c) == null).SequenceEqual(["show", "settings", "quit"]) && automation.CommandRefusal("status") == PolicySettings.AutomationOff && Commands.Known.Split(", ").All(c => PolicySettings.None.CommandRefusal(c) == null), "DisableAutomation refuses every command except show, settings and quit");
+    // Keyboard lock and resolution, also inside scenes.
+    var pl = Stage("policy", "keepAwake", "keyboardLock", "recordingResolution", "microphone");
+    pl.P.Recording = ["keepAwake", "keyboardLock"]; pl.P.RecordingResolution = "1280 × 720";
+    Check(pl.C.SceneChanges(pl.P.Record) == 3, "before policy a scene counts its lock and its resolution");
+    pl.C.Policy = Policy((true, "DisableKeyboardLock", 1), (false, "DisableResolutionChange", 1));
+    Check(pl.C.Set("keyboardLock", true) == PolicySettings.KeyboardLockOff && !pl.A["keyboardLock"].State.On && pl.C.Journal.Entries.Count == 0 && pl.C.Read("keyboardLock") is { Ok: false, Error: { Kind: FailureKind.Permission, Message: PolicySettings.KeyboardLockOff } }, "with DisableKeyboardLock the lock cannot be turned on and reads as unavailable, with the reason");
+    Check(pl.C.SceneChanges(pl.P.Record) == 1 && pl.C.StartScene("record") == null && pl.A["keepAwake"].State.On && !pl.A["keyboardLock"].State.On && !pl.A["recordingResolution"].State.On && pl.C.Journal.Entries.Count == 1, "a scene leaves out the lock and the resolution that policy turned off, and still starts");
+    string policyNote = pl.C.TakeNote() ?? "";
+    Check(policyNote.Contains("Lock Keyboard was left out. " + PolicySettings.KeyboardLockOff) && policyNote.Contains("The display resolution was left as it is. " + PolicySettings.ResolutionOff), "and says what it left out and why: " + policyNote);
+    Check(pl.C.StopScene() == null && pl.C.Set("recordingResolution", true) == PolicySettings.ResolutionOff && pl.C.Read("keepAwake").Ok, "the resolution cannot be changed directly either; other switches are untouched");
+    // A lock that was already on when the policy arrived can still be seen and turned off.
+    pl.C.Policy = PolicySettings.None; pl.C.Set("keyboardLock", true); pl.C.Policy = Policy((true, "DisableKeyboardLock", 1));
+    Check(pl.C.Read("keyboardLock") is { Ok: true, Value.On: true } && pl.C.Set("keyboardLock", false) == null && !pl.A["keyboardLock"].State.On && !pl.C.Read("keyboardLock").Ok, "policy never stops Poise putting back what it already holds");
+    Check(Policy((true, "LockSettings", 1)).LockSettings && Policy((true, "DisableUpdateCheck", 1)).DisableUpdateCheck && Policy((true, "LockSettings", 1), (true, "DisableLinks", 1)).InForce().SequenceEqual(["DisableLinks", "LockSettings"]), "LockSettings and DisableUpdateCheck are read, and what is in force can be listed");
+    // The template and the documentation name exactly these values.
+        string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
+    string admxPath = Path.Combine(repoRoot, "packaging", "policy", "Poise.admx");
+    if (File.Exists(admxPath))
+    {
+        string admx = File.ReadAllText(admxPath), adml = File.ReadAllText(Path.Combine(repoRoot, "packaging", "policy", "en-US", "Poise.adml")), page = File.ReadAllText(Path.Combine(repoRoot, "docs", "POLICY.md"));
+        foreach (var value in PolicySettings.Values)
+            Check(admx.Contains($"valueName=\"{value.Name}\"") && admx.Contains(@"key=""Software\Policies\Poise""") && adml.Contains($"id=\"{value.Name}\"") && page.Contains($"`{value.Name}`"), value.Name + " is in the ADMX template, its strings and the policy page");
+    }
+    else Check(false, "the ADMX template is at packaging/policy/Poise.admx");
+    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement, sign-in recovery, flyout captions, theme contrast, scenes and their migration, links with scenes, display choice, on-screen feedback, plain error sentences, the tray, the recovery centre, 0.5.0 data, link consent and policy.");
 }
 finally { Directory.Delete(root, true); }
 
+sealed class FakePolicy((bool Machine, string Name, object Value)[] values) : IPolicySource
+{
+    public object? Read(bool machine, string name) => values.Where(v => v.Machine == machine && v.Name == name).Select(v => v.Value).FirstOrDefault();
+}
 sealed class Fake(FileStore store, string id = "keepAwake") : ISwitchAdapter
 {
     public string Id => id;

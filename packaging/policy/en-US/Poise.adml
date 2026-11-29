@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<policyDefinitionResources xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" revision="1.0" schemaVersion="1.0" xmlns="http://schemas.microsoft.com/GroupPolicy/2006/07/PolicyDefinitions">
+  <displayName>Poise</displayName>
+  <description>Policy settings for Poise.</description>
+  <resources>
+    <stringTable>
+      <string id="Poise">Poise</string>
+      <string id="Poise_Explain">Restrictions for the Poise tray utility. Poise reads them when it starts and never writes them. A setting made for the computer wins over the same setting made for the user.</string>
+      <string id="DisableLinks">Turn off poise:// links</string>
+      <string id="DisableLinks_Explain">If you enable this setting, Poise ignores every poise:// link, whatever the user chose in Settings, and the choice is shown as managed.
+
+If you disable or do not configure it, the user's choice (or the "What happens when a poise:// link is opened" setting) applies. By default Poise asks before a link changes anything.</string>
+      <string id="LinkMode">What happens when a poise:// link is opened</string>
+      <string id="LinkMode_Explain">If you enable this setting, the mode you choose is used and the user cannot change it.
+
+Ask: Poise shows what the link wants to do and waits for the user to allow it.
+Allow: links run without asking.
+Off: links are ignored.
+
+In every mode a link can never unmute the microphone, lock or unlock the keyboard, quit Poise, forget a pending change, or carry command-line options. "Turn off poise:// links" wins over this setting. A value Poise cannot read is treated as Off.</string>
+      <string id="LinkMode_Ask">Ask before a link changes anything</string>
+      <string id="LinkMode_Allow">Allow without asking</string>
+      <string id="LinkMode_Off">Off</string>
+      <string id="DisableKeyboardLock">Turn off Lock Keyboard</string>
+      <string id="DisableKeyboardLock_Explain">If you enable this setting, Lock Keyboard cannot be turned on: not from the flyout, a shortcut or the command line, and not as part of a scene (a scene that includes it starts without it and says so). A keyboard that is already locked can still be unlocked.</string>
+      <string id="DisableAutomation">Turn off command-line automation</string>
+      <string id="DisableAutomation_Explain">If you enable this setting, commands sent with Poise.exe --command (and over its named pipe) are refused, except show, settings and quit, which only do what the tray icon already offers. poise:// links are governed by their own settings.</string>
+      <string id="DisableResolutionChange">Turn off display resolution changes</string>
+      <string id="DisableResolutionChange_Explain">If you enable this setting, a scene never changes the display resolution. A scene that asks for one starts without it and says so, and the choice is shown as managed.</string>
+      <string id="LockSettings">Lock settings</string>
+      <string id="LockSettings_Explain">If you enable this setting, Poise's settings are shown but cannot be changed, with a note that they are managed by the organization. Switches and scenes can still be turned on and off.</string>
+      <string id="DisableUpdateCheck">Turn off the update check</string>
+      <string id="DisableUpdateCheck_Explain">If you enable this setting, Poise never checks for a newer version and does not offer the setting. The update check is off unless the user turns it on.</string>
+    </stringTable>
+    <presentationTable>
+      <presentation id="LinkMode">
+        <dropdownList refId="LinkMode" noSort="true" defaultItem="0">When a link is opened:</dropdownList>
+      </presentation>
+    </presentationTable>
+  </resources>
+</policyDefinitionResources>

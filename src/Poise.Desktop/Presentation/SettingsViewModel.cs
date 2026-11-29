@@ -96,6 +96,14 @@ public sealed class KeptApp(string process, string name, System.Windows.Media.Im
     public string RemoveName => "Remove " + name;
     public ICommand Remove { get; } = new Command(() => remove(process));
 }
+// An action the user chose "Always allow this action" for, on the Links and automation page.
+public sealed class RememberedLink(string key, string name, Action<string> remove)
+{
+    public string Key => key;
+    public string Name => name;
+    public string RemoveName => "Stop always allowing: " + name;
+    public ICommand Remove { get; } = new Command(() => remove(key));
+}
 // One switch on the Switches page: where it is listed and its place in its group.
 public sealed class OrderItem : Observable
 {
@@ -239,8 +247,40 @@ public sealed class SettingsViewModel : Observable
             case "Scenes": RefreshRecording(); break;
             case "Switches": RefreshOrder(); break;
             case "Shortcuts": RefreshHotkeys(); break;
+            case "Links and automation": RefreshLinks(); break;
         }
         foreach (string property in new[] { nameof(Page), nameof(PageName), nameof(Lead), nameof(IsGeneral), nameof(IsRecording), nameof(IsSwitches), nameof(IsShortcuts), nameof(IsTaskbar), nameof(IsLinks), nameof(IsAbout), nameof(IsWelcome) }) Raise(property);
+    }
+    // --- Links and automation ---
+    // What happens when a poise:// link would change something. Policy can force the answer; the forced mode
+    // is then what is shown, disabled, with the reason.
+    public bool LinksAsk { get => app.LinkMode == LinkModes.Ask; set { if (value) SetLinkMode(LinkModes.Ask); } }
+    public bool LinksAllow { get => app.LinkMode == LinkModes.Allow; set { if (value) SetLinkMode(LinkModes.Allow); } }
+    public bool LinksOff { get => app.LinkMode == LinkModes.Off; set { if (value) SetLinkMode(LinkModes.Off); } }
+    public bool CanChangeLinks => !app.Policy.LinksManaged && !app.Policy.LockSettings;
+    public string LinksNote => app.Policy.LinksManaged ? PolicySettings.LinksForced : app.Policy.LockSettings ? PolicySettings.Managed : "";
+    public string AutomationNote => app.Policy.DisableAutomation ? PolicySettings.AutomationOff : "";
+    void SetLinkMode(string mode)
+    {
+        if (!CanChangeLinks || P.LinkMode == mode) { RaiseLinks(); return; }
+        P.LinkMode = mode; app.SavePreferences(); RaiseLinks();
+        Say(mode switch { LinkModes.Allow => "Links now run without asking. They still cannot do anything on the list below.", LinkModes.Off => "poise:// links are now ignored. The command line keeps working.", _ => "Poise asks before a link changes anything." });
+    }
+    void RaiseLinks() { foreach (string property in new[] { nameof(LinksAsk), nameof(LinksAllow), nameof(LinksOff), nameof(CanChangeLinks), nameof(LinksNote), nameof(AutomationNote), nameof(HasLinkAllowed) }) Raise(property); }
+    public ObservableCollection<RememberedLink> LinkAllowed { get; } = [];
+    public bool HasLinkAllowed => LinkAllowed.Count > 0;
+    public void RefreshLinks()
+    {
+        LinkAllowed.Clear();
+        foreach (string key in P.LinkAllowed) LinkAllowed.Add(new(key, LinkText.Remembered(key, P), ForgetLink));
+        RaiseLinks();
+    }
+    void ForgetLink(string key)
+    {
+        if (app.Policy.LockSettings) { Say(PolicySettings.SettingsLocked, true); return; }
+        string name = LinkText.Remembered(key, P);
+        if (P.ForgetLink(key)) { app.SavePreferences(); Say($"Poise will ask again before a link may: {name}."); }
+        RefreshLinks();
     }
     string message = Resting; bool messageIsProblem, narrow;
     public string Message { get => message; private set => Set(ref message, value); }

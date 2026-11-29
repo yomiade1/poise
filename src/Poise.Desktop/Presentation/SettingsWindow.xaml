@@ -342,7 +342,39 @@
             <StackPanel Visibility="{Binding IsLinks, Converter={StaticResource Vis}}">
               <Border Style="{StaticResource LooseCard}">
                 <StackPanel>
+                  <TextBlock Style="{StaticResource CardTitle}" Text="When a poise:// link is opened" AutomationProperties.HeadingLevel="Level2"/>
+                  <TextBlock x:Name="LinksNote" Style="{StaticResource Hint}" Text="{Binding LinksNote}" Margin="0,4,0,0" Visibility="{Binding LinksNote, Converter={StaticResource Vis}}"/>
+                  <StackPanel x:Name="LinkModes" IsEnabled="{Binding CanChangeLinks}" Margin="0,8,0,0">
+                    <RadioButton GroupName="LinkMode" MinHeight="44" IsChecked="{Binding LinksAsk, Mode=TwoWay}" AutomationProperties.Name="Ask before a link changes anything" AutomationProperties.HelpText="Recommended. Poise shows what the link wants to do and waits for you.">
+                      <StackPanel><TextBlock Text="Ask before a link changes anything"/><TextBlock Style="{StaticResource Hint}" Text="Recommended. Poise shows what the link wants to do and waits for you."/></StackPanel>
+                    </RadioButton>
+                    <RadioButton GroupName="LinkMode" MinHeight="44" IsChecked="{Binding LinksAllow, Mode=TwoWay}" AutomationProperties.Name="Allow without asking" AutomationProperties.HelpText="Links still cannot do anything on the list below.">
+                      <StackPanel><TextBlock Text="Allow without asking"/><TextBlock Style="{StaticResource Hint}" Text="Links still cannot do anything on the list below."/></StackPanel>
+                    </RadioButton>
+                    <RadioButton GroupName="LinkMode" MinHeight="44" IsChecked="{Binding LinksOff, Mode=TwoWay}" AutomationProperties.Name="Turn links off" AutomationProperties.HelpText="poise:// links are ignored. The command line keeps working.">
+                      <StackPanel><TextBlock Text="Turn links off"/><TextBlock Style="{StaticResource Hint}" Text="poise:// links are ignored. The command line keeps working."/></StackPanel>
+                    </RadioButton>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource LooseCard}" Visibility="{Binding HasLinkAllowed, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <TextBlock Style="{StaticResource CardTitle}" Text="Always allowed" AutomationProperties.HeadingLevel="Level2"/>
+                  <TextBlock Style="{StaticResource Hint}" Text="You chose “Always allow this action” for these, so links may do them without asking. Remove one to be asked again." Margin="0,4,0,8"/>
+                  <p:Repeater x:Name="LinkAllowedList" ItemsSource="{Binding LinkAllowed}">
+                    <p:Repeater.ItemTemplate><DataTemplate>
+                      <DockPanel MinHeight="44">
+                        <Button DockPanel.Dock="Right" MinHeight="36" Margin="12,0,0,0" VerticalAlignment="Center" Content="Remove" Command="{Binding Remove}" AutomationProperties.Name="{Binding RemoveName}"/>
+                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </DataTemplate></p:Repeater.ItemTemplate>
+                  </p:Repeater>
+                </StackPanel>
+              </Border>
+              <Border Style="{StaticResource LooseCard}">
+                <StackPanel>
                   <TextBlock Style="{StaticResource CardTitle}" Text="Command line" AutomationProperties.HeadingLevel="Level2"/>
+                  <TextBlock x:Name="AutomationNote" Style="{StaticResource Hint}" Text="{Binding AutomationNote}" Margin="0,4,0,0" Visibility="{Binding AutomationNote, Converter={StaticResource Vis}}"/>
                   <Border Background="{DynamicResource Raised}" CornerRadius="8" Padding="12" Margin="0,8">
                     <TextBlock Style="{StaticResource Mono}" Text="Poise.exe --command on keepAwake --minutes 60 --output result.json&#x0a;Poise.exe --command scene-start present --minutes 45&#x0a;Poise.exe --command scene-stop&#x0a;Poise.exe --command status"/>
                   </Border>
@@ -352,7 +384,7 @@
               <Border Style="{StaticResource LooseCard}">
                 <StackPanel>
                   <TextBlock Style="{StaticResource CardTitle}" Text="Links" AutomationProperties.HeadingLevel="Level2"/>
-                  <TextBlock Style="{StaticResource Hint}" Text="Links such as poise://on/keepAwake?minutes=60 or poise://scene-start/present do the same things as the command line, from a web page or a document. For your safety, a link can never:" Margin="0,6,0,6"/>
+                  <TextBlock Style="{StaticResource Hint}" Text="Links such as poise://on/keepAwake?minutes=60 or poise://scene-start/present do the same things as the command line, from a web page or a document. Whatever you choose above, a link can never:" Margin="0,6,0,6"/>
                   <TextBlock Style="{StaticResource Hint}" Text="•  Unmute the microphone, directly or by restoring, stopping a scene or shortening a timer" Margin="8,0,0,4"/>
                   <TextBlock Style="{StaticResource Hint}" Text="•  Lock or unlock the keyboard, quit Poise or forget a pending change" Margin="8,0,0,4"/>
                   <TextBlock Style="{StaticResource Hint}" Text="•  Carry extra command-line options or write files" Margin="8,0,0,0"/>

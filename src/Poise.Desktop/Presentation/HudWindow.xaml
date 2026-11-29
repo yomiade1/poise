@@ -46,5 +46,25 @@
         </WrapPanel>
       </StackPanel>
     </Border>
+    <!-- A poise:// link asks to change something. It never takes focus by itself, has no default button, and
+         Allow cannot be pressed until the card has been up for a moment. -->
+    <Border x:Name="Consent" Visibility="Collapsed" Width="400" BorderBrush="{DynamicResource Ctl}" BorderThickness="1" Padding="16,14">
+      <StackPanel>
+        <DockPanel>
+          <p:Icon x:Name="ConsentGlyph" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,10,0"/>
+          <StackPanel>
+            <TextBlock x:Name="ConsentTitle" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" AutomationProperties.LiveSetting="Assertive"/>
+            <TextBlock x:Name="ConsentDetail" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0"/>
+            <TextBlock x:Name="ConsentSource" Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+          </StackPanel>
+        </DockPanel>
+        <CheckBox x:Name="ConsentAlways" Margin="0,12,0,0" MinHeight="32"/>
+        <WrapPanel Margin="0,8,0,0">
+          <Button x:Name="ConsentRefuse" MinHeight="40" Margin="0,0,8,0" IsDefault="False" IsCancel="False"/>
+          <Button x:Name="ConsentAllow" MinHeight="40" IsEnabled="False" IsDefault="False"/>
+        </WrapPanel>
+        <TextBlock x:Name="ConsentKeys" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+      </StackPanel>
+    </Border>
   </Grid>
 </Window>
