@@ -186,6 +186,9 @@ public sealed class DetailViewModel : Observable
     public bool IsManaged => Row.Look.Kind == SwitchKind.Managed;
     public bool IsBackdrop => Row.Id == "backdrop";
     public bool IsSpotlight => Row.Id == "spotlight";
+    // With settings locked by an administrator, the options here are shown and cannot be changed. The switch itself still works.
+    public bool CanEdit => !app.Policy.LockSettings;
+    public string ManagedNote => app.Policy.LockSettings ? PolicySettings.SettingsLocked : "";
 
     // --- A change that could not be restored ---
     string problem = ""; bool confirming;

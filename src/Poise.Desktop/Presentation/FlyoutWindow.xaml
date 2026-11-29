@@ -218,7 +218,8 @@
           <Button Style="{StaticResource Primary}" Content="Start screen saver" HorizontalAlignment="Left" Margin="0,0,0,14" Command="{Binding Row.Act}" Visibility="{Binding IsAction, Converter={StaticResource Vis}}"/>
 
           <!-- Backdrop -->
-          <Border Style="{StaticResource Card}" Margin="0,0,0,14" Visibility="{Binding IsBackdrop, Converter={StaticResource Vis}}">
+          <TextBlock x:Name="ManagedNote" Style="{StaticResource Hint}" Text="{Binding ManagedNote}" Margin="0,0,0,10" Visibility="{Binding ManagedNote, Converter={StaticResource Vis}}"/>
+          <Border Style="{StaticResource Card}" Margin="0,0,0,14" IsEnabled="{Binding CanEdit}" Visibility="{Binding IsBackdrop, Converter={StaticResource Vis}}">
             <StackPanel>
               <Border p:Skin.OwnColor="True" Height="96" CornerRadius="8" Background="{Binding Preview}">
                 <Border Width="150" Height="58" CornerRadius="6" BorderThickness="1" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"/>
@@ -253,7 +254,7 @@
           </Border>
 
           <!-- Pointer spotlight -->
-          <Border Style="{StaticResource Card}" Margin="0,0,0,14" Visibility="{Binding IsSpotlight, Converter={StaticResource Vis}}">
+          <Border Style="{StaticResource Card}" Margin="0,0,0,14" IsEnabled="{Binding CanEdit}" Visibility="{Binding IsSpotlight, Converter={StaticResource Vis}}">
             <StackPanel>
               <TextBlock Style="{StaticResource CardTitle}" Text="Shape" Margin="0,0,0,6" AutomationProperties.HeadingLevel="Level2"/>
               <ListBox Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" ItemsSource="{Binding Shapes}" SelectedItem="{Binding Shape, Mode=TwoWay}" AutomationProperties.Name="Spotlight shape"/>
@@ -270,7 +271,7 @@
           <Border Style="{StaticResource Card}" Margin="0,0,0,14" Visibility="{Binding HasTimer, Converter={StaticResource Vis}}">
             <StackPanel>
               <TextBlock Style="{StaticResource CardTitle}" Text="Turn off automatically" Margin="0,0,0,6" AutomationProperties.HeadingLevel="Level2"/>
-              <ListBox Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" ItemsSource="{Binding Presets}" SelectedItem="{Binding Preset, Mode=TwoWay}" AutomationProperties.Name="Turn off automatically after"/>
+              <ListBox Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" ItemsSource="{Binding Presets}" SelectedItem="{Binding Preset, Mode=TwoWay}" IsEnabled="{Binding CanEdit}" AutomationProperties.Name="Turn off automatically after"/>
               <TextBlock Style="{StaticResource Caption}" Text="{Binding TimerHint}" Margin="0,8,0,0"/>
               <TextBlock Style="{StaticResource Caption}" Text="Or until a time of day, this once:" Margin="0,12,0,4"/>
               <WrapPanel>
@@ -288,7 +289,7 @@
             </StackPanel>
           </Border>
 
-          <Border Style="{StaticResource Card}" Margin="0,0,0,14" Padding="12,8" Visibility="{Binding IsManaged, Converter={StaticResource Vis}, ConverterParameter=not}">
+          <Border Style="{StaticResource Card}" Margin="0,0,0,14" Padding="12,8" IsEnabled="{Binding CanEdit}" Visibility="{Binding IsManaged, Converter={StaticResource Vis}, ConverterParameter=not}">
             <StackPanel>
               <TextBlock Style="{StaticResource CardTitle}" Text="Show in the flyout" Margin="0,4,0,0" AutomationProperties.HeadingLevel="Level2"/>
               <RadioButton Content="Always" IsChecked="{Binding ShelfShown, Mode=TwoWay}"/>
@@ -297,7 +298,7 @@
             </StackPanel>
           </Border>
 
-          <Border Style="{StaticResource Card}" Padding="12,8" Visibility="{Binding IsSwitch, Converter={StaticResource Vis}}">
+          <Border Style="{StaticResource Card}" Padding="12,8" IsEnabled="{Binding CanEdit}" Visibility="{Binding IsSwitch, Converter={StaticResource Vis}}">
             <StackPanel>
               <TextBlock Style="{StaticResource CardTitle}" Text="Include in scenes" Margin="0,4,0,0" AutomationProperties.HeadingLevel="Level2"/>
               <p:Repeater x:Name="SceneList" ItemsSource="{Binding Memberships}">

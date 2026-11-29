@@ -202,6 +202,13 @@ public sealed class DesktopApp : Application
             // The journal is what lets Poise undo its changes, so it is never replaced or guessed at.
             throw new InvalidDataException($"The restoration journal could not be read ({ex.Message}). Nothing was changed. It is kept at {Path.Combine(Store.Root, "journal.json")}; the previous version is journal.json.bak in the same folder.", ex);
         }
+        // S4. Policy is read once, here, before anything can be turned on. The smoke walk ignores what this PC's
+        // registry says and applies each policy itself, through ApplyPolicy.
+        if (!smoke)
+        {
+            Coordinator.Policy = PolicySettings.Load(new RegistryPolicy());
+            if (Coordinator.Policy.Any) Log.Write("policy in force: " + string.Join(", ", Coordinator.Policy.InForce()));
+        }
         journalShape = Shape(); Coordinator.JournalChanged += NoteJournalChange;
         if (!unattended)
         {
@@ -283,6 +290,7 @@ public sealed class DesktopApp : Application
         static Task Pause() => Task.Delay(60);
         Directory.CreateDirectory(output);
         var keyboard = resources.OfType<KeyboardLockAdapter>().Single();
+        var themeProblems0 = new List<string>();
         // The steps written before 0.6.0 open links and expect them to run at once, which is now the "allow
         // without asking" mode. Asking, which is the default, has its own steps below. The walk opens more
         // links in a few seconds than a person could, so it starts each group of them with the count at zero.
@@ -595,6 +603,67 @@ public sealed class DesktopApp : Application
         Log.Write("consent card keyboard: " + consentKeys);
         Expect(Hud.ConsentCard == null && links.Pending == null && Coordinator.Journal.Entries.Count == 0 && Preferences.LinkMode == LinkModes.Ask, "the consent checks leave nothing pending and links asking");
         Settings.ShowPage("General"); Preferences.LinkMode = LinkModes.Allow; FreshLinks(); DismissNotice(); hud?.DismissProblem(); Hud.EndConfirmation();
+        // --- Policy (S4) ---
+        // Each restriction is applied the way startup applies what the registry says, and must show: the
+        // control is disabled, with the reason, and the thing itself is refused.
+        Expect(!Policy.Any && view0() is { CanEdit: true, ManagedNote: "" }, "with no policy nothing is managed");
+        SettingsViewModel view0() => Settings!.View;
+        ApplyPolicy(new PolicySettings { DisableKeyboardLock = true }); Flyout.ShowHome(); Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.Row("keyboardLock") is { ToggleEnabled: false, OptionsReachable: true, Caption: PolicySettings.KeyboardLockOff, OptionsHelp: PolicySettings.KeyboardLockOff }, $"with DisableKeyboardLock the row is disabled and says why (caption '{Flyout.Row("keyboardLock")?.Caption}')");
+        using (var lockRefused = JsonDocument.Parse(Execute(["--command", "on", "keyboardLock"])))
+            Expect(!lockRefused.RootElement.GetProperty("ok").GetBoolean() && lockRefused.RootElement.GetProperty("error").GetString() == PolicySettings.KeyboardLockOff && Coordinator.Set("keyboardLock", true) == PolicySettings.KeyboardLockOff && keyboard.Window == null, "the command line and the coordinator refuse to lock the keyboard");
+        var focusScene = Preferences.FindScene("focus")!; var focusSwitches = focusScene.Switches.ToList(); focusScene.Switches = ["keepAwake", "keyboardLock"];
+        Expect(Coordinator.StartScene("focus") == null && Coordinator.Read("keepAwake").Value?.On == true && keyboard.Window == null && !Coordinator.Owns("keyboardLock") && (Coordinator.TakeNote() ?? "").Contains("Lock Keyboard was left out. " + PolicySettings.KeyboardLockOff), "a scene that includes the lock starts without it and says so");
+        Expect(Coordinator.StopScene() == null && Coordinator.Journal.Entries.Count == 0, "and stops");
+        Settings!.ShowPage("Scenes"); Settings.View.Edit(focusScene); await Pause();
+        Expect(Settings.View.RecordingMembers.Single(m => m.Id == "keyboardLock").Reason == PolicySettings.KeyboardLockOff, "the Scenes page says why Lock Keyboard will be left out");
+        focusScene.Switches = focusSwitches;
+        ApplyPolicy(new PolicySettings { DisableResolutionChange = true }); await Pause();
+        Expect(Settings.View is { CanChooseResolution: false, ResolutionHint: PolicySettings.ResolutionOff } && !Settings.ResolutionCombo.IsEnabled && Coordinator.Set("recordingResolution", true) == PolicySettings.ResolutionOff && Flyout.Row("keyboardLock") is { ToggleEnabled: true }, "with DisableResolutionChange the resolution choice is disabled with the reason, and the lock is back");
+        Settings.CaptureAll(Path.Combine(output, "policy-resolution.png"));
+        ApplyPolicy(new PolicySettings { DisableAutomation = true }); Settings.ShowPage("Links and automation"); await Pause();
+        using (var statusRefused = JsonDocument.Parse(Execute(["--command", "status"])))
+            Expect(!statusRefused.RootElement.GetProperty("ok").GetBoolean() && statusRefused.RootElement.GetProperty("error").GetString() == PolicySettings.AutomationOff && Settings.View.AutomationNote == PolicySettings.AutomationOff, "with DisableAutomation a command is refused with the reason, and the page says so");
+        using (var onRefused = JsonDocument.Parse(Execute(["--command", "on", "keepAwake"]))) Expect(!onRefused.RootElement.GetProperty("ok").GetBoolean() && Coordinator.Read("keepAwake").Value?.On == false, "and changes nothing");
+        using (var showAllowed = JsonDocument.Parse(Execute(["--command", "show"]))) Expect(showAllowed.RootElement.GetProperty("ok").GetBoolean() && Flyout.IsVisible, "show still opens the flyout, so starting Poise a second time works");
+        Expect(Open("poise://status").GetProperty("ok").GetBoolean(), "links are not the command line: their own policy governs them");
+        ApplyPolicy(new PolicySettings { DisableLinks = true }); await Pause();
+        Expect(LinkMode == LinkModes.Off && Preferences.LinkMode == LinkModes.Allow && Settings.View is { LinksOff: true, LinksAllow: false, CanChangeLinks: false, LinksNote: PolicySettings.LinksForced } && Settings.FindName("LinkModes") is FrameworkElement { IsEnabled: false }, "with DisableLinks the choice shows off, disabled, with the reason, whatever the user chose");
+        Expect(!Open("poise://on/keepAwake").GetProperty("ok").GetBoolean() && LastLinkRefusal == LinkText.TurnedOffByPolicy && Coordinator.Read("keepAwake").Value?.On == false && Hud.ConsentCard == null, "and links are ignored");
+        Settings.View.LinksAllow = true; Expect(LinkMode == LinkModes.Off && Settings.View.LinksOff, "the managed choice cannot be changed from the view-model either");
+        Settings.CaptureAll(Path.Combine(output, "policy-links.png"));
+        ApplyPolicy(new PolicySettings { LinkMode = LinkModes.Ask }); await Pause(); Flyout.Hide();
+        Expect(LinkMode == LinkModes.Ask && Settings.View is { LinksAsk: true, CanChangeLinks: false } && Asked(Open("poise://on/keepAwake")) && Hud.ConsentCard is { } managedAsk && managedAsk.ConsentAlways.Visibility != Visibility.Visible, "a forced ask mode asks although the user chose allow, and does not offer to remember");
+        Hud.PressConsent(false); Expect(Hud.ConsentCard == null && Coordinator.Read("keepAwake").Value?.On == false, "refused");
+        // Locked settings: every page says so, its settings are disabled, and what is not a setting still works.
+        ApplyPolicy(new PolicySettings { LockSettings = true }); Settings.ShowPage("General"); await Pause();
+        var banner = (FrameworkElement)Settings.FindName("ManagedBanner");
+        Expect(Settings.View is { CanEdit: false, ManagedNote: PolicySettings.SettingsLocked } && banner.IsVisible && ((System.Windows.Controls.TextBlock)Settings.FindName("ManagedText")).Text == PolicySettings.SettingsLocked, "with LockSettings the window says settings are managed");
+        Expect(Inspect.Visuals(Settings).OfType<System.Windows.Controls.CheckBox>().Where(c => c.IsVisible).ToList() is { Count: >= 4 } generalSwitches && generalSwitches.All(c => !c.IsEnabled) && Inspect.Visuals(Settings).OfType<System.Windows.Controls.ListBoxItem>().Where(i => i.IsVisible && i.DataContext is string).All(i => !i.IsEnabled) && Settings.HasButton("Quit Poise") && Inspect.Visuals(Settings).OfType<System.Windows.Controls.Button>().Single(b => b.Content as string == "Quit Poise").IsEnabled, "the General settings are disabled; Quit Poise is not");
+        foreach (string locked in new[] { "Scenes", "Switches", "Shortcuts", "Links and automation" })
+        {
+            Settings.ShowPage(locked); await Pause();
+            var inputs = Inspect.Visuals(Settings.PageArea).OfType<System.Windows.Controls.Control>().Where(c => c.IsVisible && c is System.Windows.Controls.CheckBox or System.Windows.Controls.TextBox or System.Windows.Controls.ComboBox or System.Windows.Controls.RadioButton or System.Windows.Controls.Button { Tag: "keys" } && c.TemplatedParent is not System.Windows.Controls.Control).ToList();
+            Expect(banner.IsVisible && inputs.Count > 0 && inputs.All(c => !c.IsEnabled), $"{locked}: every setting is disabled under the managed note ({inputs.Count(c => c.IsEnabled)} of {inputs.Count} still enabled)");
+        }
+        Settings.ShowPage("Scenes"); await Pause();
+        Expect(Inspect.Visuals(Settings).OfType<System.Windows.Controls.Button>().Single(b => b.Name == "SceneStart") is { IsEnabled: true, IsVisible: true }, "a scene can still be started from its page");
+        Flyout.ShowDetail("backdrop"); Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.FindName("ManagedNote") is System.Windows.Controls.TextBlock { IsVisible: true, Text: PolicySettings.SettingsLocked } && !Flyout.DisplayCombo.IsEnabled && Flyout.Row("backdrop") is null or { ToggleEnabled: true }, "a switch's options are shown but locked, with the note");
+        foreach (string theme in Skin.Themes)
+        {
+            ThemeOverride = theme; ApplyTheme(); await Task.Delay(120);
+            Settings.ShowPage("General"); await Pause(); Settings.CaptureAll(Path.Combine(output, theme, "policy-locked-general.png")); themeProblems0.AddRange(Inspect.All(Settings, $"locked General, {theme}", out _));
+            Settings.ShowPage("Links and automation"); await Pause(); Settings.CaptureAll(Path.Combine(output, theme, "policy-locked-links.png")); themeProblems0.AddRange(Inspect.All(Settings, $"locked Links and automation, {theme}", out _));
+            Flyout.CaptureAll(Path.Combine(output, theme, "policy-locked-options.png")); themeProblems0.AddRange(Inspect.All(Flyout, $"locked options, {theme}", out _));
+        }
+        ThemeOverride = null; ApplyTheme(); await Pause();
+        Expect(themeProblems0.Count == 0, "managed views: " + string.Join("; ", themeProblems0.Distinct().Take(8)));
+        Flyout.ShowHome(); await Pause();
+        Expect(Flyout.PressToggle("keepAwake") && Coordinator.Read("keepAwake").Value?.On == true && Flyout.PressToggle("keepAwake") && Coordinator.Read("keepAwake").Value?.On == false, "with settings locked, switches still turn on and off");
+        ApplyPolicy(PolicySettings.None); Settings.ShowPage("General"); await Pause();
+        Expect(Settings.View is { CanEdit: true, ManagedNote: "", CanChangeLinks: true, LinksAllow: true } && !banner.IsVisible && LinkMode == LinkModes.Allow && Inspect.Visuals(Settings).OfType<System.Windows.Controls.CheckBox>().Where(c => c.IsVisible).All(c => c.IsEnabled), "without policy everything is the user's again, as they left it");
+        FreshLinks(); DismissNotice(); hud?.DismissProblem(); Hud.EndConfirmation(); Coordinator.TakeNote();
         Flyout.ShowAtTray(); await Pause();
         // Window chrome. First with the system backdrop allowed, to see what this Windows grants; then solid, for
         // the screenshots, which WPF renders and which cannot include what the Desktop Window Manager draws.
@@ -1269,6 +1338,14 @@ public sealed class DesktopApp : Application
     // What an administrator has restricted. Read once at startup (ReadPolicy); the smoke walk sets it directly.
     public PolicySettings Policy => Coordinator.Policy;
     public string LinkMode => Policy.EffectiveLinkMode(Preferences);
+    // Puts a policy in force and shows it everywhere. Startup does this with what the registry says; the
+    // smoke walk calls it with each policy in turn.
+    internal void ApplyPolicy(PolicySettings policy)
+    {
+        Coordinator.Policy = policy;
+        hud?.EndConsent(); links = new LinkGate();
+        Settings?.View.RefreshPolicy(); Flyout.Rebuild(); UpdateTray(); Updated?.Invoke();
+    }
     // For the smoke walk: what was last said about a link that was not run.
     internal string LastLinkRefusal { get; private set; } = "";
     void AskAboutLink(LinkAsk ask)

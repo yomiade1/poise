@@ -43,10 +43,17 @@
           <StackPanel>
             <TextBlock Style="{StaticResource PageTitle}" Text="{Binding PageName}" AutomationProperties.HeadingLevel="Level1"/>
             <TextBlock Style="{StaticResource Lead}" Text="{Binding Lead}" Margin="0,4,0,18"/>
+            <!-- Shown on every page when an administrator has locked settings. -->
+            <Border x:Name="ManagedBanner" Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,16" Visibility="{Binding ManagedNote, Converter={StaticResource Vis}}">
+              <DockPanel>
+                <p:Icon DockPanel.Dock="Left" Text="&#xE72E;" VerticalAlignment="Top" Margin="0,2,10,0"/>
+                <TextBlock x:Name="ManagedText" Text="{Binding ManagedNote}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+              </DockPanel>
+            </Border>
 
             <!-- General -->
             <StackPanel Visibility="{Binding IsGeneral, Converter={StaticResource Vis}}">
-              <Border Style="{StaticResource PageCard}">
+              <Border Style="{StaticResource PageCard}" IsEnabled="{Binding CanEdit}">
                 <StackPanel>
                   <p:ReflowRow Margin="0,10">
                     <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource RowTitle}" Text="Appearance"/><TextBlock Style="{StaticResource Hint}" Text="System follows Windows. High contrast themes are always honored."/></StackPanel>
@@ -142,7 +149,7 @@
               <ListBox x:Name="SceneTabList" Style="{StaticResource SegmentedAuto}" ItemsSource="{Binding SceneTabs}" SelectedItem="{Binding EditTab, Mode=TwoWay}" AutomationProperties.Name="Scene to edit">
                 <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate></ListBox.ItemTemplate>
               </ListBox>
-              <WrapPanel Margin="0,10,0,16">
+              <WrapPanel Margin="0,10,0,16" IsEnabled="{Binding CanEdit}">
                 <Button MinHeight="40" Content="New scene" Command="{Binding NewScene}" Margin="0,0,8,0"/>
                 <Button MinHeight="40" Content="Reset this scene" Command="{Binding ResetScene}" AutomationProperties.Name="{Binding ResetName}" Visibility="{Binding IsBuiltInScene, Converter={StaticResource Vis}}"/>
                 <Button MinHeight="40" Content="Delete this scene" Command="{Binding DeleteScene}" AutomationProperties.Name="{Binding DeleteName}" Visibility="{Binding IsCustomScene, Converter={StaticResource Vis}}"/>
@@ -156,7 +163,7 @@
                   </WrapPanel>
                 </StackPanel>
               </Border>
-              <Border Style="{StaticResource LooseCard}">
+              <Border Style="{StaticResource LooseCard}" IsEnabled="{Binding CanEdit}">
                 <StackPanel>
                   <TextBlock Style="{StaticResource CardTitle}" Text="{Binding SceneHeading}" AutomationProperties.HeadingLevel="Level2"/>
                   <TextBlock Style="{StaticResource Hint}" Text="Changes are written down before they are applied, then restored in reverse. Settings that were already on, and changes you make later yourself, are left alone." Margin="0,0,0,6"/>
@@ -172,7 +179,7 @@
                   </p:Repeater>
                 </StackPanel>
               </Border>
-              <Border Style="{StaticResource PageCard}">
+              <Border Style="{StaticResource PageCard}" IsEnabled="{Binding CanEdit}">
                 <StackPanel>
                   <p:ReflowRow Margin="0,10" Visibility="{Binding IsCustomScene, Converter={StaticResource Vis}}">
                     <StackPanel VerticalAlignment="Center">
@@ -217,7 +224,7 @@
                   <Button VerticalAlignment="Center" MinHeight="44" Content="Fifteen more minutes" Command="{Binding ExtendRecording}" IsEnabled="{Binding IsRecordingOn}"/>
                 </p:ReflowRow>
               </Border>
-              <Border Style="{StaticResource LooseCard}">
+              <Border Style="{StaticResource LooseCard}" IsEnabled="{Binding CanEdit}">
                 <StackPanel>
                   <TextBlock Style="{StaticResource CardTitle}" Text="Apps to keep visible" AutomationProperties.HeadingLevel="Level2"/>
                   <TextBlock Style="{StaticResource Hint}" Text="Hide Other Apps never minimizes these, the app you are using, or Poise. This list is the same for every scene." Margin="0,0,0,10"/>
@@ -256,7 +263,7 @@
             </StackPanel>
 
             <!-- Switches -->
-            <StackPanel x:Name="SwitchesPage" Visibility="{Binding IsSwitches, Converter={StaticResource Vis}}">
+            <StackPanel x:Name="SwitchesPage" Visibility="{Binding IsSwitches, Converter={StaticResource Vis}}" IsEnabled="{Binding CanEdit}">
               <TextBlock Style="{StaticResource Para}" Text="Each group keeps its own order. Move a switch with the arrow buttons, or drag it by its handle. Choose where each one is listed: always, under More switches, or not at all."/>
               <TextBlock Style="{StaticResource Para}" Text="The flyout is ordered by what you use most (General). This order is used when that is turned off." Visibility="{Binding OrderIsByUse, Converter={StaticResource Vis}}"/>
               <p:Repeater ItemsSource="{Binding OrderGroups}">
@@ -287,7 +294,7 @@
 
             <!-- Shortcuts -->
             <StackPanel Visibility="{Binding IsShortcuts, Converter={StaticResource Vis}}">
-              <Border Style="{StaticResource PageCard}">
+              <Border Style="{StaticResource PageCard}" IsEnabled="{Binding CanEdit}">
                 <p:Repeater ItemsSource="{Binding Hotkeys}">
                   <p:Repeater.ItemTemplate><DataTemplate>
                     <p:ReflowRow Margin="0,6" LabelMin="200" Gap="8">
@@ -361,7 +368,7 @@
                 <StackPanel>
                   <TextBlock Style="{StaticResource CardTitle}" Text="Always allowed" AutomationProperties.HeadingLevel="Level2"/>
                   <TextBlock Style="{StaticResource Hint}" Text="You chose “Always allow this action” for these, so links may do them without asking. Remove one to be asked again." Margin="0,4,0,8"/>
-                  <p:Repeater x:Name="LinkAllowedList" ItemsSource="{Binding LinkAllowed}">
+                  <p:Repeater x:Name="LinkAllowedList" ItemsSource="{Binding LinkAllowed}" IsEnabled="{Binding CanEdit}">
                     <p:Repeater.ItemTemplate><DataTemplate>
                       <DockPanel MinHeight="44">
                         <Button DockPanel.Dock="Right" MinHeight="36" Margin="12,0,0,0" VerticalAlignment="Center" Content="Remove" Command="{Binding Remove}" AutomationProperties.Name="{Binding RemoveName}"/>

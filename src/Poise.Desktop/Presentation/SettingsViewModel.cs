@@ -63,8 +63,9 @@ public sealed class RecordingMember(DesktopApp app, SettingsViewModel owner, Swi
 {
     public string Id => definition.Id;
     public string Name => definition.Name;
-    public string Reason => reason;
-    public void Changed() => Raise(nameof(Included));
+    // Why the switch cannot be used: policy's reason first, otherwise what the PC said when Settings opened.
+    public string Reason => app.Policy.SwitchRefusal(definition.Id) ?? reason;
+    public void Changed() { Raise(nameof(Included)); Raise(nameof(Reason)); }
     public bool Included
     {
         get => owner.Editing.Switches.Contains(definition.Id);
@@ -203,7 +204,7 @@ public sealed class SettingsViewModel : Observable
         TaskbarOptions = new Command(() => { app.Flyout.ShowDetail("taskbar"); app.Flyout.ShowAtTray(); });
         CopyReport = new Command(() =>
         {
-            string report = JsonSerializer.Serialize(new { application = "Poise " + ProductInfo.Version, os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.RunningScene == Scene.RecordId, scene = app.Coordinator.Journal.RunningScene, pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.State(d.Id).Ok }) }, FileStore.Json);
+            string report = JsonSerializer.Serialize(new { application = "Poise " + ProductInfo.Version, os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.RunningScene == Scene.RecordId, scene = app.Coordinator.Journal.RunningScene, policy = app.Policy.InForce(), pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.State(d.Id).Ok }) }, FileStore.Json);
             Clipboard.SetText(report);
             Say("Diagnostic report copied. It lists switch availability and pending changes, including any error messages, which can mention device or file names. Review it before sharing.");
         });
@@ -250,6 +251,16 @@ public sealed class SettingsViewModel : Observable
             case "Links and automation": RefreshLinks(); break;
         }
         foreach (string property in new[] { nameof(Page), nameof(PageName), nameof(Lead), nameof(IsGeneral), nameof(IsRecording), nameof(IsSwitches), nameof(IsShortcuts), nameof(IsTaskbar), nameof(IsLinks), nameof(IsAbout), nameof(IsWelcome) }) Raise(property);
+    }
+    // --- Policy (S4) ---
+    // With settings locked by an administrator every page says so and its settings are disabled. Starting and
+    // stopping, restoring, and quitting are not settings and stay available.
+    public bool CanEdit => !app.Policy.LockSettings;
+    public string ManagedNote => app.Policy.LockSettings ? PolicySettings.SettingsLocked : "";
+    public void RefreshPolicy()
+    {
+        foreach (string property in new[] { nameof(CanEdit), nameof(ManagedNote), nameof(ResolutionLocked), nameof(CanChooseResolution), nameof(ResolutionHint) }) Raise(property);
+        RaiseLinks(); foreach (var member in RecordingMembers) member.Changed();
     }
     // --- Links and automation ---
     // What happens when a poise:// link would change something. Policy can force the answer; the forced mode
@@ -464,8 +475,8 @@ public sealed class SettingsViewModel : Observable
     IReadOnlyList<string> resolutions = ["As it is"];
     public IReadOnlyList<string> Resolutions { get => resolutions; private set { resolutions = value; Raise(); } }
     public bool ResolutionLocked => app.Coordinator.Journal.Recording || app.Coordinator.Owns("recordingResolution");
-    public bool CanChooseResolution => !ResolutionLocked;
-    public string ResolutionHint => ResolutionLocked ? "Stop the scene that is running and restore its display change before choosing a different resolution."
+    public bool CanChooseResolution => !ResolutionLocked && !app.Policy.DisableResolutionChange;
+    public string ResolutionHint => app.Policy.DisableResolutionChange ? PolicySettings.ResolutionOff : ResolutionLocked ? "Stop the scene that is running and restore its display change before choosing a different resolution."
         : "Only modes your primary display offers are listed. The previous mode is put back when the scene stops. \"As it is\" leaves the display unchanged.";
     public string Resolution
     {
@@ -473,7 +484,7 @@ public sealed class SettingsViewModel : Observable
         set
         {
             if (value is null || value == editing.Resolution) return;
-            if (ResolutionLocked) { Say(ResolutionHint, true); Raise(); return; }
+            if (ResolutionLocked || app.Policy.DisableResolutionChange) { Say(ResolutionHint, true); Raise(); return; }
             editing.Resolution = value; app.SavePreferences(); app.Refresh(); Raise(); Say(value == "As it is" ? $"The {editing.Name} scene leaves the display resolution as it is." : $"The {editing.Name} scene switches the primary display to {value}.");
         }
     }
