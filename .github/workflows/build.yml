@@ -27,7 +27,7 @@ jobs:
         run: ./Build.ps1 -Test -Publish
       - name: UI smoke walk
         shell: pwsh
-        run: ./tests/Smoke.ps1 -Architecture X64 -Output (Join-Path $env:RUNNER_TEMP 'smoke')
+        run: ./tests/Smoke.ps1 -Locale -Architecture X64 -Output (Join-Path $env:RUNNER_TEMP 'smoke')
       # Installs, upgrades with Poise running (asked to close, restored, started again) and uninstalls, in a
       # scratch folder with its own data folder.
       - name: Installer checks
@@ -72,7 +72,7 @@ jobs:
           Copy-Item -LiteralPath release/Poise-Setup-arm64.exe -Destination artifacts/arm64/Poise-installer/Poise-Setup.exe
       - name: UI smoke walk
         shell: pwsh
-        run: ./tests/Smoke.ps1 -Exe artifacts/arm64/Poise/Poise.exe -Architecture Arm64 -Output (Join-Path $env:RUNNER_TEMP 'smoke')
+        run: ./tests/Smoke.ps1 -Locale -Exe artifacts/arm64/Poise/Poise.exe -Architecture Arm64 -Output (Join-Path $env:RUNNER_TEMP 'smoke')
       - name: Installer checks
         shell: pwsh
         run: ./tests/Verify-Release.ps1 -InstallerOnly -Exe (Resolve-Path artifacts/arm64/Poise/Poise.exe) -Installer (Resolve-Path artifacts/arm64/Poise-installer/Poise-Setup.exe)
