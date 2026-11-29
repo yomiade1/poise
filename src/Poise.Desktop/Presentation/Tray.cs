@@ -23,9 +23,12 @@ internal static class TrayIcons
         using var g = Drawing.Graphics.FromImage(bitmap);
         g.SmoothingMode = Drawing.Drawing2D.SmoothingMode.AntiAlias; g.PixelOffsetMode = Drawing.Drawing2D.PixelOffsetMode.HighQuality; g.Clear(Drawing.Color.Transparent);
         var ink = Ink(lightTaskbar); float s = size, stroke = Math.Max(1.6f, s * 0.11f), inset = stroke / 2 + s * 0.05f;
-        var ring = new Drawing.RectangleF(inset, inset, s - 2 * inset, s - 2 * inset);
-        float barWidth = s * 0.42f, barHeight = Math.Max(1.6f, s * 0.11f);
-        var bar = new Drawing.RectangleF((s - barWidth) / 2, (s - barHeight) / 2, barWidth, barHeight);
+        // With a badge, the mark is drawn a little smaller and towards the top left, so that the badge sits
+        // below its bar and only crosses the ring: the mark stays recognisable at 16 pixels.
+        float m = kind is TrayKind.Muted or TrayKind.Attention ? s * 0.84f : s;
+        var ring = new Drawing.RectangleF(inset, inset, m - 2 * inset, m - 2 * inset);
+        float barWidth = m * 0.42f, barHeight = Math.Max(1.6f, s * 0.10f);
+        var bar = new Drawing.RectangleF((m - barWidth) / 2, (m - barHeight) / 2, barWidth, barHeight);
         using var solid = new Drawing.SolidBrush(ink); using var clear = new Drawing.SolidBrush(Drawing.Color.Transparent);
         if (kind == TrayKind.Scene)
         {
@@ -36,12 +39,12 @@ internal static class TrayIcons
         if (kind is TrayKind.Muted or TrayKind.Attention)
         {
             // The badge sits in the lower right corner, on a patch cleared out of the mark so that it reads at 16 pixels.
-            float b = s * 0.56f; var badge = new Drawing.RectangleF(s - b, s - b, b, b);
-            g.CompositingMode = Drawing.Drawing2D.CompositingMode.SourceCopy; g.FillEllipse(clear, Drawing.RectangleF.Inflate(badge, s * 0.07f, s * 0.07f)); g.CompositingMode = Drawing.Drawing2D.CompositingMode.SourceOver;
+            float b = s * 0.5f; var badge = new Drawing.RectangleF(s - b, s - b, b, b);
+            g.CompositingMode = Drawing.Drawing2D.CompositingMode.SourceCopy; g.FillEllipse(clear, Drawing.RectangleF.Inflate(badge, s * 0.04f, s * 0.04f)); g.CompositingMode = Drawing.Drawing2D.CompositingMode.SourceOver;
             float line = Math.Max(1.4f, s * 0.09f);
             if (kind == TrayKind.Muted)
             {
-                using var red = new Drawing.SolidBrush(lightTaskbar ? Drawing.Color.FromArgb(0xC4, 0x2B, 0x1C) : Drawing.Color.FromArgb(0xFF, 0x6B, 0x62));
+                using var red = new Drawing.SolidBrush(lightTaskbar ? Drawing.Color.FromArgb(0xD1, 0x34, 0x38) : Drawing.Color.FromArgb(0xFF, 0x6B, 0x62));
                 g.FillEllipse(red, badge);
                 using var slash = new Drawing.Pen(lightTaskbar ? Drawing.Color.White : Drawing.Color.FromArgb(0x1C, 0x1D, 0x22), line) { StartCap = Drawing.Drawing2D.LineCap.Round, EndCap = Drawing.Drawing2D.LineCap.Round };
                 g.DrawLine(slash, badge.Left + b * 0.28f, badge.Top + b * 0.28f, badge.Right - b * 0.28f, badge.Bottom - b * 0.28f);

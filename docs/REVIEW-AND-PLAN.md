@@ -49,7 +49,7 @@ The restoration core is the strongest part of the codebase: intent is journaled 
 | R1 | **Partly done in 0.3.0 (`0dbf386`): reads moved to a background pass with a cached snapshot; still polled, no change notifications.** While the flyout is visible, every switch is read once a second on the UI thread: two Core Audio enumerations, `EnumWindows`, `EnumDisplayDevices`, and a `Process.GetProcessById` per tracked window. A slow audio service freezes the panel. `status` over the pipe does the same. | Move reads to a background worker with a cached snapshot. Subscribe to changes instead of polling (`IMMNotificationClient`, `IAudioEndpointVolumeCallback`, WinEvent hooks, registry notify). |
 | R2 | **Partly done in 0.3.0 (`9cf70f2`): elevated and unresponsive windows are skipped with a note; the remaining short wait is still on the UI thread.** Hide Other Apps sleeps on the UI thread for up to 1 s waiting for windows to settle. Elevated windows cannot be minimized by a non-elevated process, so they always hit the full wait and then report "Windows did not confirm". | Run off the UI thread; detect elevated windows and skip them with a clear note. |
 | R3 | The spotlight redraws a full-screen layered WPF window per monitor at 60 Hz. Layered WPF windows are composed in software; expect high CPU at 4K. *Measure on Windows.* | Move a small window or a region with the pointer, or render with DirectComposition. |
-| R4 | **Done in 0.3.0 (`193c6b7`) with the existing look and the tray icon's notification; the designed feedback is Phase 3.** A notice is one string that stays until something overwrites it ("Everything restored." stays for hours). Errors raised while the flyout is closed (timer restore failures, refused links) are never seen. | Replace with typed, timed messages plus toasts for anything that needs attention. |
+| R4 | **Done in 0.3.0 (`193c6b7`); the designed on-screen feedback replaced the tray notification in 0.5.0.** A notice is one string that stays until something overwrites it ("Everything restored." stays for hours). Errors raised while the flyout is closed (timer restore failures, refused links) are never seen. | Replace with typed, timed messages plus toasts for anything that needs attention. |
 | R5 | **Fixed in 0.3.0 (`12edfa2`).** Preferences have a `Version` field that is never checked. A null `Before`/`After` in a hand-edited journal entry crashes startup. | Validate and migrate on load. |
 | R6 | **Done in 0.3.0 (`5c97ec8`); the crash and sign-in paths themselves have not been observed.** A crash leaves the microphone muted, taskbar hidden and theme changed until Poise is started again. | Register a restart with `RegisterApplicationRestart`, and offer recovery at next sign-in even when "start with Windows" is off. |
 
@@ -70,11 +70,11 @@ No remote attack surface was found: there is no network code, the pipe is curren
 **Half-present today**
 
 - Six of sixteen switches are placeholders that can never be turned on (Tray Icons, Night light, Adaptive Color, Do Not Disturb, Headphones, Screen Saver). They are listed as switches, counted as "off", and offered as Recording Mode checkboxes. Identifiers and aliases still carry the Mac names (`dock`, `menuBar`, `airPods`, `nightShift`, `trueTone`). *Renamed on disk in 0.3.0 (`12edfa2`); the old names remain aliases.*
-- One preset only. Recording, presenting and focus need different sets.
-- No feedback when a hotkey fires, a timer ends, or a countdown runs with the flyout closed.
-- Nothing outside the flyout shows that the microphone is muted or a scene is on. The tray icon never changes.
-- Kept apps are typed as process names in a text box.
-- Backdrop, spotlight and resolution cannot be aimed at a chosen display.
+- One preset only. Recording, presenting and focus need different sets. *Done in 0.5.0: scenes.*
+- No feedback when a hotkey fires, a timer ends, or a countdown runs with the flyout closed. *Done in 0.5.0.*
+- Nothing outside the flyout shows that the microphone is muted or a scene is on. The tray icon never changes. *Done in 0.5.0.*
+- Kept apps are typed as process names in a text box. *A picker in 0.4.0; app names and icons in 0.5.0.*
+- Backdrop, spotlight and resolution cannot be aimed at a chosen display. *Backdrop and spotlight done in 0.5.0; a scene's resolution is still the primary display's.*
 - Upgrading requires quitting Poise by hand first.
 - English only; every string is inline in code.
 
@@ -212,6 +212,30 @@ Token-based theme (dark, light, high contrast), full control templates, XAML vie
 
 **Phase 3 — scenes and feedback (0.5)**
 Multiple scenes with migration from Recording Mode; on-screen confirmation, countdown and keyboard-lock progress; state-aware tray icon and themed tray menu; recovery centre; running-app picker; per-display targeting.
+
+*Status, 2026-11-29: complete on `phase/3-scenes` except one part of per-display targeting (a scene's resolution on a display other than the primary one); green on Windows CI (PHASE3_RUN, commit `PHASE3_SHA`). Not yet run by hand, and not yet seen in a real notification area, on a second display, or heard with a screen reader.*
+
+| Item | Commit | State | How it was checked |
+|---|---|---|---|
+| Inventory of Recording Mode and the replaced parts of 0.4.0 | `1edcda4`, ticked in `a0075f1` | Done | `docs/PHASE-3-INVENTORY.md`: 49 lines, all present in 0.5.0; renamed, moved and changed ones are marked. |
+| Scenes in the core, migration, commands and links (decision 2) | `1edcda4` | Done | 59 core checks written with the code (migration 26, rules 24, links 9), including a fixture written by 0.4.0's own `Coordinator` and `FileStore` with Recording Mode interrupted; eight of the fixes were removed in turn and the suite failed for seven (the eighth turned out to be guarded twice). On Windows CI: start, refusal of a second scene, `scenes`, `scene-start`, `scene-stop`, `recording-start`, `recording-stop`, and a link's `scene-stop` on the real keyboard lock. |
+| Scene picker, Scenes page, per-scene list on options pages | `d140348` | Done | On Windows CI: pick through the selection pattern, create, rename (and a refused name), fill, start, refuse a second, extend, stop, delete (refused while running, then confirmed), reset a built-in scene, nine scenes wrapping in the picker, each read back from `preferences.json`. |
+| On-screen feedback: confirmation, countdown, keyboard-lock progress, problem card | `d140348` | Done | 11 core checks on the wording and placement; on Windows CI each window in three themes through the view checks, with no-activate and topmost styles, the foreground window unchanged, position on the pointer's display, click-through for the confirmation, and what was announced. Confirmations from a shortcut, a link, a timer and a scene; none with the setting off. |
+| Tray icon and menu | `d140348` | Done | 7 core checks on state, tooltip and menu lines; on Windows CI 40 drawings (4 states, 2 taskbar colours, 5 sizes) compared pairwise, the menu's automation tree, Invoke on a line, the Windows Forms request path, and the menu while a scene runs. |
+| Recovery list | `d140348` | Done | 4 core checks on the lines; on Windows CI a failed display change, a healthy change and an unknown identifier listed with their buttons; Restore now and Forget. |
+| Kept apps by name and icon | `d140348` | Done | 2 core checks; on Windows CI the one app with a window on the runner was added by name, kept by process name, and removed. |
+| Per-display targeting | `d140348` | Backdrop and spotlight done; scene resolution not | 7 core checks on the choice and its fallback; on Windows CI primary, pointer, all, and a chosen display that does not exist, on a runner with one display. |
+| Plain error sentences; sliding knob | `d140348` | Done | 4 core checks; on Windows CI no unavailable switch's caption reads like a system error and the detail is on its options page; the knob's position, and a slide sampled part-way. |
+
+- The core suite went from 272 to 366 checks.
+- **Existing checks edited: three**, all because Recording Mode is now called the Record scene. `Commands.HotkeyAction("recording")` is expected to be "Record scene" (was "Recording Mode"). The caption of a switch owned by `recording` is expected to be "On · Record scene" (was "On · Recording Mode"), in the caption check and in the 0.3.0 fixture's caption check. No other existing check was touched, none was removed, and the 0.3.0 check that nothing is rewritten or backed up still passes as it was.
+- **Where the Record scene is stored (a decision).** The brief asked for a tested migration that turns Recording Mode's settings into the Record scene, with a backup before rewriting. There is no rewrite: the Record scene *is* those settings, still in the same members of `preferences.json`, and the other scenes are in a new member. A file from 0.1.2 to 0.4.0 therefore loads as the Record scene exactly, byte-for-byte untouched if it was already current (0.3.0, 0.4.0), and an earlier version that opens a 0.5.0 file sees its Recording Mode unchanged. The cost: an earlier version that *saves* settings drops Present, Focus and user scenes without a warning (a version bump would have made 0.3.0 and 0.4.0 keep a copy and warn; it would also have rewritten every user's file on first start). The owner may prefer the bump.
+- **Record's journal owner is still `recording`** (a decision). Other scenes own as `scene:` and their identifier. This keeps every existing check and every earlier version reading a Record session as its own; ownership is per scene either way.
+- **`recording-stop` while another scene runs** reports an error and leaves that scene alone, rather than stopping whatever is running. `scene-stop` stops any scene.
+- **Alt-click and the tray menu start the scene picked in the flyout**, which is Record until the user picks another.
+- **Esc does not cancel the countdown.** Registering Esc as a hotkey for three seconds would take it from every other app. Cancel is the button on the countdown, or the scene's shortcut pressed again (the countdown says which).
+- **Problems that are not failed restores** (a refused link, a shortcut conflict at startup) use the same card without Retry and go away after 45 seconds, since they need no decision.
+- Phase 4 should know: links can start and stop scenes (`poise://scene-start/NAME`, `poise://scene-stop`), so consent must name the scene and what it turns on; a link's change is already confirmed on screen as "Requested by a link."; `Hud` is where a consent card belongs (it has the no-focus window, placement and announcement); policy "disable keyboard lock" has to cover scenes that include it; every new string is still inline (`Confirmations`, `TrayState`, `PendingText` and `SystemErrors` hold most of this phase's); the installer is untouched; the tray icon is drawn at run time, so there is no new icon asset to sign or package.
 
 **Phase 4 — trust and distribution (0.6 → 1.0)**
 Link consent and policy keys (S2, S4); code signing, pinned CI actions, SBOM, checksums; installer that closes and relaunches Poise, with progress; winget manifest; ARM64; optional signed update check; string resources and first localization.

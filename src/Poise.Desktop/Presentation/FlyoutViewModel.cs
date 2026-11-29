@@ -275,7 +275,7 @@ public sealed class DetailViewModel : Observable
         var all = Screens.All();
         var list = new List<Choice<string>> { new("All", "All displays"), new("Primary", "The primary display"), new("Pointer", "The display the pointer is on") };
         if (all.Count > 1) list.AddRange(all.Select(d => new Choice<string>("Chosen:" + d.Name, Displays.Label(d, all))));
-        if (DisplayTarget == "Chosen" && !list.Any(c => string.Equals(c.Value, DisplayKey, StringComparison.OrdinalIgnoreCase))) list.Add(new(DisplayKey, "A display that is not connected (the primary display is used)"));
+        if (DisplayTarget == "Chosen" && !list.Any(c => string.Equals(c.Value, DisplayKey, StringComparison.OrdinalIgnoreCase))) list.Add(new(DisplayKey, "Not connected (primary is used)"));
         if (!list.Select(c => c.Value + c.Name).SequenceEqual(displayChoices.Select(c => c.Value + c.Name))) DisplayChoices = list;
         Raise(nameof(DisplayChoice));
     }

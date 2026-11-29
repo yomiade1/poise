@@ -690,6 +690,13 @@ try
     Check(Placement.Hud(new(0, 0, 1920, 1040), 1, 360, 150, corner: true) == new PixelRect(1536, 866, 360, 150) && Placement.Hud(new(-1280, 0, 1280, 984), 1, 360, 150, corner: true) is { Left: -384, Top: 810 }, "a card that needs a decision goes to the corner above the notification area");
     Check(Placement.Hud(new(0, 0, 300, 200), 2, 360, 150) is { Left: 0, Top: 0, Width: 300, Height: 200 } && Placement.Hud(new(100, 100, 800, 600), 0, 200, 50) is { Left: 400, Width: 200 }, "it never leaves the work area, however small that is");
 
+    // Kept apps are still stored by process name; the name each is shown by is kept beside the list.
+    var appStore = new FileStore(Path.Combine(root, "app-names")); var appPrefs = new Preferences();
+    appPrefs.KeptApps.Add("POWERPNT"); appPrefs.AppNames["POWERPNT"] = "PowerPoint"; appStore.Save("preferences.json", appPrefs);
+    var appBack = Schema.LoadPreferences(appStore, out _);
+    Check(appBack.KeptApps.SequenceEqual(["obs64", "ms-teams", "Teams", "Zoom", "ScreenClippingHost", "POWERPNT"]) && appBack.AppNames.Single() is { Key: "POWERPNT", Value: "PowerPoint" } && new Preferences().AppNames.Count == 0, "kept apps are saved by process name, with the name they are shown by beside them");
+    Check(JsonSerializer.Deserialize<Preferences>("{\"AppNames\":null}", FileStore.Json)!.Normalize().AppNames.Count == 0 && JsonSerializer.Deserialize<Preferences>("{\"AppNames\":{\"obs64\":\"OBS Studio\",\"x\":\"\",\"y\":null}}", FileStore.Json)!.Normalize().AppNames.Single().Value == "OBS Studio" && pref4.AppNames.Count == 0 && pref4.KeptApps.Count == 3, "a file without the names, or with empty ones, loads; the list of process names is untouched");
+
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement, sign-in recovery, flyout captions, theme contrast, scenes and their migration, links with scenes, display choice, on-screen feedback, plain error sentences, the tray and the recovery centre.");
 }
 finally { Directory.Delete(root, true); }

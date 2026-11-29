@@ -1,32 +1,58 @@
 # Implementation status
 
-0.4.0 preview, 2026-11-29. Windows desktop utility. Source and artifacts are under `poise-windows`.
+0.5.0 preview, 2026-11-29. Windows desktop utility. Source and artifacts are under `poise-windows`.
 
 | Product area | Status |
 |---|---|
 | Tray, flyout, options pages, Settings (XAML views bound to view-models; dark, light and high-contrast themes from one set of tokens; full control templates) | Implemented; exercised on Windows CI in every theme, not yet used by a person |
+| Scenes: Record (what Recording Mode was), Present, Focus and user-made ones; one at a time; each with its switches, countdown, time limit, resolution and shortcut; picker in the flyout, Scenes page in Settings | Implemented with regression tests; exercised on Windows CI |
+| On-screen feedback with the flyout closed: confirmation, countdown with Cancel, keyboard-lock progress, a card that waits for a failed restore; never takes focus; announced to assistive technology; can be turned off (confirmations only) | Implemented; wording has regression tests; windows exercised on Windows CI, not yet seen by a person or heard with a screen reader |
+| Tray icon drawn per state (idle, scene, microphone muted, needs attention), taskbar colour and size; themed, keyboard-operable tray menu | Implemented; drawings and the menu's automation tree exercised on Windows CI; not yet seen in a real notification area |
+| Recovery list (Settings › General): every pending change with who, when, error; Try again, Forget, Restore now, Windows Settings, Options | Implemented; lines have regression tests; exercised on Windows CI |
+| Backdrop and spotlight on all displays, the primary one, the pointer's, or a chosen one, with fallback to the primary | Implemented; the choice has regression tests; exercised on Windows CI with one display only |
 | List / Compact / Tiles; where each switch is listed (always, under More switches, hidden); order within groups by buttons or dragging, or by use | Implemented |
-| Appearance, start with Windows, shortcuts (Ctrl or Win, or Alt with another modifier; letters, digits, F1 to F24; entered by pressing them; conflicts reported on the row and at startup), kept apps with a picker of running apps | Implemented; the shortcut rule has regression tests |
+| Appearance, start with Windows, shortcuts (Ctrl or Win, or Alt with another modifier; letters, digits, F1 to F24; entered by pressing them; conflicts reported on the row and at startup), kept apps shown by app name and icon with a picker of running apps | Implemented; the shortcut rule has regression tests |
 | Journaling, reverse restoration, restart and sign-out recovery, partial failure retention, timers, reconciliation of changes undone outside Poise, Try again and Forget for any pending change, until times that apply to the current change only | Implemented with regression tests |
-| Data files: version check, validation and repair on load, migration of the five renamed identifiers with the original files kept, fixtures from 0.1.2, 0.2.0 and 0.2.1 | Implemented with regression tests |
-| Notices: kinds and lifetimes; problems raised while the flyout is closed shown from the tray icon | Implemented with regression tests; tray notification exercised on Windows CI |
+| Data files: version check, validation and repair on load, migration of the five renamed identifiers with the original files kept, scenes added without changing either file's version, fixtures from 0.1.2, 0.2.0, 0.2.1, 0.3.0 and 0.4.0 | Implemented with regression tests |
+| Notices: kinds and lifetimes; problems raised while the flyout is closed shown on screen as a card | Implemented with regression tests; exercised on Windows CI |
 | Switch states for display read by a background pass into a cache | Implemented with regression tests; exercised on Windows CI |
 | Restart after a crash; one-time start at the next sign-in while changes are pending | Implemented; the Windows calls are exercised on CI, the crash and sign-in paths are not |
 | Desktop icons, backdrop, minimize other windows, taskbar auto-hide, dark appearance | Native adapters implemented; real hardware coverage pending |
 | Keep Awake, microphone mute (default and communications inputs, restored by device ID; a changed default is muted as well on the next request and all are restored together), System Sounds mute (restored on the output device it changed) | Native adapters implemented; real-provider checks recorded in VALIDATION.md |
 | Keyboard lock, pointer spotlight | Implemented; keyboard secure desktop remains OS-controlled |
 | Screen saver | One-time command implemented |
-| Recording Mode | Manual start, countdown, plan, stop, timer, extensions and optional primary-monitor resolution implemented |
-| Automation | Current-user IPC; CLI commands print JSON and return exit codes; installed URI handler limited to safe actions, and unable to unmute the microphone or unlock the keyboard by any route (regression tests) |
+| Recording Mode | Now the Record scene; `recording-start`, `recording-stop` and the `recording` field are kept. Manual start, countdown, plan, stop, timer, extensions and optional primary-monitor resolution, per scene |
+| Automation | Current-user IPC; CLI commands print JSON and return exit codes; `scenes`, `scene-start NAME`, `scene-stop`; installed URI handler limited to safe actions, and unable to unmute the microphone or unlock the keyboard by any route (regression tests) |
 | Failure handling | Unhandled exceptions are logged; known-harmless ones are reported, anything else restores every change, tells the user and exits |
 | Distribution | Self-contained x64 app and per-user EXE installer; signing supported by Build.ps1 but no certificate yet; GitHub Actions build |
 | Windows-managed controls | A row of shortcuts into Windows Settings, each carrying its reason |
 | Accessibility | Names, help text, headings, live regions, focus rings and keyboard reach on every control, checked on CI through the automation peers; contrast checked from the token values. Not yet tried with Narrator or NVDA |
 | Product copy | Standalone onboarding, About, Taskbar & Tray and feature descriptions |
 
-Not implemented: automatic recording detection, direct tray icon management, Night light/adaptive color/DND control, headphone connection and battery controls, screen eyedropper and automatic updates. Timers offer relative presets, midnight, tomorrow 09:00 and a custom time of day. No licensing backend is required.
+Not implemented: automatic scene start (when an app starts or a display is duplicated), a scene resolution on a display other than the primary one, direct tray icon management, Night light/adaptive color/DND control, headphone connection and battery controls, screen eyedropper and automatic updates. Timers offer relative presets, midnight, tomorrow 09:00 and a custom time of day. No licensing backend is required.
 
 Screen-reader acceptance with Narrator and NVDA, real high-contrast themes, the Windows 11 build matrix, ARM64, multi-monitor mixed DPI/HDR, third-party screen-share output, headphone hardware and code signing remain unverified. This preview is not a production-readiness or universal-compatibility claim.
+
+## 0.5.0
+
+Phase 3 of `docs/REVIEW-AND-PLAN.md`: scenes and feedback. Built, tested and smoke-walked on GitHub Actions `windows-latest`; not run by hand, and not used with a screen reader, a second display or a real notification area. `VALIDATION.md` says what CI proved, which screenshots were looked at, and what needs a person. `docs/PHASE-3-INVENTORY.md` lists everything Recording Mode and the replaced parts of 0.4.0 offered and where each thing is now.
+
+Data format. Neither file's version changed, and nothing is rewritten when 0.5.0 first opens files from 0.3.0 or 0.4.0. The Record scene is stored in the members Recording Mode used (`Recording`, `Countdown`, `RecordingMinutes`, `RecordingResolution`, `Hotkeys["recording"]`), so there is nothing to migrate and an earlier version still finds its Recording Mode. New members, all ignored by earlier versions: in settings, `Scenes` (every scene but Record), `CurrentScene`, `Confirmations`, `TrayStatus`, `BackdropDisplay`, `BackdropDisplayName`, `SpotlightDisplay`, `SpotlightDisplayName`, `AppNames`; in the journal, `Scene` (the running scene's identifier; `Recording` is still true while any scene runs). Record's journal owner is still `recording`; other scenes own as `scene:` and their identifier. An earlier version that opens such a journal restores everything at startup, as it does for any interrupted session; if it saves settings, the scenes other than Record are dropped from the file.
+
+Core additions: `Scene`, the scene methods on `Preferences` and `Coordinator` (`StartScene`, `StopScene`, `ExtendScene`, `RunningScene`; `StartRecording` and the rest remain and mean Record), `Confirmations`, `SystemErrors`, `TrayState`, `PendingText`, `Displays`, `Placement.Hud`, and `Failure.Detail`.
+
+Done differently from the brief or the prototype, or left for later:
+
+- A scene's display resolution still applies to the primary display only. Choosing another display for it is not implemented: it changes how the display change is recorded and restored, and there is no second display on CI to try it on. Backdrop and spotlight targeting is implemented.
+- The countdown is cancelled with its Cancel button or by pressing the scene's shortcut again. Esc does not cancel it: taking Esc for the three seconds would take it away from every other app.
+- The on-screen confirmation is a layered window (so that it can be pill-shaped and let clicks through); the countdown, the problem card and the keyboard-lock window are ordinary windows with corners from Windows. The tray menu is a themed WPF context menu; the icon itself is still the Windows Forms `NotifyIcon`.
+- "The display with the pointer" for the backdrop and the spotlight is decided when the overlay is put up (and again when the display configuration changes), not continuously as the pointer moves.
+- The recovery list is the "Waiting to be restored" card on Settings › General, extended, not a page of its own.
+- Built-in scenes keep their names (scripts and links use them). Present and Focus start without a countdown; Record keeps the one Recording Mode had.
+- Kept apps show an icon only while the app is running; otherwise a generic mark. The name an app was added under is remembered.
+- Switch order still applies within fixed groups, and List, Compact and Tiles all remain, pending the owner's answer to the two layout questions.
+- Still message boxes: Poise cannot start; Poise has to close after an unexpected failure; quitting while some changes could not be restored.
+- Not in this phase: link consent, policy keys, signing, SBOM, installer changes, winget, ARM64, the update check, localization (phase 4). R3 (spotlight rendering cost) and the event subscriptions of R1 are still open.
 
 ## 0.4.0
 

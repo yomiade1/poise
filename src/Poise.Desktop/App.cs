@@ -837,7 +837,7 @@ public sealed class DesktopApp : Application
         Preferences.BackdropDisplay = "Chosen"; Preferences.BackdropDisplayName = @"\\.\DISPLAY77";
         Expect(Coordinator.Set("backdrop", true) == null && overlays["backdrop"].Covered.SequenceEqual([primaryDisplay.Name]) && (Coordinator.TakeNote() ?? "").Contains("not connected"), "a chosen display that is not connected falls back to the primary display, and says so");
         Flyout.ShowDetail("backdrop"); Flyout.ShowAtTray(); await Pause();
-        Expect(Flyout.DisplayChoice.StartsWith("A display that is not connected") && Preferences.BackdropDisplayName == @"\\.\DISPLAY77", "the options page shows that the chosen display is missing, and the choice is kept: " + Flyout.DisplayChoice);
+        Expect(Flyout.DisplayChoice.StartsWith("Not connected") && Preferences.BackdropDisplayName == @"\\.\DISPLAY77", "the options page shows that the chosen display is missing, and the choice is kept: " + Flyout.DisplayChoice);
         foreach (string theme in Skin.Themes)
         {
             ThemeOverride = theme; ApplyTheme(); await Pause();
