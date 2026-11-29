@@ -26,21 +26,18 @@ public static class LinkConsent
     // What a link may never turn on, also as part of a scene. (What it may never turn off is Coordinator.LinkGuarded.)
     public static readonly IReadOnlySet<string> NeverOn = new HashSet<string> { "keyboardLock" };
 
-    // What each switch does, as the end of "A link wants to …".
-    static readonly Dictionary<string, (string On, string Off)> Words = new()
+    // What a link wants, as a whole sentence, and the same thing as an entry in the list of what is always
+    // allowed. Each switch has its own words where it has them (Link.Wants.On.taskbar); the rest are named.
+    public static string Wants(string id, bool on)
     {
-        ["desktopIcons"] = ("hide the desktop icons", "show the desktop icons"),
-        ["backdrop"] = ("put a backdrop behind your window", "remove the backdrop"),
-        ["otherApps"] = ("hide other apps", "bring back the apps Poise hid"),
-        ["taskbar"] = ("hide the taskbar", "show the taskbar"),
-        ["darkMode"] = ("switch Windows to dark mode", "switch Windows out of dark mode"),
-        ["keepAwake"] = ("keep this PC awake", "let this PC sleep again"),
-        ["alertSounds"] = ("mute alert sounds", "unmute alert sounds"),
-        ["microphone"] = ("mute the microphone", "unmute the microphone"),
-        ["spotlight"] = ("turn on the pointer spotlight", "turn off the pointer spotlight"),
-    };
-    public static string Action(string id, bool on) =>
-        Words.TryGetValue(id, out var w) ? on ? w.On : w.Off : LinkText.TurnSwitch(Catalog.Find(id)?.Name ?? id, on);
+        string own = $"Link.Wants.{(on ? "On" : "Off")}.{id}";
+        return T.Has(own) ? T.S(own) : T.F(on ? "Link.Wants.On" : "Link.Wants.Off", Catalog.Title(id));
+    }
+    public static string Remembered(string id, bool on)
+    {
+        string own = $"Link.Remembered.{(on ? "On" : "Off")}.{id}";
+        return T.Has(own) ? T.S(own) : T.F(on ? "Link.Remembered.On" : "Link.Remembered.Off", Catalog.Title(id));
+    }
 
     // The name an allowance is remembered under. A scene's includes what it turns on, so an allowance given for
     // a scene does not carry over to whatever the scene is changed into later.
@@ -55,7 +52,7 @@ public static class LinkConsent
         int m = Array.IndexOf(args, "--minutes"); int? minutes = m >= 0 && m + 1 < args.Length && int.TryParse(args[m + 1], out int n) && n >= 0 && n <= Commands.MaxMinutes ? n : null;
         if (m >= 0 && minutes == null) return null;
         var journal = coordinator.Journal; var preferences = coordinator.Preferences;
-        string kept = journal.Entries.Any(e => Coordinator.LinkGuarded.Contains(e.Switch)) ? " " + LinkText.GuardedStay : "";
+        string kept = journal.Entries.Any(e => Coordinator.LinkGuarded.Contains(e.Switch)) ? LinkText.GuardedStay : "";
         switch (command)
         {
             case "on" or "off" or "toggle":
@@ -65,73 +62,76 @@ public static class LinkConsent
                 // Turning off something that is off and that Poise holds nothing for changes nothing.
                 if (!on && !state.Value!.On && !coordinator.Owns(id)) return null;
                 string[] run = minutes is int span && on ? ["--command", "on", id, "--minutes", span.ToString()] : ["--command", on ? "on" : "off", id];
-                return new($"{(on ? "on" : "off")}/{id}", LinkText.Wants(Action(id, on)), on ? LinkText.SwitchOn(minutes ?? 0) : LinkText.SwitchOff, run);
+                return new($"{(on ? "on" : "off")}/{id}", Wants(id, on), on ? LinkText.SwitchOn(minutes ?? 0) : LinkText.SwitchOff, run);
             case "scene-start" or "recording-start":
                 var scene = command == "recording-start" ? preferences.Record : preferences.FindScene(named);
                 if (scene == null || journal.RunningScene != null) return null;
-                var names = scene.Switches.Distinct().Where(s => !NeverOn.Contains(s) && coordinator.Read(s).Ok).Select(s => Catalog.Find(s)?.Name.ToLowerInvariant()).OfType<string>().ToList();
+                var names = scene.Switches.Distinct().Where(s => !NeverOn.Contains(s) && coordinator.Read(s).Ok).Where(s => Catalog.Find(s) != null).Select(Catalog.Phrase).ToList();
                 bool lockLeftOut = scene.Switches.Any(NeverOn.Contains);
-                return new(SceneKey(scene), LinkText.Wants(LinkText.StartScene(scene.Name)), LinkText.SceneDetail(names, scene.Resolution != "As it is" && !coordinator.Policy.DisableResolutionChange ? scene.Resolution : null, minutes ?? scene.Minutes, lockLeftOut), args);
+                return new(SceneKey(scene), LinkText.WantsStart(scene.Name), LinkText.SceneDetail(names, scene.Resolution != "As it is" && !coordinator.Policy.DisableResolutionChange ? scene.Resolution : null, minutes ?? scene.Minutes, lockLeftOut), args);
             case "scene-stop" or "recording-stop":
                 // Nothing running and nothing a scene left behind: stopping changes nothing. Record's own stop
                 // while another scene runs is refused by name without being asked about.
                 if (journal.RunningScene == null && !journal.Entries.Any(e => Scene.IsOwner(e.Owner))) return null;
                 if (command == "recording-stop" && journal.RunningScene is string other && other != Scene.RecordId) return null;
-                return new("scene-stop", LinkText.Wants(LinkText.StopScene(coordinator.RunningSceneName)), LinkText.StopDetail + kept, args);
+                return new("scene-stop", LinkText.WantsStop(coordinator.RunningSceneName), LinkText.Sentences(LinkText.StopDetail, kept), args);
             case "restore":
                 int held = journal.Entries.Select(e => e.Switch).Distinct().Count(s => !Coordinator.LinkGuarded.Contains(s));
                 if (held == 0 && !journal.Recording) return null;
-                return new("restore", LinkText.Wants(LinkText.RestoreAll), LinkText.RestoreDetail(held, coordinator.RunningSceneName) + kept, args);
+                return new("restore", LinkText.WantsRestore, LinkText.Sentences(LinkText.RestoreDetail(held, coordinator.RunningSceneName), kept), args);
             default: return null;
         }
     }
 }
 
-// The words of the question. English for now, in one place.
+// The words of the question.
 public static class LinkText
 {
-    public const string CardName = "A link is asking";
-    public const string Source = "Opened by a poise:// link from a web page, a document or another app.";
-    public const string AllowOnce = "Allow once", Refuse = "Don't allow", Always = "Always allow this action";
-    public const string GuardedStay = "A muted microphone or a locked keyboard stays as it is.";
-    public const string SwitchOff = "You can turn it on again in Poise.";
-    public const string RestoreAll = "restore everything Poise changed", StopDetail = "Everything the scene changed is put back.";
-    public const string TurnedOff = "poise:// links are turned off in Settings.", TurnedOffByPolicy = "poise:// links are turned off by your organization.";
-    public const string TooMany = "Too many links were opened at once. Wait a few seconds and try again.";
-    public const string Busy = "Another link is waiting for your answer.";
-    public const string Unanswered = "Nobody answered, so it was not allowed.", Refused = "You chose not to allow it.";
-    public const string Nobody = "Nobody is there to ask, so it was not allowed.";
-    public const string Asked = "Poise is asking on screen whether to allow it.";
-    public static string Keys(string shortcut) => $"To answer from the keyboard, press {shortcut}.";
-    public static string Wants(string action) => $"A link wants to {action}";
-    public static string TurnSwitch(string name, bool on) => on ? $"turn {name} on" : $"turn {name} off";
-    public static string StartScene(string name) => $"start the {name} scene";
-    public static string StopScene(string? name) => name == null ? "put back what a scene changed" : $"stop the {name} scene";
-    public static string SwitchOn(int minutes) => (minutes > 0 ? $"It turns off by itself after {SwitchCaption.Span(TimeSpan.FromMinutes(minutes))}. " : "") + "You can undo it with Restore in Poise.";
-    public static string SceneDetail(IReadOnlyList<string> names, string? resolution, int minutes, bool lockLeftOut) =>
-        (names.Count == 0 ? "The scene turns nothing on at the moment." : $"It turns on {Sentence(names)}.")
-        + (resolution != null ? $" It sets the display to {resolution}." : "")
-        + (minutes > 0 ? $" It stops by itself after {SwitchCaption.Span(TimeSpan.FromMinutes(minutes))}." : "")
-        + (lockLeftOut ? " Lock Keyboard is left out: a link can never lock the keyboard." : "");
-    public static string RestoreDetail(int changes, string? scene) =>
-        (scene != null ? $"The {scene} scene stops. " : "") + (changes == 0 ? "Nothing else is waiting to be put back." : changes == 1 ? "1 change is put back." : $"{changes} changes are put back.");
+    public static string CardName => T.S("Link.CardName");
+    public static string Source => T.S("Link.Source");
+    public static string AllowOnce => T.S("Link.AllowOnce");
+    public static string Refuse => T.S("Link.Refuse");
+    public static string Always => T.S("Link.Always");
+    public static string GuardedStay => T.S("Link.GuardedStay");
+    public static string SwitchOff => T.S("Link.SwitchOff");
+    public static string StopDetail => T.S("Link.StopDetail");
+    public static string TurnedOff => T.S("Link.TurnedOff");
+    public static string TurnedOffByPolicy => T.S("Link.TurnedOffByPolicy");
+    public static string TooMany => T.S("Link.TooMany");
+    public static string Busy => T.S("Link.Busy");
+    public static string Unanswered => T.S("Link.Unanswered");
+    public static string Refused => T.S("Link.Refused");
+    public static string Nobody => T.S("Link.Nobody");
+    public static string Asked => T.S("Link.Asked");
+    public static string Keys(string shortcut) => T.F("Link.Keys", shortcut);
+    public static string WantsStart(string scene) => T.F("Link.Wants.SceneStart", scene);
+    public static string WantsStop(string? scene) => scene == null ? T.S("Link.Wants.SceneCleanup") : T.F("Link.Wants.SceneStop", scene);
+    public static string WantsRestore => T.S("Link.Wants.Restore");
+    public static string SwitchOn(int minutes) => minutes > 0 ? T.F("Link.SwitchOnTimed", SwitchCaption.Span(TimeSpan.FromMinutes(minutes))) : T.S("Link.SwitchOn");
+    // Whole sentences, one after another.
+    public static string SceneDetail(IReadOnlyList<string> names, string? resolution, int minutes, bool lockLeftOut) => Sentences(
+        names.Count == 0 ? T.S("Link.Scene.Nothing") : T.F("Link.Scene.TurnsOn", T.List(names)),
+        resolution != null ? T.F("Link.Scene.Resolution", resolution) : "",
+        minutes > 0 ? T.F("Link.Scene.Limit", SwitchCaption.Span(TimeSpan.FromMinutes(minutes))) : "",
+        lockLeftOut ? T.S("Link.Scene.LockLeftOut") : "");
+    public static string RestoreDetail(int changes, string? scene) => Sentences(
+        scene != null ? T.F("Link.Restore.SceneStops", scene) : "",
+        changes == 0 ? T.S("Link.Restore.NothingElse") : T.N("Link.Restore.PutBack", changes));
+    public static string Sentences(params string[] sentences) => string.Join(T.S("List.Sentences"), sentences.Where(x => x.Length > 0));
     // What a remembered allowance is called in Settings, from its key.
     public static string Remembered(string key, Preferences preferences)
     {
         int slash = key.IndexOf('/'); string verb = slash < 0 ? key : key[..slash], rest = slash < 0 ? "" : key[(slash + 1)..];
         return verb switch
         {
-            "on" => Sentence(LinkConsent.Action(rest, true)),
-            "off" => Sentence(LinkConsent.Action(rest, false)),
-            "scene-start" => Sentence(StartScene(preferences.AllScenes().FirstOrDefault(s => s.Id == rest.Split('=')[0])?.Name ?? rest.Split('=')[0])),
-            "scene-stop" => "Stop the scene that is running",
-            "restore" => Sentence(RestoreAll),
+            "on" => LinkConsent.Remembered(rest, true),
+            "off" => LinkConsent.Remembered(rest, false),
+            "scene-start" => T.F("Link.Remembered.SceneStart", preferences.AllScenes().FirstOrDefault(s => s.Id == rest.Split('=')[0])?.Name ?? rest.Split('=')[0]),
+            "scene-stop" => T.S("Link.Remembered.SceneStop"),
+            "restore" => T.S("Link.Remembered.Restore"),
             _ => key,
         };
     }
-    static string Sentence(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
-    // "a", "a and b", "a, b and c".
-    public static string Sentence(IReadOnlyList<string> items) => items.Count switch { 0 => "", 1 => items[0], _ => string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1] };
 }
 
 public enum LinkVerdict { Run, Ask, Refuse }

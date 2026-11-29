@@ -69,6 +69,12 @@ public static class Catalog
         new("keyboardLock", "Lock Keyboard", "Hold ordinary keys while cleaning. Press Esc five times to unlock.", "⌨", "#BFE963"),
         new("spotlight", "Pointer Spotlight", "Dim the screen around your pointer so viewers can follow it.", "⌖", "#FF96CA")
     ];
+    // Name and Description above are the English that scripts see in command replies, and never change with the
+    // language. What people are shown comes from these: the switch's name, what it does, and its name as it
+    // reads inside a sentence ("hide desktop icons").
+    public static string Title(string id) => T.Has($"Switch.{id}.Name") ? T.S($"Switch.{id}.Name") : Find(id)?.Name ?? id;
+    public static string About(string id) => T.Has($"Switch.{id}.About") ? T.S($"Switch.{id}.About") : Find(id)?.Description ?? "";
+    public static string Phrase(string id) => T.Has($"Switch.{id}.Phrase") ? T.S($"Switch.{id}.Phrase") : Title(id);
     public static SwitchDefinition Get(string id) => All.First(x => x.Id == id);
     public static SwitchDefinition? Find(string id) => All.FirstOrDefault(x => x.Id == id);
 }
@@ -95,8 +101,8 @@ public static class SwitchCaption
     public static string Span(TimeSpan left)
     {
         int minutes = (int)Math.Ceiling(Math.Max(0, left.TotalMinutes) - 1e-9);
-        if (minutes < 60) return minutes + " min";
-        return minutes % 60 == 0 ? minutes / 60 + " h" : $"{minutes / 60} h {minutes % 60} min";
+        if (minutes < 60) return T.F("Span.Minutes", minutes);
+        return minutes % 60 == 0 ? T.F("Span.Hours", minutes / 60) : T.F("Span.HoursMinutes", minutes / 60, minutes % 60);
     }
 }
 public sealed class SettingsSaveException(Exception inner) : IOException("Your settings could not be saved: " + inner.Message, inner);

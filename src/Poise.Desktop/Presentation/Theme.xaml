@@ -28,6 +28,7 @@
     <Setter Property="FontFamily" Value="{StaticResource UiFont}"/><Setter Property="FontSize" Value="14"/>
     <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="Background" Value="{DynamicResource Bg}"/>
     <Setter Property="UseLayoutRounding" Value="True"/><Setter Property="SnapsToDevicePixels" Value="True"/>
+    <Setter Property="FlowDirection" Value="{x:Static p:Skin.Flow}"/>
   </Style>
 
   <!-- Text. There is no implicit TextBlock style on purpose: it would override the colour a button gives its label. -->

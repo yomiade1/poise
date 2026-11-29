@@ -34,6 +34,8 @@ public static class Skin
     // The theme files are compiled into whichever program shows them: Poise itself, and its installer.
     static readonly string Assembly = typeof(Skin).Assembly.GetName().Name!;
     public static Uri ThemeUri => new($"/{Assembly};component/Presentation/Theme.xaml", UriKind.Relative);
+    // Right to left for languages written that way. Every window takes it from WindowBase in Theme.xaml.
+    public static FlowDirection Flow => T.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
     // Set while nobody is watching (an unattended run): nothing animates.
     public static bool Still { get; set; }
     // High contrast themes are the user's own colours. Each token maps to the system colour with the same job,

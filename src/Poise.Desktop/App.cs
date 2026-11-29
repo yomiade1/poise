@@ -128,6 +128,11 @@ public sealed class DesktopApp : Application
     [STAThread]
     public static int Main(string[] args)
     {
+        // The language is Windows' display language when Poise has it, otherwise English. The smoke walk compares
+        // what it sees with English. --pseudo and --rtl are for testing (docs/LOCALIZATION.md).
+        T.Use(args.Contains("--smoke") ? System.Globalization.CultureInfo.GetCultureInfo("en") : System.Globalization.CultureInfo.CurrentUICulture);
+        if (args.Contains("--pseudo")) T.Pseudo = true;
+        if (args.Contains("--rtl")) T.RightToLeft = true;
         bool automation = args.Contains("--command");
         if (Commands.IsUriLaunch(args, out string? refused))
         {
@@ -297,6 +302,11 @@ public sealed class DesktopApp : Application
         Expect(Preferences.LinkMode == LinkModes.Ask && LinkMode == LinkModes.Ask && Preferences.LinkAllowed.Count == 0, "a fresh installation asks before a link changes anything");
         Preferences.LinkMode = LinkModes.Allow;
         void FreshLinks() => links = new LinkGate();
+        // The structures handed to Windows have the sizes Windows expects on this processor (x64 and ARM64 agree;
+        // a wrong size here is how a pointer-size assumption shows).
+        string architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString();
+        Expect(nint.Size == 8 && Native.StructSizes() is (48, 48, 32, 40) sizes, $"the structures passed to Windows have their 64-bit sizes on {architecture}: {Native.StructSizes()}");
+        Log.Write($"architecture: {architecture} process on {System.Runtime.InteropServices.RuntimeInformation.OSArchitecture} Windows");
         // On-screen feedback: null when a window is shown the way feedback must be, otherwise what is wrong with it.
         // It may never become the active window, must stay on top, and belongs on the display the pointer is on.
         string? Feedback(Window? w, bool corner = false)
@@ -609,7 +619,7 @@ public sealed class DesktopApp : Application
         Expect(!Policy.Any && view0() is { CanEdit: true, ManagedNote: "" }, "with no policy nothing is managed");
         SettingsViewModel view0() => Settings!.View;
         ApplyPolicy(new PolicySettings { DisableKeyboardLock = true }); Flyout.ShowHome(); Flyout.ShowAtTray(); await Pause();
-        Expect(Flyout.Row("keyboardLock") is { ToggleEnabled: false, OptionsReachable: true, Caption: PolicySettings.KeyboardLockOff, OptionsHelp: PolicySettings.KeyboardLockOff }, $"with DisableKeyboardLock the row is disabled and says why (caption '{Flyout.Row("keyboardLock")?.Caption}')");
+        Expect(Flyout.Row("keyboardLock") is { ToggleEnabled: false, OptionsReachable: true, Caption: "Lock Keyboard is turned off by your organization.", OptionsHelp: "Lock Keyboard is turned off by your organization." }, $"with DisableKeyboardLock the row is disabled and says why (caption '{Flyout.Row("keyboardLock")?.Caption}')");
         using (var lockRefused = JsonDocument.Parse(Execute(["--command", "on", "keyboardLock"])))
             Expect(!lockRefused.RootElement.GetProperty("ok").GetBoolean() && lockRefused.RootElement.GetProperty("error").GetString() == PolicySettings.KeyboardLockOff && Coordinator.Set("keyboardLock", true) == PolicySettings.KeyboardLockOff && keyboard.Window == null, "the command line and the coordinator refuse to lock the keyboard");
         var focusScene = Preferences.FindScene("focus")!; var focusSwitches = focusScene.Switches.ToList(); focusScene.Switches = ["keepAwake", "keyboardLock"];
@@ -619,7 +629,7 @@ public sealed class DesktopApp : Application
         Expect(Settings.View.RecordingMembers.Single(m => m.Id == "keyboardLock").Reason == PolicySettings.KeyboardLockOff, "the Scenes page says why Lock Keyboard will be left out");
         focusScene.Switches = focusSwitches;
         ApplyPolicy(new PolicySettings { DisableResolutionChange = true }); await Pause();
-        Expect(Settings.View is { CanChooseResolution: false, ResolutionHint: PolicySettings.ResolutionOff } && !Settings.ResolutionCombo.IsEnabled && Coordinator.Set("recordingResolution", true) == PolicySettings.ResolutionOff && Flyout.Row("keyboardLock") is { ToggleEnabled: true }, "with DisableResolutionChange the resolution choice is disabled with the reason, and the lock is back");
+        Expect(Settings.View is { CanChooseResolution: false, ResolutionHint: "Changing the display resolution is turned off by your organization." } && !Settings.ResolutionCombo.IsEnabled && Coordinator.Set("recordingResolution", true) == PolicySettings.ResolutionOff && Flyout.Row("keyboardLock") is { ToggleEnabled: true }, "with DisableResolutionChange the resolution choice is disabled with the reason, and the lock is back");
         Settings.CaptureAll(Path.Combine(output, "policy-resolution.png"));
         ApplyPolicy(new PolicySettings { DisableAutomation = true }); Settings.ShowPage("Links and automation"); await Pause();
         using (var statusRefused = JsonDocument.Parse(Execute(["--command", "status"])))
@@ -628,7 +638,7 @@ public sealed class DesktopApp : Application
         using (var showAllowed = JsonDocument.Parse(Execute(["--command", "show"]))) Expect(showAllowed.RootElement.GetProperty("ok").GetBoolean() && Flyout.IsVisible, "show still opens the flyout, so starting Poise a second time works");
         Expect(Open("poise://status").GetProperty("ok").GetBoolean(), "links are not the command line: their own policy governs them");
         ApplyPolicy(new PolicySettings { DisableLinks = true }); await Pause();
-        Expect(LinkMode == LinkModes.Off && Preferences.LinkMode == LinkModes.Allow && Settings.View is { LinksOff: true, LinksAllow: false, CanChangeLinks: false, LinksNote: PolicySettings.LinksForced } && Settings.FindName("LinkModes") is FrameworkElement { IsEnabled: false }, "with DisableLinks the choice shows off, disabled, with the reason, whatever the user chose");
+        Expect(LinkMode == LinkModes.Off && Preferences.LinkMode == LinkModes.Allow && Settings.View is { LinksOff: true, LinksAllow: false, CanChangeLinks: false, LinksNote: "What links may do is set by your organization." } && Settings.FindName("LinkModes") is FrameworkElement { IsEnabled: false }, "with DisableLinks the choice shows off, disabled, with the reason, whatever the user chose");
         Expect(!Open("poise://on/keepAwake").GetProperty("ok").GetBoolean() && LastLinkRefusal == LinkText.TurnedOffByPolicy && Coordinator.Read("keepAwake").Value?.On == false && Hud.ConsentCard == null, "and links are ignored");
         Settings.View.LinksAllow = true; Expect(LinkMode == LinkModes.Off && Settings.View.LinksOff, "the managed choice cannot be changed from the view-model either");
         Settings.CaptureAll(Path.Combine(output, "policy-links.png"));
@@ -638,7 +648,7 @@ public sealed class DesktopApp : Application
         // Locked settings: every page says so, its settings are disabled, and what is not a setting still works.
         ApplyPolicy(new PolicySettings { LockSettings = true }); Settings.ShowPage("General"); await Pause();
         var banner = (FrameworkElement)Settings.FindName("ManagedBanner");
-        Expect(Settings.View is { CanEdit: false, ManagedNote: PolicySettings.SettingsLocked } && banner.IsVisible && ((System.Windows.Controls.TextBlock)Settings.FindName("ManagedText")).Text == PolicySettings.SettingsLocked, "with LockSettings the window says settings are managed");
+        Expect(Settings.View is { CanEdit: false, ManagedNote: "Settings are managed by your organization and cannot be changed here." } && banner.IsVisible && ((System.Windows.Controls.TextBlock)Settings.FindName("ManagedText")).Text == PolicySettings.SettingsLocked, "with LockSettings the window says settings are managed");
         Expect(Inspect.Visuals(Settings).OfType<System.Windows.Controls.CheckBox>().Where(c => c.IsVisible).ToList() is { Count: >= 4 } generalSwitches && generalSwitches.All(c => !c.IsEnabled) && Inspect.Visuals(Settings).OfType<System.Windows.Controls.ListBoxItem>().Where(i => i.IsVisible && i.DataContext is string).All(i => !i.IsEnabled) && Settings.HasButton("Quit Poise") && Inspect.Visuals(Settings).OfType<System.Windows.Controls.Button>().Single(b => b.Content as string == "Quit Poise").IsEnabled, "the General settings are disabled; Quit Poise is not");
         foreach (string locked in new[] { "Scenes", "Switches", "Shortcuts", "Links and automation" })
         {
@@ -649,7 +659,7 @@ public sealed class DesktopApp : Application
         Settings.ShowPage("Scenes"); await Pause();
         Expect(Inspect.Visuals(Settings).OfType<System.Windows.Controls.Button>().Single(b => b.Name == "SceneStart") is { IsEnabled: true, IsVisible: true }, "a scene can still be started from its page");
         Flyout.ShowDetail("backdrop"); Flyout.ShowAtTray(); await Pause();
-        Expect(Flyout.FindName("ManagedNote") is System.Windows.Controls.TextBlock { IsVisible: true, Text: PolicySettings.SettingsLocked } && !Flyout.DisplayCombo.IsEnabled && Flyout.Row("backdrop") is null or { ToggleEnabled: true }, "a switch's options are shown but locked, with the note");
+        Expect(Flyout.FindName("ManagedNote") is System.Windows.Controls.TextBlock { IsVisible: true, Text: "Settings are managed by your organization and cannot be changed here." } && !Flyout.DisplayCombo.IsEnabled && Flyout.Row("backdrop") is null or { ToggleEnabled: true }, "a switch's options are shown but locked, with the note");
         foreach (string theme in Skin.Themes)
         {
             ThemeOverride = theme; ApplyTheme(); await Task.Delay(120);
@@ -1061,7 +1071,7 @@ public sealed class DesktopApp : Application
         foreach (string id in states.Ids) Expect(states.Get(id) is { } cached && cached == Coordinator.Read(id), $"the background pass cached the current state of {id}");
         Expect(states.Ids.Count() >= 6 && !states.Covers("keyboardLock") && !states.Covers("keepAwake"), "slow switches are cached and Poise-owned ones are read live");
         if (failing) return;
-        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count(), chrome, controls, runningApps = running, keptApps = keptCheck, trayMenuKeyboard = menuKeys, consentKeyboard = consentKeys, displays = displays.Count, plainErrors = plain }); Quit();
+        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count(), chrome, controls, runningApps = running, keptApps = keptCheck, trayMenuKeyboard = menuKeys, consentKeyboard = consentKeys, architecture, displays = displays.Count, plainErrors = plain }); Quit();
     }
     void Unhandled(Exception ex)
     {

@@ -61,6 +61,9 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        T.Use(args.Contains("--smoke") ? System.Globalization.CultureInfo.GetCultureInfo("en") : System.Globalization.CultureInfo.CurrentUICulture);
+        if (args.Contains("--pseudo")) T.Pseudo = true;
+        if (args.Contains("--rtl")) T.RightToLeft = true;
         var options = new Options(Path.GetFullPath(Arg(args, "--target") ?? DefaultTarget), args.Contains("--uninstall"), args.Contains("--isolated"), args.Contains("--quiet"), args.Contains("--close-app"), args.Contains("--no-launch"), Arg(args, "--data-dir"), Arg(args, "--error-file"));
         string target = options.Target; bool remove = options.Remove;
         try

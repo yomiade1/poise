@@ -767,11 +767,11 @@ try
     // S2. The gate: modes, remembered allowances, one question at a time, the delay before Allow, the timeout.
     var gate = new LinkGate(); var g0 = new DateTimeOffset(2026, 11, 29, 9, 0, 0, TimeSpan.Zero);
     Check(gate.Admit("Ask", null, [], g0) == (LinkVerdict.Run, null) && gate.Pending == null, "a link with nothing to ask runs");
-    Check(gate.Admit("Off", null, [], g0) is (LinkVerdict.Refuse, LinkText.TurnedOff) && gate.Admit("Off", askOn, ["on/keepAwake"], g0).Verdict == LinkVerdict.Refuse && gate.Admit("Off", null, [], g0, offByPolicy: true).Reason == LinkText.TurnedOffByPolicy, "with links off every link is refused, read-only and always-allowed ones too");
+    Check(gate.Admit("Off", null, [], g0) is (LinkVerdict.Refuse, "poise:// links are turned off in Settings.") && gate.Admit("Off", askOn, ["on/keepAwake"], g0).Verdict == LinkVerdict.Refuse && gate.Admit("Off", null, [], g0, offByPolicy: true).Reason == LinkText.TurnedOffByPolicy, "with links off every link is refused, read-only and always-allowed ones too");
     Check(gate.Admit("Allow", askOn, [], g0).Verdict == LinkVerdict.Run && gate.Pending == null, "allow without asking runs it");
-    Check(gate.Admit("Ask", askOn, ["on/keepAwake"], g0).Verdict == LinkVerdict.Run && gate.Admit("Ask", askScene, ["on/keepAwake", "scene-stop"], g0, canAsk: false) is (LinkVerdict.Refuse, LinkText.Nobody) && gate.Pending == null, "an action the user always allows runs; with nobody to ask, anything else is refused");
+    Check(gate.Admit("Ask", askOn, ["on/keepAwake"], g0).Verdict == LinkVerdict.Run && gate.Admit("Ask", askScene, ["on/keepAwake", "scene-stop"], g0, canAsk: false) is (LinkVerdict.Refuse, "Nobody is there to ask, so it was not allowed.") && gate.Pending == null, "an action the user always allows runs; with nobody to ask, anything else is refused");
     Check(gate.Admit("Ask", askOn, [], g0).Verdict == LinkVerdict.Ask && gate.Pending == askOn, "in ask mode a change is asked about");
-    Check(gate.Admit("Ask", askScene, [], g0.AddSeconds(1)) is (LinkVerdict.Refuse, LinkText.Busy) && gate.Pending == askOn && gate.Admit("Ask", null, [], g0.AddSeconds(1)).Verdict == LinkVerdict.Run, "one question at a time: a second link that needs asking is refused, a read-only one still runs");
+    Check(gate.Admit("Ask", askScene, [], g0.AddSeconds(1)) is (LinkVerdict.Refuse, "Another link is waiting for your answer.") && gate.Pending == askOn && gate.Admit("Ask", null, [], g0.AddSeconds(1)).Verdict == LinkVerdict.Run, "one question at a time: a second link that needs asking is refused, a read-only one still runs");
     Check(!gate.CanAllow(g0.AddMilliseconds(1400)) && gate.Answer(true, g0.AddMilliseconds(1400), out var early) == LinkAnswer.TooSoon && early == null && gate.Pending == askOn, "Allow pressed before the card has been up a moment is ignored, and the question stays");
     Check(gate.CanAllow(g0 + LinkGate.AllowDelay) && gate.Answer(true, g0.AddSeconds(2), out var allowed) == LinkAnswer.Allowed && allowed == askOn && gate.Pending == null && gate.Answer(true, g0.AddSeconds(3), out _) == LinkAnswer.Nothing, "after the delay Allow is taken, once");
     Check(gate.Admit("Ask", askOn, [], g0.AddSeconds(3)).Verdict == LinkVerdict.Ask && gate.Answer(false, g0.AddSeconds(3), out var refusedAsk) == LinkAnswer.Refused && refusedAsk == askOn && gate.Pending == null, "Don't allow is taken at once");
@@ -825,7 +825,7 @@ try
     pl.P.Recording = ["keepAwake", "keyboardLock"]; pl.P.RecordingResolution = "1280 × 720";
     Check(pl.C.SceneChanges(pl.P.Record) == 3, "before policy a scene counts its lock and its resolution");
     pl.C.Policy = Policy((true, "DisableKeyboardLock", 1), (false, "DisableResolutionChange", 1));
-    Check(pl.C.Set("keyboardLock", true) == PolicySettings.KeyboardLockOff && !pl.A["keyboardLock"].State.On && pl.C.Journal.Entries.Count == 0 && pl.C.Read("keyboardLock") is { Ok: false, Error: { Kind: FailureKind.Permission, Message: PolicySettings.KeyboardLockOff } }, "with DisableKeyboardLock the lock cannot be turned on and reads as unavailable, with the reason");
+    Check(pl.C.Set("keyboardLock", true) == PolicySettings.KeyboardLockOff && !pl.A["keyboardLock"].State.On && pl.C.Journal.Entries.Count == 0 && pl.C.Read("keyboardLock") is { Ok: false, Error: { Kind: FailureKind.Permission, Message: "Lock Keyboard is turned off by your organization." } }, "with DisableKeyboardLock the lock cannot be turned on and reads as unavailable, with the reason");
     Check(pl.C.SceneChanges(pl.P.Record) == 1 && pl.C.StartScene("record") == null && pl.A["keepAwake"].State.On && !pl.A["keyboardLock"].State.On && !pl.A["recordingResolution"].State.On && pl.C.Journal.Entries.Count == 1, "a scene leaves out the lock and the resolution that policy turned off, and still starts");
     string policyNote = pl.C.TakeNote() ?? "";
     Check(policyNote.Contains("Lock Keyboard was left out. " + PolicySettings.KeyboardLockOff) && policyNote.Contains("The display resolution was left as it is. " + PolicySettings.ResolutionOff), "and says what it left out and why: " + policyNote);
@@ -844,7 +844,52 @@ try
             Check(admx.Contains($"valueName=\"{value.Name}\"") && admx.Contains(@"key=""Software\Policies\Poise""") && adml.Contains($"id=\"{value.Name}\"") && page.Contains($"`{value.Name}`"), value.Name + " is in the ADMX template, its strings and the policy page");
     }
     else Check(false, "the ADMX template is at packaging/policy/Poise.admx");
-    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement, sign-in recovery, flyout captions, theme contrast, scenes and their migration, links with scenes, display choice, on-screen feedback, plain error sentences, the tray, the recovery centre, 0.5.0 data, link consent and policy.");
+
+    // Localization. Every sentence comes from Strings/en.json by key; another language is one more file.
+    Check(T.Language == "en" && T.Languages.Contains("en") && T.S("Link.AllowOnce") == "Allow once" && T.F("Link.Keys", "Ctrl+Alt+L") == "To answer from the keyboard, press Ctrl+Alt+L." && T.Missing.Count == 0, "English strings are read by key");
+    Check(T.N("Link.Restore.PutBack", 1) == "1 change is put back." && T.N("Link.Restore.PutBack", 3) == "3 changes are put back." && T.N("Link.Restore.PutBack", 0) == "0 changes are put back.", "a sentence with a number picks its singular or plural form");
+    Check(T.List([]) == "" && T.List(["a"]) == "a" && T.List(["a", "b"]) == "a and b" && T.List(["a", "b", "c"]) == "a, b and c" && T.List(["a", "b", "c", "d"]) == "a, b, c and d", "a list is written out in words");
+    Check(new[] { 1, 21, 101 }.All(n => T.Plural("ru", n) == "one") && new[] { 2, 3, 4, 22 }.All(n => T.Plural("ru", n) == "few") && new[] { 0, 5, 11, 12, 14, 25 }.All(n => T.Plural("ru", n) == "many"), "Russian has three plural forms, chosen by the last digits");
+    Check(T.Plural("pl", 1) == "one" && T.Plural("pl", 22) == "few" && T.Plural("pl", 12) == "many" && T.Plural("pl", 21) == "many" && T.Plural("cs", 3) == "few" && T.Plural("cs", 5) == "other", "Polish and Czech differ from Russian");
+    Check(T.Plural("fr", 0) == "one" && T.Plural("fr", 1) == "one" && T.Plural("fr", 2) == "other" && T.Plural("pt-BR", 0) == "one" && T.Plural("pt-PT", 0) == "other" && T.Plural("de", 0) == "other" && T.Plural("de", 1) == "one", "French counts zero as singular; German and English do not");
+    Check(new[] { 0, 1, 2, 5, 100 }.All(n => T.Plural("ja", n) == "other") && T.Plural("ar", 0) == "zero" && T.Plural("ar", 1) == "one" && T.Plural("ar", 2) == "two" && T.Plural("ar", 7) == "few" && T.Plural("ar", 11) == "many" && T.Plural("ar", 100) == "other" && T.Plural("he", 2) == "two", "Japanese has one form, Arabic six");
+    string pseudo = T.Pseudolocalize("Restore {0} changes by {1:d}");
+    Check(pseudo.StartsWith(T.PseudoOpen) && pseudo.EndsWith(T.PseudoClose) && pseudo.Contains("{0}") && pseudo.Contains("{1:d}") && !pseudo.Contains("Restore") && pseudo.Length >= "Restore {0} changes by {1:d}".Length * 1.3 && T.LooksPseudo(pseudo) && !T.LooksPseudo("Restore"), "pseudo-localized text is accented, longer, bracketed, and keeps its places for values: " + pseudo);
+    Check(T.Pseudolocalize("0:05") == "0:05" && T.Pseudolocalize("→") == "→" && T.Pseudolocalize("") == "" && T.LooksPseudo(T.Pseudolocalize("On")) && T.Pseudolocalize("On").Length >= 6, "text with no letters is left alone, and a short word still grows");
+    T.Pseudo = true;
+    string pseudoOne = T.N("Link.Restore.PutBack", 1), pseudoList = T.List(["a", "b", "c"]);
+    Check(T.LooksPseudo(T.S("Link.AllowOnce")) && pseudoOne.Contains('1') && T.LooksPseudo(pseudoOne) && T.LooksPseudo(T.F("Link.Keys", "Ctrl+Alt+L")) && T.F("Link.Keys", "Ctrl+Alt+L").Contains("Ctrl+Alt+L") && pseudoList.Contains('a') && pseudoList.Contains('c'), "with the pseudo-locale on, every string that comes by key is pseudo-localized and values still go in");
+    T.Pseudo = false;
+    Check(T.Use(System.Globalization.CultureInfo.GetCultureInfo("en-GB")) == "en" && T.Use(System.Globalization.CultureInfo.GetCultureInfo("fi-FI")) == "en" && T.Use(System.Globalization.CultureInfo.InvariantCulture) == "en" && !T.RightToLeft && T.S("Link.Refuse") == "Don't allow", "a regional English uses English, and a language Poise does not have falls back to English");
+    var german = System.Globalization.CultureInfo.GetCultureInfo("de-DE"); var cultureBefore = T.Culture; T.Culture = german;
+    Check(T.F("Span.Minutes", 1500) == "1500 min" && string.Format(T.Culture, "{0:N1}", 1234.5) == 1234.5.ToString("N1", german) && T.F("List.Two", new DateTime(2026, 3, 9).ToString("d", T.Culture), "x").StartsWith(new DateTime(2026, 3, 9).ToString("d", german)), "values are formatted with the user's culture, not the language of the text");
+    T.Culture = cultureBefore;
+    // What the code asks for and what en.json holds are the same set of keys.
+    var english = T.File("en"); var asked = new HashSet<string>(); var counted = new HashSet<string>();
+    string[] families = ["Switch.", "Link.Wants.On.", "Link.Wants.Off.", "Link.Remembered.On.", "Link.Remembered.Off."];
+    foreach (string file in Directory.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.*", SearchOption.AllDirectories).Where(f => (f.EndsWith(".cs") || f.EndsWith(".xaml")) && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")))
+    {
+        string text = File.ReadAllText(file);
+        foreach (System.Text.RegularExpressions.Match hit in System.Text.RegularExpressions.Regex.Matches(text, @"\bT\.(S|F|N|Has)\(""([^""{}]+)""")) (hit.Groups[1].Value == "N" ? counted : asked).Add(hit.Groups[2].Value);
+        foreach (System.Text.RegularExpressions.Match hit in System.Text.RegularExpressions.Regex.Matches(text, @"\{p:Str ([A-Za-z0-9_.]+)\}")) asked.Add(hit.Groups[1].Value);
+    }
+    string[] forms = [".zero", ".one", ".two", ".few", ".many", ".other"];
+    var notThere = asked.Where(k => !english.ContainsKey(k)).Concat(counted.Where(k => !english.ContainsKey(k + ".other") || !english.ContainsKey(k + ".one")).Select(k => k + ".one/.other")).Order().ToList();
+    Check(notThere.Count == 0, "every string the code asks for is in Strings/en.json: " + string.Join(", ", notThere.Take(12)));
+    var unused = english.Keys.Where(k => !asked.Contains(k) && !families.Any(k.StartsWith) && !(forms.FirstOrDefault(k.EndsWith) is string form && counted.Contains(k[..^form.Length]))).Order().ToList();
+    Check(unused.Count == 0, "every string in Strings/en.json is used: " + string.Join(", ", unused.Take(12)));
+    Check(english.Count > 100 && english.All(p => p.Value.Length > 0 && p.Key.Trim() == p.Key && !p.Key.Contains(' ')), "the English file has its strings, none empty");
+    // Another language may leave strings out (English is used) but may not invent keys or change the places for values.
+    static string[] Places(string text) => [.. System.Text.RegularExpressions.Regex.Matches(text, @"\{(\d+)[^}]*\}").Select(place => place.Groups[1].Value).Distinct().Order()];
+    foreach (string other in T.Languages.Where(l => l != "en"))
+    {
+        var translated = T.File(other);
+        var strange = translated.Keys.Where(k => !english.ContainsKey(k) && !(forms.FirstOrDefault(k.EndsWith) is string form && english.ContainsKey(k[..^form.Length] + ".other"))).ToList();
+        Check(strange.Count == 0, $"{other}.json has no keys English does not have: " + string.Join(", ", strange.Take(8)));
+        var changed = translated.Where(p => english.TryGetValue(p.Key, out string? source) && !Places(p.Value).SequenceEqual(Places(source))).Select(p => p.Key).ToList();
+        Check(changed.Count == 0, $"{other}.json keeps the places for values of every string: " + string.Join(", ", changed.Take(8)));
+    }
+    Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement, sign-in recovery, flyout captions, theme contrast, scenes and their migration, links with scenes, display choice, on-screen feedback, plain error sentences, the tray, the recovery centre, 0.5.0 data, link consent, policy and localization.");
 }
 finally { Directory.Delete(root, true); }
 

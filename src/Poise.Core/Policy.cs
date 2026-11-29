@@ -50,12 +50,12 @@ public sealed record PolicySettings
         if (DisableUpdateCheck) yield return nameof(DisableUpdateCheck);
     }
 
-    public const string Managed = "Managed by your organization.";
-    public const string KeyboardLockOff = "Lock Keyboard is turned off by your organization.";
-    public const string ResolutionOff = "Changing the display resolution is turned off by your organization.";
-    public const string AutomationOff = "Command-line automation is turned off by your organization.";
-    public const string SettingsLocked = "Settings are managed by your organization and cannot be changed here.";
-    public const string LinksForced = "What links may do is set by your organization.";
+    public static string Managed => T.S("Policy.Managed");
+    public static string KeyboardLockOff => T.S("Policy.KeyboardLockOff");
+    public static string ResolutionOff => T.S("Policy.ResolutionOff");
+    public static string AutomationOff => T.S("Policy.AutomationOff");
+    public static string SettingsLocked => T.S("Policy.SettingsLocked");
+    public static string LinksForced => T.S("Policy.LinksForced");
 
     public static PolicySettings Load(IPolicySource source)
     {

@@ -107,6 +107,8 @@ internal static class Native
     [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] internal struct AppBar { public uint Size; public nint Window; public uint Callback, Edge; public Rect Rect; public nint Param; }
     [StructLayout(LayoutKind.Sequential, Size = 32)] internal struct ReasonContext { public uint Version, Flags; public nint Reason; }
+    // For the smoke walk: MSG, APPBARDATA, REASON_CONTEXT and MONITORINFO as this process lays them out.
+    internal static (int Message, int AppBar, int Reason, int Monitor) StructSizes() => (Marshal.SizeOf<Message>(), Marshal.SizeOf<AppBar>(), Marshal.SizeOf<ReasonContext>(), Marshal.SizeOf<MonitorInfo>());
     internal static AppBar Bar() => new() { Size = (uint)Marshal.SizeOf<AppBar>() };
     internal static string Identity(nint hwnd)
     {

@@ -1,1 +1,6 @@
-<Project Sdk="Microsoft.NET.Sdk" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- -p:PoisePseudo=true (Build.ps1 -Pseudo) builds with pseudo-localized strings. See docs/LOCALIZATION.md. -->
+  <PropertyGroup Condition="'$(PoisePseudo)' == 'true'"><DefineConstants>$(DefineConstants);POISE_PSEUDO</DefineConstants></PropertyGroup>
+  <!-- Every language is a file here: en.json, and whatever is dropped in beside it. -->
+  <ItemGroup><EmbeddedResource Include="Strings/*.json" LogicalName="Poise.Strings.%(Filename).json"/></ItemGroup>
+</Project>

@@ -25,6 +25,16 @@ public sealed class Command(Action run, Func<bool>? allowed = null) : ICommand
     public bool CanExecute(object? parameter) => allowed?.Invoke() ?? true;
     public void Execute(object? parameter) => run();
 }
+// Text in XAML, by its key in Strings/en.json: Text="{p:Str Link.AllowOnce}". Read once, when the view is built;
+// the language does not change while Poise runs.
+[System.Windows.Markup.MarkupExtensionReturnType(typeof(string))]
+public sealed class StrExtension : System.Windows.Markup.MarkupExtension
+{
+    public StrExtension() { }
+    public StrExtension(string key) => Key = key;
+    [System.Windows.Markup.ConstructorArgument("key")] public string Key { get; set; } = "";
+    public override object ProvideValue(IServiceProvider serviceProvider) => T.S(Key);
+}
 // One choice in a segmented control or list: what it is called and what it stands for.
 public sealed record Choice<T>(T Value, string Name)
 {

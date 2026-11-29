@@ -1,10 +1,11 @@
 [CmdletBinding()]
-param([string]$Exe, [string]$Output, [string]$Installer)
+param([string]$Exe, [string]$Output, [string]$Installer, [string]$Architecture)
 # Runs the published app's UI smoke walk (every view of the flyout and Settings, in each theme and layout,
 # with the checks listed in VALIDATION.md) and fails unless it exits 0 and writes smoke-result.json. Needs a desktop session.
 $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (-not $Exe) { $Exe = Join-Path $project 'artifacts/Poise/Poise.exe' }
+$Exe = (Resolve-Path -LiteralPath $Exe).Path
 if (-not $Installer) { $Installer = Join-Path (Split-Path -Parent (Split-Path -Parent $Exe)) 'Poise-installer/Poise-Setup.exe' }
 if (-not $Output) { $Output = Join-Path $project ('artifacts/smoke/run-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 $data = Join-Path $Output 'data'
@@ -22,6 +23,8 @@ $resultPath = Join-Path $data 'smoke-result.json'
 if (-not (Test-Path -LiteralPath $resultPath)) { throw 'The smoke walk exited 0 but wrote no smoke-result.json.' }
 $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
 if (-not $result.ok) { throw 'smoke-result.json does not report ok.' }
+# -Architecture X64 or Arm64: the walk must have run as that kind of process, not emulated.
+if ($Architecture -and $result.architecture -ne $Architecture) { throw "The smoke walk ran as $($result.architecture), not $Architecture." }
 foreach ($name in @('main.png', 'main-all.png', 'backdrop.png', 'settings.png', 'general.png', 'welcome.png', 'about.png', 'taskbar-tray.png', 'feedback-confirmation.png', 'feedback-countdown.png', 'feedback-problem.png', 'keyboard-lock-progress.png', 'tray/attention-dark-16.png', 'feedback-consent.png', 'settings-links.png')) {
     if (-not (Test-Path -LiteralPath (Join-Path $shots $name))) { throw "Missing screenshot: $name" }
 }
@@ -47,5 +50,5 @@ foreach ($theme in @('Dark', 'Light', 'Contrast')) {
     }
 }
 "PASS installer window: $($setup.windows) windows, $($setup.controls) controls checked, $($setup.architecture)"
-"PASS UI smoke walk: $($result.switches) switches; link guard on the real keyboard lock: $($result.linkGuard); tray menu keyboard: $($result.trayMenuKeyboard); consent card keyboard: $($result.consentKeyboard); kept apps: $($result.keptApps)"
+"PASS UI smoke walk ($($result.architecture)): $($result.switches) switches; link guard on the real keyboard lock: $($result.linkGuard); tray menu keyboard: $($result.trayMenuKeyboard); consent card keyboard: $($result.consentKeyboard); kept apps: $($result.keptApps)"
 "Evidence: $Output"

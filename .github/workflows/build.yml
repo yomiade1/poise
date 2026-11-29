@@ -27,7 +27,7 @@ jobs:
         run: ./Build.ps1 -Test -Publish
       - name: UI smoke walk
         shell: pwsh
-        run: ./tests/Smoke.ps1 -Output (Join-Path $env:RUNNER_TEMP 'smoke')
+        run: ./tests/Smoke.ps1 -Architecture X64 -Output (Join-Path $env:RUNNER_TEMP 'smoke')
       # Installs, upgrades with Poise running (asked to close, restored, started again) and uninstalls, in a
       # scratch folder with its own data folder.
       - name: Installer checks
@@ -44,6 +44,44 @@ jobs:
           name: ${{ steps.build.outputs.release_name }}
           path: artifacts/release
           if-no-files-found: error
+  # The ARM64 build made above, on Windows on ARM: the core suite built and run natively, then the smoke walk
+  # and the installer checks with the ARM64 app and installer.
+  arm64:
+    needs: windows
+    runs-on: windows-11-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+      - name: Core regression tests
+        run: dotnet run --project tests/Poise.Tests/Poise.Tests.csproj -c Release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.windows.outputs.release_name }}
+          path: release
+      - name: Unpack the ARM64 build
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath release/Poise-Windows-arm64.zip -DestinationPath artifacts/arm64/Poise
+          New-Item -ItemType Directory -Force artifacts/arm64/Poise-installer | Out-Null
+          Copy-Item -LiteralPath release/Poise-Setup-arm64.exe -Destination artifacts/arm64/Poise-installer/Poise-Setup.exe
+      - name: UI smoke walk
+        shell: pwsh
+        run: ./tests/Smoke.ps1 -Exe artifacts/arm64/Poise/Poise.exe -Architecture Arm64 -Output (Join-Path $env:RUNNER_TEMP 'smoke')
+      - name: Installer checks
+        shell: pwsh
+        run: ./tests/Verify-Release.ps1 -InstallerOnly -Exe (Resolve-Path artifacts/arm64/Poise/Poise.exe) -Installer (Resolve-Path artifacts/arm64/Poise-installer/Poise-Setup.exe)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: poise-smoke-arm64
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: warn
   # Core logic has no Windows dependency, so its regression suite also runs on Linux.
   core-tests:
     runs-on: ubuntu-latest
