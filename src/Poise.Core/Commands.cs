@@ -58,21 +58,36 @@ public static class Commands
         if (args.Length != 2 || args[0] != "--uri") error = "A poise:// link was combined with other options and was refused.";
         return true;
     }
-    public static bool TryHotkey(string text, out uint modifiers, out uint key)
+    // A global shortcut is taken from every app while Poise runs, so it must include Ctrl, Alt or Win:
+    // Shift with a letter, or a key on its own, would swallow ordinary typing. Keys: A-Z, 0-9, F1-F24.
+    public static bool TryHotkey(string text, out uint modifiers, out uint key) => HotkeyProblem(text, out modifiers, out key) == null;
+    public static string? HotkeyProblem(string text) => HotkeyProblem(text, out _, out _);
+    static string? HotkeyProblem(string text, out uint modifiers, out uint key)
     {
         modifiers = 0; key = 0;
-        var parts = text.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        const string keys = "Use one letter, digit or function key (F1 to F24) with Ctrl, Alt or Win, such as Ctrl+Alt+R.";
+        var parts = (text ?? "").Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         foreach (string part in parts)
         {
-            switch (part.ToUpperInvariant())
+            string name = part.ToUpperInvariant();
+            switch (name)
             {
                 case "CTRL": modifiers |= 2; break;
                 case "ALT": modifiers |= 1; break;
                 case "SHIFT": modifiers |= 4; break;
                 case "WIN": modifiers |= 8; break;
-                default: if (part.Length != 1 || !char.IsAsciiLetterOrDigit(part[0]) || key != 0) return false; key = char.ToUpperInvariant(part[0]); break;
+                default:
+                    if (key != 0) return keys;
+                    if (name.Length == 1 && char.IsAsciiLetterOrDigit(name[0])) key = name[0];
+                    else if (name.Length is 2 or 3 && name[0] == 'F' && name[1..].All(char.IsAsciiDigit) && int.Parse(name[1..]) is >= 1 and <= 24 and var f) key = (uint)(0x70 + f - 1);
+                    else return keys;
+                    break;
             }
         }
-        return modifiers != 0 && key != 0;
+        if (key == 0) return keys;
+        if ((modifiers & (1 | 2 | 8)) == 0) return "Add Ctrl, Alt or Win. A shortcut without one would take that key away from every app while you type.";
+        return null;
     }
+    // What a shortcut is for, in words, for messages about it.
+    public static string HotkeyAction(string id) => id switch { "recording" => "Recording Mode", "panel" => "Open Poise", _ => Catalog.Find(Schema.Id(id))?.Name ?? id };
 }

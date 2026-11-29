@@ -154,7 +154,7 @@ public sealed class SettingsWindow : Window
     }
     void Shortcuts()
     {
-        Text("Global shortcuts work while Poise is running. Use combinations such as Ctrl+Alt+R. A conflict is reported when you save.");
+        Text("Global shortcuts work while Poise is running. Press a letter, digit or function key together with Ctrl, Alt or Win, such as Ctrl+Alt+R. A shortcut another app already uses is reported when you save and when Poise starts.");
         var edits = new Dictionary<string, TextBox>();
         foreach (var item in new[] { ("recording", "Recording Mode"), ("panel", "Open dropdown") }.Concat(Catalog.All.Select(d => (d.Id, d.Name))))
         {
@@ -166,13 +166,13 @@ public sealed class SettingsWindow : Window
             {
                 var key = e.Key == Key.System ? e.SystemKey : e.Key;
                 if (key == Key.Back || key == Key.Delete) { box.Text = ""; e.Handled = true; return; }
-                if (key is >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9)
+                if (key is >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9 or >= Key.F1 and <= Key.F24)
                 { var mod = Keyboard.Modifiers; string prefix = (mod.HasFlag(ModifierKeys.Control) ? "Ctrl+" : "") + (mod.HasFlag(ModifierKeys.Alt) ? "Alt+" : "") + (mod.HasFlag(ModifierKeys.Shift) ? "Shift+" : "") + (mod.HasFlag(ModifierKeys.Windows) ? "Win+" : ""); box.Text = prefix + (key is >= Key.D0 and <= Key.D9 ? ((int)(key - Key.D0)).ToString() : key.ToString()); e.Handled = true; }
             }; row.Children.Add(box); content.Children.Add(row);
         }
         content.Children.Add(Ui.Button("Save shortcuts", () =>
         {
-            foreach (var pair in edits) if (!string.IsNullOrWhiteSpace(pair.Value.Text) && !Commands.TryHotkey(pair.Value.Text, out _, out _)) { MessageBox.Show("Invalid shortcut for " + pair.Key); return; }
+            foreach (var pair in edits) if (!string.IsNullOrWhiteSpace(pair.Value.Text) && Commands.HotkeyProblem(pair.Value.Text) is string problem) { MessageBox.Show(this, $"{Commands.HotkeyAction(pair.Key)}: {pair.Value.Text} cannot be used. {problem}", "Poise shortcuts"); return; }
             app.Preferences.Hotkeys = edits.ToDictionary(p => p.Key, p => p.Value.Text); app.SavePreferences(); var errors = app.RegisterHotkeys(); MessageBox.Show(errors.Count == 0 ? "Shortcuts saved." : string.Join("\n", errors), "Poise shortcuts");
         }, true));
         Text("Automation commands", false); Text("Poise.exe --command on keepAwake --minutes 60 --output result.json\nCommands: list, status, on, off, toggle, recording-start, recording-stop, restore, forget, quit. The result is printed as JSON; the exit code is 0 on success and 2 when the command reported an error.\nLinks such as poise://on/keepAwake?minutes=60 also work. For your safety, links cannot unmute the microphone, lock the keyboard, forget changes or quit.");

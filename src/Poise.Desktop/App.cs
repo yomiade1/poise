@@ -123,7 +123,9 @@ public sealed class DesktopApp : Application
         Coordinator.Changed += () => { Updated?.Invoke(); UpdateTray(); };
         Panel = new MainPanel(this);
         MainWindow = Panel;
-        CreateTray(); RegisterHotkeys();
+        CreateTray();
+        // A shortcut that could not be registered would otherwise do nothing, silently.
+        if (RegisterHotkeys() is { Count: > 0 } conflicts) { string text = "Some shortcuts are not working. Change them in Settings, Shortcuts.\n" + string.Join("\n", conflicts); Log.Write("startup: " + text); Notice = Notice.Length == 0 ? text : Notice + "\n" + text; }
         timer.Tick += (_, _) =>
         {
             if (closing) return;
@@ -332,8 +334,8 @@ public sealed class DesktopApp : Application
         foreach (var pair in Preferences.Hotkeys)
         {
             if (string.IsNullOrWhiteSpace(pair.Value)) continue;
-            if (!Commands.TryHotkey(pair.Value, out uint modifiers, out uint key)) { errors.Add($"{pair.Key}: use Ctrl+Alt+R or another letter/digit combination."); continue; }
-            if (!Native.RegisterHotKey(hotkeyWindow.Handle, next, modifiers | 0x4000, key)) errors.Add($"{pair.Value} is already in use.");
+            if (!Commands.TryHotkey(pair.Value, out uint modifiers, out uint key)) { errors.Add($"{Commands.HotkeyAction(pair.Key)} ({pair.Value}): {Commands.HotkeyProblem(pair.Value)}"); continue; }
+            if (!Native.RegisterHotKey(hotkeyWindow.Handle, next, modifiers | 0x4000, key)) errors.Add($"{Commands.HotkeyAction(pair.Key)}: {pair.Value} is already used by Windows or another app.");
             else hotkeys[next] = pair.Key;
             next++;
         }

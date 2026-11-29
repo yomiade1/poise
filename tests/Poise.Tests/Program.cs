@@ -108,7 +108,7 @@ try
     Check(Commands.FromUri("poise://on/taskbar").Value![2] == "taskbar" && Commands.ResolveSwitch("DARKMODE") == "darkMode", "plain-name aliases resolve to stored identifiers");
     Check(Commands.IsUriLaunch(["--uri", "poise://show"], out var ok) && ok == null, "plain link launch accepted");
     Check(Commands.IsUriLaunch(["--uri", "poise://show", "--output", "C:\\x"], out var injected) && injected != null, "link launch with smuggled options refused");
-    Check(Commands.TryHotkey("Ctrl+Alt+R", out uint mods, out uint key) && mods == 3 && key == 'R' && !Commands.TryHotkey("R", out _, out _) && !Commands.TryHotkey("Ctrl+F1", out _, out _), "hotkey parsing");
+    Check(Commands.TryHotkey("Ctrl+Alt+R", out uint mods, out uint key) && mods == 3 && key == 'R' && !Commands.TryHotkey("R", out _, out _) && Commands.TryHotkey("Ctrl+F1", out _, out uint f1) && f1 == 0x70, "hotkey parsing");
 
     // --- 0.2.1 ---
     // B2. A change the user undid outside Poise must not block turning the switch on again.
@@ -366,6 +366,14 @@ try
     Check(until.Set("keepAwake", true, minutes: 120, until: local) == null && until.Journal.Entries.Single().Deadline == local && until.Journal.Entries.Single().Deadline!.Value.Offset == TimeSpan.Zero, "a change can be started with an until time, stored in UTC, which wins over the duration");
     Check(until.Set("keepAwake", true, minutes: 5) == null && until.Journal.Entries.Single().Deadline < untilNow.AddMinutes(10) && until.SetDeadline("keepAwake", 0) == null && until.Journal.Entries.Single().Deadline == null, "relative presets still replace the timer afterwards");
     until.RestoreAll();
+
+    // B8. A global shortcut needs Ctrl, Alt or Win, and may use a function key.
+    Check(!Commands.TryHotkey("Shift+A", out _, out _) && !Commands.TryHotkey("A", out _, out _) && !Commands.TryHotkey("F5", out _, out _) && !Commands.TryHotkey("Shift+F5", out _, out _), "Shift or no modifier at all is refused, also for function keys");
+    Check(Commands.TryHotkey("Win+F24", out uint winMods, out uint f24) && winMods == 8 && f24 == 0x87 && Commands.TryHotkey("ctrl+shift+f12", out uint csMods, out uint f12) && csMods == 6 && f12 == 0x7B && Commands.TryHotkey("Alt+F4", out _, out uint f4) && f4 == 0x73, "F1 to F24 map to their virtual keys with any accepted modifier");
+    Check(!Commands.TryHotkey("Ctrl+F25", out _, out _) && !Commands.TryHotkey("Ctrl+F0", out _, out _) && !Commands.TryHotkey("Ctrl+FX", out _, out _) && !Commands.TryHotkey("Ctrl+F1+F2", out _, out _) && !Commands.TryHotkey("Ctrl+A+B", out _, out _) && !Commands.TryHotkey("Ctrl+", out _, out _) && !Commands.TryHotkey("", out _, out _), "keys outside the supported set and two keys are refused");
+    Check(Commands.TryHotkey("Ctrl+Alt+L", out uint lMods, out uint l) && lMods == 3 && l == 'L' && Commands.TryHotkey("Alt+7", out uint aMods, out uint seven) && aMods == 1 && seven == '7' && Commands.TryHotkey("Ctrl+Shift+F", out _, out uint letterF) && letterF == 'F', "letter and digit shortcuts, including the defaults, parse as before");
+    Check(Commands.HotkeyProblem("Ctrl+Alt+R") == null && Commands.HotkeyProblem("Shift+A")!.Contains("Ctrl, Alt or Win") && Commands.HotkeyProblem("Ctrl+Home")!.Contains("F1 to F24") && Commands.HotkeyProblem("Shift+A") != Commands.HotkeyProblem("Ctrl+Home"), "a refused shortcut says what is wrong with it");
+    Check(Commands.HotkeyAction("recording") == "Recording Mode" && Commands.HotkeyAction("panel") == "Open Poise" && Commands.HotkeyAction("dock") == "Hide Taskbar" && Commands.HotkeyAction("gone") == "gone" && new Preferences().Hotkeys.Values.All(v => Commands.HotkeyProblem(v) == null), "shortcut messages name the action, and the default shortcuts are valid");
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }
