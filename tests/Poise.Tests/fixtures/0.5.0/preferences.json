@@ -1,0 +1,113 @@
+{
+  "Version": 2,
+  "Layout": "Compact",
+  "Theme": "Light",
+  "UsageOrder": true,
+  "Countdown": false,
+  "RecordingMinutes": 40,
+  "Recording": [
+    "desktopIcons",
+    "keepAwake",
+    "alertSounds"
+  ],
+  "Order": [
+    "darkMode",
+    "keepAwake",
+    "desktopIcons",
+    "doNotDisturb",
+    "otherApps",
+    "taskbar",
+    "alertSounds",
+    "microphone",
+    "backdrop",
+    "spotlight",
+    "keyboardLock",
+    "screenSaver",
+    "headphones",
+    "trayIcons",
+    "nightLight",
+    "adaptiveColor"
+  ],
+  "Shelves": {
+    "spotlight": "Under Show all"
+  },
+  "Uses": {
+    "darkMode": 1,
+    "recordingResolution": 1,
+    "otherApps": 1,
+    "keyboardLock": 1,
+    "keepAwake": 1
+  },
+  "Minutes": {
+    "keepAwake": 30
+  },
+  "Hotkeys": {
+    "recording": "Ctrl\u002BShift\u002BF9",
+    "panel": "Ctrl\u002BAlt\u002BL",
+    "keepAwake": "Ctrl\u002BAlt\u002BK",
+    "scene:scene-5d0e7a11": "Ctrl\u002BAlt\u002BD"
+  },
+  "KeptApps": [
+    "obs64",
+    "Zoom"
+  ],
+  "Look": "Picture",
+  "Color": "#5145AC",
+  "Color2": "#1CB8A8",
+  "Picture": "C:\\Users\\Sam\\Pictures\\studio.jpg",
+  "Blur": 12,
+  "Angle": 45,
+  "SpotlightShape": "Circle",
+  "SpotlightSize": 170,
+  "Dim": 0.4,
+  "WelcomeDone": true,
+  "RecordingResolution": "1920 \u00D7 1080",
+  "Scenes": [
+    {
+      "Id": "present",
+      "Name": "Present",
+      "Switches": [
+        "spotlight",
+        "keepAwake",
+        "microphone"
+      ],
+      "Countdown": false,
+      "Minutes": 60,
+      "Resolution": "As it is"
+    },
+    {
+      "Id": "focus",
+      "Name": "Focus",
+      "Switches": [
+        "otherApps",
+        "taskbar",
+        "alertSounds"
+      ],
+      "Countdown": false,
+      "Minutes": 0,
+      "Resolution": "As it is"
+    },
+    {
+      "Id": "scene-5d0e7a11",
+      "Name": "Deep work",
+      "Switches": [
+        "otherApps",
+        "keyboardLock",
+        "keepAwake"
+      ],
+      "Countdown": false,
+      "Minutes": 90,
+      "Resolution": "1280 \u00D7 720"
+    }
+  ],
+  "AppNames": {
+    "obs64": "OBS Studio"
+  },
+  "CurrentScene": "focus",
+  "Confirmations": false,
+  "TrayStatus": false,
+  "BackdropDisplay": "Chosen",
+  "BackdropDisplayName": "\\\\.\\DISPLAY2",
+  "SpotlightDisplay": "Pointer",
+  "SpotlightDisplayName": ""
+}

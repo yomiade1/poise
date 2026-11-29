@@ -1,0 +1,105 @@
+{
+  "Version": 1,
+  "Identifiers": 2,
+  "Recording": true,
+  "Scene": "scene-5d0e7a11",
+  "RecordingEnd": "2026-11-29T06:03:40.426086+00:00",
+  "RecordingStart": "2026-11-29T04:33:40.4260674+00:00",
+  "Entries": [
+    {
+      "Token": "23b1225e-eef8-494c-9875-41e9bb391670",
+      "Switch": "darkMode",
+      "Owner": "manual",
+      "Before": {
+        "Identity": "darkMode",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "darkMode",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": "2026-11-29T06:33:40.4111222+00:00",
+      "Created": "2026-11-29T04:33:40.4117289+00:00",
+      "Error": null
+    },
+    {
+      "Token": "18927d3a-f5a8-4138-bd18-9c9dfbff0bac",
+      "Switch": "recordingResolution",
+      "Owner": "scene:scene-5d0e7a11",
+      "Before": {
+        "Identity": "\\\\.\\DISPLAY1",
+        "Value": "2560x1440@60",
+        "On": false
+      },
+      "After": {
+        "Identity": "\\\\.\\DISPLAY1",
+        "Value": "1280x720@60",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T04:33:40.4267712+00:00",
+      "Error": null
+    },
+    {
+      "Token": "dc68c7a2-d839-45ec-beff-5b6784983e6b",
+      "Switch": "otherApps",
+      "Owner": "scene:scene-5d0e7a11",
+      "Before": {
+        "Identity": "otherApps",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "otherApps",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T04:33:40.4281233+00:00",
+      "Error": null
+    },
+    {
+      "Token": "1ac4a0e7-a5e8-41b4-8696-787fd66be9d0",
+      "Switch": "keyboardLock",
+      "Owner": "scene:scene-5d0e7a11",
+      "Before": {
+        "Identity": "keyboardLock",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "keyboardLock",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T04:33:40.4293344+00:00",
+      "Error": null
+    },
+    {
+      "Token": "5fa2bf62-eb9b-4b77-8096-21272789ab7b",
+      "Switch": "keepAwake",
+      "Owner": "scene:scene-5d0e7a11",
+      "Before": {
+        "Identity": "keepAwake",
+        "Value": "0",
+        "On": false
+      },
+      "After": {
+        "Identity": "keepAwake",
+        "Value": "1",
+        "On": true
+      },
+      "Phase": "applied",
+      "Deadline": null,
+      "Created": "2026-11-29T04:33:40.430571+00:00",
+      "Error": null
+    }
+  ]
+}
