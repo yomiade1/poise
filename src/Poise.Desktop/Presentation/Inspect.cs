@@ -181,16 +181,17 @@ internal static class Inspect
         return [.. problems.Distinct()];
     }
     // Text that does not fit where it is: a line cut off at its right edge, or wrapped text cut off at the
-    // bottom. Checked by measuring the text itself against the room its element was given. Text that is only
-    // data (a file name shown with an ellipsis) may be cut; a sentence may not.
+    // bottom. Checked by measuring the text itself against the room its element was given. Data shown with an
+    // ellipsis (a file name) may be cut; nothing else may.
     public static List<string> Clipped(DependencyObject root, Func<string, string> withoutData)
     {
         var problems = new List<string>();
         foreach (var t in Visuals(root).OfType<TextBlock>())
         {
             if (t is Icon || !t.IsVisible || t.Text.Length == 0 || t.ActualWidth <= 0) continue;
-            // Nothing of it came from the string resources: it is data.
-            if (NotFromResources(t.Text) == t.Text) continue;
+            // Data (nothing of it from the string resources, such as a file name) may be cut where it was given an
+            // ellipsis for that purpose. Anything else that is cut is a problem, data or not.
+            if (NotFromResources(t.Text) == t.Text && t.TextTrimming != TextTrimming.None) continue;
             var text = new FormattedText(t.Text, T.Culture, t.FlowDirection, new Typeface(t.FontFamily, t.FontStyle, t.FontWeight, t.FontStretch), t.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(t).PixelsPerDip);
             double room = t.ActualWidth - t.Padding.Left - t.Padding.Right;
             if (t.TextWrapping == TextWrapping.NoWrap) { if (text.WidthIncludingTrailingWhitespace > room + 1.5) problems.Add($"{Where(t)} needs {text.WidthIncludingTrailingWhitespace:0} and has {room:0}: its text is cut off"); }

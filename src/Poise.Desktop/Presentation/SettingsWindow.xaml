@@ -11,14 +11,17 @@
     <!-- Navigation: beside the page when there is room, above it and wrapped when there is not. -->
     <Border x:Name="NavPane" DockPanel.Dock="Left" Width="244" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0" Padding="12,18,8,8">
       <StackPanel>
-        <DockPanel Margin="8,0,4,14">
-          <Grid DockPanel.Dock="Left" Width="22" Height="22" VerticalAlignment="Center">
-            <Ellipse Stroke="{DynamicResource Text}" StrokeThickness="1.7"/>
-            <Rectangle Width="10" Height="1.7" Fill="{DynamicResource Text}"/>
-          </Grid>
-          <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="{p:Str Settings.OpenFlyout}" FontSize="13" Command="{Binding OpenFlyout}"/>
-          <TextBlock Text="Poise" FontSize="16" FontWeight="SemiBold" Margin="10,0" VerticalAlignment="Center"/>
-        </DockPanel>
+        <!-- The name keeps its room; a longer "Open flyout" goes under it rather than cutting it. -->
+        <p:ReflowRow Margin="8,0,4,14" LabelMin="96" Gap="6">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Grid Width="22" Height="22" VerticalAlignment="Center">
+              <Ellipse Stroke="{DynamicResource Text}" StrokeThickness="1.7"/>
+              <Rectangle Width="10" Height="1.7" Fill="{DynamicResource Text}"/>
+            </Grid>
+            <TextBlock Text="Poise" FontSize="16" FontWeight="SemiBold" Margin="10,0" VerticalAlignment="Center"/>
+          </StackPanel>
+          <Button Style="{StaticResource Ghost}" VerticalAlignment="Center" Content="{p:Str Settings.OpenFlyout}" FontSize="13" Command="{Binding OpenFlyout}"/>
+        </p:ReflowRow>
         <ListBox x:Name="Nav" Style="{StaticResource Nav}" ItemsSource="{Binding Pages}" SelectedItem="{Binding Page, Mode=TwoWay}" AutomationProperties.Name="{p:Str Settings.Sections.Name}">
           <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemWidth="{Binding NavItemWidth}"/></ItemsPanelTemplate></ListBox.ItemsPanel>
           <ListBox.ItemTemplate><DataTemplate>
