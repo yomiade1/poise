@@ -23,25 +23,34 @@ public sealed class PendingChange : Observable
 {
     public PendingChange(DesktopApp app, SettingsViewModel owner, JournalEntry entry)
     {
-        Id = entry.Switch; var known = Catalog.Find(Id); Name = known?.Name ?? Id; Problem = entry.Error ?? "";
-        Line = $"{(entry.Owner == "recording" ? "Recording Mode" : "Turned on by you")}{(entry.Deadline is DateTimeOffset end ? " · ends " + end.ToLocalTime().ToString("t") : "")}{(entry.Error != null ? " · needs restoring" : "")}";
+        Id = entry.Switch; var known = Catalog.Find(Id); Name = PendingText.Name(Id); Problem = entry.Error ?? "";
+        Line = PendingText.Line(entry, app.Preferences, DateTimeOffset.UtcNow);
         CanOpen = known != null && SwitchLook.Of(Id).Kind != SwitchKind.Managed;
+        SettingsLink = SwitchLook.RestoreIn(Id);
         Open = new Command(() => { app.Flyout.ShowDetail(Id); app.Flyout.ShowAtTray(); });
+        OpenWindows = new Command(() => { if (SettingsLink != null) app.OpenLink(SettingsLink); });
         Retry = new Command(() => { string? error = app.Coordinator.Retry(Id); app.Report(error, "Restored."); owner.Say(error ?? Name + " was restored.", error != null); owner.RefreshPending(); });
         Forget = new Command(() => Confirming = true); Keep = new Command(() => Confirming = false);
         Confirm = new Command(() => { string? error = app.Coordinator.Forget(Id); app.Report(error, "Forgotten. Poise no longer tracks this change."); owner.Say(error ?? $"Forgotten. Poise no longer tracks {Name}.", error != null); owner.RefreshPending(); });
     }
     public string Id { get; }
     public string Name { get; }
+    // Who turned it on, when, when it ends, and whether it needs restoring.
     public string Line { get; }
     public string Problem { get; }
     public bool NeedsAttention => Problem.Length > 0;
+    public bool IsHealthy => Problem.Length == 0;
     public bool CanOpen { get; }
+    public string? SettingsLink { get; }
+    public bool HasSettingsLink => SettingsLink != null;
     public string OpenName => Name + " options";
     public string RetryName => "Try again " + Name;
+    public string RestoreName => "Restore " + Name + " now";
     public string ForgetName => "Forget " + Name;
+    public string WindowsName => "Open Windows Settings for " + Name;
     public string ConfirmText => Attention.Question;
     public ICommand Open { get; }
+    public ICommand OpenWindows { get; }
     public ICommand Retry { get; }
     public ICommand Forget { get; }
     public ICommand Keep { get; }
@@ -49,7 +58,7 @@ public sealed class PendingChange : Observable
     bool confirming;
     public bool Confirming { get => confirming; set => Set(ref confirming, value); }
 }
-// One switch on the Recording Mode page: whether Recording Mode turns it on.
+// One switch on the Scenes page: whether the scene being edited turns it on.
 public sealed class RecordingMember(DesktopApp app, SettingsViewModel owner, SwitchDefinition definition, string reason) : Observable
 {
     public string Id => definition.Id;
@@ -58,20 +67,34 @@ public sealed class RecordingMember(DesktopApp app, SettingsViewModel owner, Swi
     public void Changed() => Raise(nameof(Included));
     public bool Included
     {
-        get => app.Preferences.Recording.Contains(definition.Id);
+        get => owner.Editing.Switches.Contains(definition.Id);
         set
         {
-            if (value == Included) return;
-            if (value) app.Preferences.Recording.Add(definition.Id); else app.Preferences.Recording.RemoveAll(x => x == definition.Id);
-            app.SavePreferences(); app.Refresh(); Raise(); owner.Say(value ? $"Recording Mode now turns on {definition.Name}." : $"Recording Mode no longer turns on {definition.Name}.");
+            if (value == Included) return; var scene = owner.Editing;
+            if (value) scene.Switches.Add(definition.Id); else scene.Switches.RemoveAll(x => x == definition.Id);
+            app.SavePreferences(); app.Refresh(); Raise(); owner.Say(value ? $"The {scene.Name} scene now turns on {definition.Name}." : $"The {scene.Name} scene no longer turns on {definition.Name}.");
         }
     }
 }
-public sealed class KeptApp(string name, Action<string> remove)
+// An app that is running now, as the picker lists it: the name people know it by, its icon, and the process
+// name Poise keeps it by.
+public sealed record RunningApp(string Process, string Name, System.Windows.Media.ImageSource? Picture)
 {
-    public string Name => name;
+    public bool HasPicture => Picture != null;
+    public override string ToString() => Name;
+}
+// An app Hide Other Apps leaves alone. Stored by process name; shown by the name people know it by.
+public sealed class KeptApp(string process, string name, System.Windows.Media.ImageSource? picture, Action<string> remove)
+{
+    // The process name, which is what is stored and what a typed name is.
+    public string Name => process;
+    public string Shown => name;
+    public string Tip => name == process ? process : $"{name} ({process})";
+    public System.Windows.Media.ImageSource? Picture => picture;
+    public bool HasPicture => picture != null;
+    public bool NoPicture => picture == null;
     public string RemoveName => "Remove " + name;
-    public ICommand Remove { get; } = new Command(() => remove(name));
+    public ICommand Remove { get; } = new Command(() => remove(process));
 }
 // One switch on the Switches page: where it is listed and its place in its group.
 public sealed class OrderItem : Observable
@@ -145,7 +168,7 @@ public sealed class SettingsViewModel : Observable
     public static readonly IReadOnlyList<SettingsPage> AllPages =
     [
         new("General", Glyphs.Settings, "Appearance, startup and recovery."),
-        new("Recording Mode", Glyphs.Record, "Recording Mode turns several switches on together and restores them together."),
+        new("Scenes", Glyphs.Record, "A scene turns several switches on together and restores them together."),
         new("Switches", Glyphs.List, "Choose the order of the flyout and what it shows."),
         new("Shortcuts", Glyphs.Keyboard, "Global shortcuts work whenever Poise is running."),
         new("Taskbar & Tray", Glyphs.Taskbar, "The taskbar and the notification area."),
@@ -159,16 +182,20 @@ public sealed class SettingsViewModel : Observable
         quiet.Tick += (_, _) => { quiet.Stop(); Message = Resting; MessageIsProblem = false; };
         OpenFlyout = new Command(app.Flyout.ShowAtTray);
         ResetUsage = new Command(() => { P.Uses.Clear(); app.SavePreferences(); app.Flyout.Rebuild(); Say("Usage order reset. Poise starts counting again from now."); });
-        RestoreAll = new Command(() => { string? error = app.Coordinator.RestoreAll(); app.Report(error, "Everything restored."); Say(error ?? "Everything restored.", error != null); RefreshPending(); });
+        RestoreAll = new Command(() => { string? error = app.RestoreEverything(); Say(error ?? "Everything restored.", error != null); RefreshPending(); });
         Quit = new Command(app.Quit);
-        ToggleRecording = new Command(app.ToggleRecording);
-        ExtendRecording = new Command(() => { app.Coordinator.ExtendRecording(15); app.Refresh(); Say("Recording Mode will run fifteen minutes longer."); });
-        AddPicked = new Command(() => AddApp(PickedApp)); AddTyped = new Command(() => { AddApp(TypedApp); TypedApp = ""; });
+        ToggleRecording = new Command(StartOrStop);
+        ExtendRecording = new Command(() => { app.Coordinator.ExtendScene(15); app.Refresh(); Say($"The {app.Coordinator.RunningSceneName} scene will run fifteen minutes longer."); });
+        NewScene = new Command(AddScene);
+        DeleteScene = new Command(() => Ask("delete")); ResetScene = new Command(() => Ask("reset"));
+        ConfirmSceneAction = new Command(DoAsked); CancelSceneAction = new Command(() => Ask(""));
+        GoShortcuts = new Command(() => Show("Shortcuts"));
+        AddPicked = new Command(() => AddApp(PickedApp?.Process, PickedApp?.Name)); AddTyped = new Command(() => { AddApp(TypedApp, null); TypedApp = ""; });
         OpenTaskbarSettings = new Command(() => app.OpenLink("ms-settings:taskbar"));
         TaskbarOptions = new Command(() => { app.Flyout.ShowDetail("taskbar"); app.Flyout.ShowAtTray(); });
         CopyReport = new Command(() =>
         {
-            string report = JsonSerializer.Serialize(new { application = "Poise " + ProductInfo.Version, os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.Recording, pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.State(d.Id).Ok }) }, FileStore.Json);
+            string report = JsonSerializer.Serialize(new { application = "Poise " + ProductInfo.Version, os = Environment.OSVersion.VersionString, recording = app.Coordinator.Journal.RunningScene == Scene.RecordId, scene = app.Coordinator.Journal.RunningScene, pending = app.Coordinator.Journal.Entries.Select(e => new { e.Switch, e.Phase, e.Error }), capabilities = Catalog.All.Select(d => new { d.Id, available = app.State(d.Id).Ok }) }, FileStore.Json);
             Clipboard.SetText(report);
             Say("Diagnostic report copied. It lists switch availability and pending changes, including any error messages, which can mention device or file names. Review it before sharing.");
         });
@@ -176,7 +203,7 @@ public sealed class SettingsViewModel : Observable
         GetStarted = new Command(() => { P.WelcomeDone = true; app.SavePreferences(); CloseRequested?.Invoke(); app.Flyout.ShowAtTray(); });
         RecordingMembers = [.. Catalog.All.Where(d => SwitchLook.IsSwitch(d.Id)).Select(d => new RecordingMember(app, this, d, app.State(d.Id).Error?.Message ?? ""))];
         foreach (string group in SwitchLook.Groups) OrderGroups.Add(new OrderGroup(group));
-        limitText = P.RecordingMinutes.ToString();
+        editing = P.SelectedScene(); limitText = editing.Minutes.ToString(); nameText = editing.Name;
         page = AllPages[0];
         Show("General");
     }
@@ -192,7 +219,7 @@ public sealed class SettingsViewModel : Observable
     public string PageName => page.Name;
     public string Lead => page.Lead;
     public bool IsGeneral => page.Name == "General";
-    public bool IsRecording => page.Name == "Recording Mode";
+    public bool IsRecording => page.Name == "Scenes";
     public bool IsSwitches => page.Name == "Switches";
     public bool IsShortcuts => page.Name == "Shortcuts";
     public bool IsTaskbar => page.Name == "Taskbar & Tray";
@@ -202,12 +229,14 @@ public sealed class SettingsViewModel : Observable
     public void Show(string name)
     {
         StopListening();
+        // The page Recording Mode had is the Scenes page, on Record.
+        if (name == "Recording Mode") { name = "Scenes"; editing = P.Record; }
         page = AllPages.FirstOrDefault(p => p.Name == name) ?? AllPages.First(p => p.Name == "About");
         // Each page shows the PC and the settings as they are when it is opened.
         switch (page.Name)
         {
             case "General": RefreshGeneral(); break;
-            case "Recording Mode": RefreshRecording(); break;
+            case "Scenes": RefreshRecording(); break;
             case "Switches": RefreshOrder(); break;
             case "Shortcuts": RefreshHotkeys(); break;
         }
@@ -231,6 +260,7 @@ public sealed class SettingsViewModel : Observable
     public void Tick()
     {
         Raise(nameof(RecordingButton)); Raise(nameof(IsRecordingOn)); Raise(nameof(ResolutionLocked)); Raise(nameof(CanChooseResolution)); Raise(nameof(ResolutionHint));
+        if (IsRecording) { SyncScenes(); foreach (var member in RecordingMembers) member.Changed(); }
         if (IsGeneral && PendingShape() != pendingShape) RefreshPending();
     }
 
@@ -276,13 +306,107 @@ public sealed class SettingsViewModel : Observable
         PendingSummary = entries.Length == 0 ? "Nothing is waiting. Every change Poise makes is written down first, then undone in reverse order."
             : entries.Length == 1 ? "One change is waiting to be restored." : $"{entries.Length} changes are waiting to be restored.";
     }
-    void RefreshGeneral() { RefreshPending(); Raise(nameof(StartWithWindows)); Raise(nameof(LoginNote)); Raise(nameof(Theme)); Raise(nameof(Layout)); Raise(nameof(UsageOrder)); }
+    void RefreshGeneral() { RefreshPending(); Raise(nameof(StartWithWindows)); Raise(nameof(LoginNote)); Raise(nameof(Theme)); Raise(nameof(Layout)); Raise(nameof(UsageOrder)); Raise(nameof(Confirmations)); Raise(nameof(TrayStatus)); }
+    public bool Confirmations { get => P.Confirmations; set { if (value == P.Confirmations) return; P.Confirmations = value; app.SavePreferences(); Raise(); Say(value ? "Poise confirms on screen when a shortcut, a timer, a link or a scene changes something." : "Poise no longer confirms changes on screen. Problems are still shown."); } }
+    public bool TrayStatus { get => P.TrayStatus; set { if (value == P.TrayStatus) return; P.TrayStatus = value; app.SavePreferences(); app.RefreshTray(); Raise(); Say(value ? "The tray icon shows when a scene is on, the microphone is muted or something needs restoring." : "The tray icon stays the same. Its tooltip still says what is going on."); } }
     public ICommand RestoreAll { get; }
     public ICommand Quit { get; }
 
-    // --- Recording Mode ---
+    // --- Scenes ---
+    // One scene is edited at a time. Everything on the page is about that scene, except the apps to keep.
+    Scene editing;
+    public Scene Editing => editing;
+    public ObservableCollection<SceneTab> SceneTabs { get; } = [];
+    string tabShape = ""; SceneTab? editTab;
+    public SceneTab? EditTab
+    {
+        get => editTab;
+        set { if (value == null || value == editTab) { Raise(); return; } Edit(P.AllScenes().FirstOrDefault(s => s.Id == value.Id) ?? P.Record); }
+    }
+    // Makes the tabs match the scenes there are, and the page match the scene being edited.
+    void SyncScenes()
+    {
+        if (P.AllScenes().All(s => s != editing)) editing = P.AllScenes().FirstOrDefault(s => s.Id == editing.Id) ?? P.Record;
+        string shape = SceneTab.Shape(P);
+        if (shape != tabShape) { tabShape = shape; editTab = null; SceneTabs.Clear(); foreach (var scene in P.AllScenes()) SceneTabs.Add(new SceneTab(scene)); }
+        var wanted = SceneTabs.First(t => t.Id == editing.Id);
+        if (wanted != editTab) { editTab = wanted; Raise(nameof(EditTab)); }
+    }
+    static readonly string[] SceneProperties = [nameof(SceneHeading), nameof(SceneNameText), nameof(SceneNameProblem), nameof(IsCustomScene), nameof(IsBuiltInScene), nameof(SceneShortcut), nameof(SceneNote), nameof(LimitText), nameof(Countdown), nameof(Resolution), nameof(ResolutionLocked), nameof(CanChooseResolution), nameof(ResolutionHint), nameof(RecordingButton), nameof(IsRecordingOn), nameof(ResolutionName), nameof(DeleteName), nameof(ResetName)];
+    public void Edit(Scene scene)
+    {
+        editing = scene; asked = ""; SyncScenes();
+        limitText = scene.Minutes.ToString(); LimitProblem = ""; nameText = scene.Name; nameProblem = "";
+        foreach (string property in SceneProperties) Raise(property);
+        Raise(nameof(SceneQuestion)); Raise(nameof(SceneConfirmText)); Raise(nameof(IsAsking));
+        foreach (var member in RecordingMembers) member.Changed();
+    }
+    public string SceneHeading => $"{editing.Name} turns on";
+    public bool IsCustomScene => !editing.IsBuiltIn;
+    public bool IsBuiltInScene => editing.IsBuiltIn;
+    public string SceneNote => editing.IsBuiltIn ? $"{editing.Name} is built in. It can be changed and reset, but not renamed or deleted, so that scripts and links can rely on its name." : "Scripts and links start this scene by its name.";
+    public string SceneShortcut => P.Hotkeys.GetValueOrDefault(editing.Owner) is { Length: > 0 } keys ? keys : "No shortcut";
+    public string DeleteName => $"Delete the {editing.Name} scene";
+    public string ResetName => $"Reset the {editing.Name} scene";
+    public string ResolutionName => $"Display resolution while the {editing.Name} scene is on";
+    public ICommand GoShortcuts { get; }
+    // A scene the user made is renamed as its name is typed, once the name can be used.
+    string nameText, nameProblem = "";
+    public string SceneNameText
+    {
+        get => nameText;
+        set
+        {
+            if (!Set(ref nameText, value) || editing.IsBuiltIn) return;
+            if (value.Trim() == editing.Name) { SceneNameProblem = ""; return; }
+            if (P.RenameScene(editing.Id, value) is string problem) { SceneNameProblem = problem; return; }
+            SceneNameProblem = ""; app.SavePreferences(); app.Refresh(); SyncScenes(); Raise(nameof(SceneHeading)); Raise(nameof(RecordingButton)); Raise(nameof(DeleteName)); Raise(nameof(ResolutionName));
+            Say($"The scene is now called {editing.Name}.");
+        }
+    }
+    public string SceneNameProblem { get => nameProblem; private set => Set(ref nameProblem, value); }
+    public ICommand NewScene { get; }
+    public ICommand DeleteScene { get; }
+    public ICommand ResetScene { get; }
+    public ICommand ConfirmSceneAction { get; }
+    public ICommand CancelSceneAction { get; }
+    // Raised when a scene has been added, so the view can put the keyboard in its name box.
+    public event Action? SceneAdded;
+    void AddScene()
+    {
+        string name = "New scene"; for (int n = 2; P.SceneNameProblem(name) != null && n < 100; n++) name = "New scene " + n;
+        var added = P.AddScene(name);
+        if (!added.Ok) { Say(added.Error!.Message, true); return; }
+        app.SavePreferences(); app.Refresh(); Edit(added.Value!);
+        Say($"{name} added. Give it a name and choose what it turns on."); SceneAdded?.Invoke();
+    }
+    // Deleting and resetting ask first, in the page.
+    string asked = "";
+    public bool IsAsking => asked.Length > 0;
+    public string SceneQuestion => asked switch
+    {
+        "delete" => $"Delete the {editing.Name} scene? Its settings and its shortcut are removed. Nothing on your PC is changed.",
+        "reset" => $"Reset the {editing.Name} scene? It will turn on what it did when Poise was first installed. Its shortcut is kept.",
+        _ => "",
+    };
+    public string SceneConfirmText => asked == "delete" ? "Delete it" : "Reset it";
+    void Ask(string what)
+    {
+        if (what == "delete" && app.Coordinator.Journal.RunningScene == editing.Id) { Say($"The {editing.Name} scene is running. Stop it before deleting it.", true); return; }
+        asked = what; Raise(nameof(IsAsking)); Raise(nameof(SceneQuestion)); Raise(nameof(SceneConfirmText));
+    }
+    void DoAsked()
+    {
+        string what = asked, name = editing.Name; asked = "";
+        string? error = what == "delete" ? app.Coordinator.Journal.RunningScene == editing.Id ? $"The {name} scene is running. Stop it before deleting it." : P.DeleteScene(editing.Id) : what == "reset" ? P.ResetScene(editing.Id) : null;
+        if (error != null) { Say(error, true); Ask(""); return; }
+        app.SavePreferences(); if (what == "delete") app.RegisterHotkeys(); app.Refresh();
+        Edit(what == "delete" ? P.Record : editing);
+        Say(what == "delete" ? $"The {name} scene was deleted." : $"The {name} scene is back to how it comes."); SceneDeleted?.Invoke();
+    }
+    public event Action? SceneDeleted;
     public IReadOnlyList<RecordingMember> RecordingMembers { get; }
-    public bool Countdown { get => P.Countdown; set { if (value == P.Countdown) return; P.Countdown = value; app.SavePreferences(); Raise(); Say(value ? "Recording Mode counts down 3, 2, 1 before it starts." : "Recording Mode starts at once."); } }
+    public bool Countdown { get => editing.Countdown; set { if (value == editing.Countdown) return; editing.Countdown = value; app.SavePreferences(); Raise(); Say(value ? $"The {editing.Name} scene counts down 3, 2, 1 before it starts." : $"The {editing.Name} scene starts at once."); } }
     string limitText, limitProblem = "";
     // Minutes, typed. Saved as soon as it is a whole number from 0 to the maximum; until then the row says what is expected.
     public string LimitText
@@ -292,8 +416,8 @@ public sealed class SettingsViewModel : Observable
         {
             if (!Set(ref limitText, value)) return;
             if (!int.TryParse(value, out int n) || n < 0 || n > Commands.MaxMinutes) { LimitProblem = $"Enter 0 through {Commands.MaxMinutes} minutes. 0 means no time limit."; return; }
-            LimitProblem = ""; if (n == P.RecordingMinutes) return;
-            P.RecordingMinutes = n; app.SavePreferences(); Say(n == 0 ? "Recording Mode has no time limit." : $"Recording Mode stops by itself after {SwitchCaption.Span(TimeSpan.FromMinutes(n))}.");
+            LimitProblem = ""; if (n == editing.Minutes) return;
+            editing.Minutes = n; app.SavePreferences(); Say(n == 0 ? $"The {editing.Name} scene has no time limit." : $"The {editing.Name} scene stops by itself after {SwitchCaption.Span(TimeSpan.FromMinutes(n))}.");
         }
     }
     public string LimitProblem { get => limitProblem; private set => Set(ref limitProblem, value); }
@@ -301,64 +425,79 @@ public sealed class SettingsViewModel : Observable
     public IReadOnlyList<string> Resolutions { get => resolutions; private set { resolutions = value; Raise(); } }
     public bool ResolutionLocked => app.Coordinator.Journal.Recording || app.Coordinator.Owns("recordingResolution");
     public bool CanChooseResolution => !ResolutionLocked;
-    public string ResolutionHint => ResolutionLocked ? "Stop Recording Mode and restore its display change before choosing a different resolution."
-        : "Only modes your primary display offers are listed. The previous mode is put back when Recording Mode stops. \"As it is\" leaves the display unchanged.";
+    public string ResolutionHint => ResolutionLocked ? "Stop the scene that is running and restore its display change before choosing a different resolution."
+        : "Only modes your primary display offers are listed. The previous mode is put back when the scene stops. \"As it is\" leaves the display unchanged.";
     public string Resolution
     {
-        get => P.RecordingResolution;
+        get => editing.Resolution;
         set
         {
-            if (value is null || value == P.RecordingResolution) return;
+            if (value is null || value == editing.Resolution) return;
             if (ResolutionLocked) { Say(ResolutionHint, true); Raise(); return; }
-            P.RecordingResolution = value; app.SavePreferences(); app.Refresh(); Raise(); Say(value == "As it is" ? "Recording Mode leaves the display resolution as it is." : $"Recording Mode switches the primary display to {value}.");
+            editing.Resolution = value; app.SavePreferences(); app.Refresh(); Raise(); Say(value == "As it is" ? $"The {editing.Name} scene leaves the display resolution as it is." : $"The {editing.Name} scene switches the primary display to {value}.");
         }
     }
     public ICommand ToggleRecording { get; }
     public ICommand ExtendRecording { get; }
+    // One scene runs at a time. Asked to start this one while another runs, say so here and change nothing.
+    void StartOrStop()
+    {
+        var journal = app.Coordinator.Journal;
+        if (app.CountdownLeft == null && journal.RunningScene is string running && running != editing.Id) { Say(app.Coordinator.StartScene(editing.Id) ?? "", true); return; }
+        app.ToggleScene(editing.Id);
+    }
     public bool IsRecordingOn => app.Coordinator.Journal.Recording;
-    public string RecordingButton => app.CountdownLeft != null ? "Cancel the countdown" : IsRecordingOn ? "Stop Recording Mode" : "Start Recording Mode";
+    public string RecordingButton => app.CountdownLeft != null ? "Cancel the countdown" : app.Coordinator.Journal.RunningScene == editing.Id ? $"Stop the {editing.Name} scene" : $"Start the {editing.Name} scene";
     public ObservableCollection<KeptApp> KeptApps { get; } = [];
-    IReadOnlyList<string> runningApps = []; string? pickedApp; string typedApp = "";
-    public IReadOnlyList<string> RunningApps { get => runningApps; private set { runningApps = value; Raise(); Raise(nameof(HasRunningApps)); } }
+    IReadOnlyList<RunningApp> runningApps = []; RunningApp? pickedApp; string typedApp = "";
+    public IReadOnlyList<RunningApp> RunningApps { get => runningApps; private set { runningApps = value; Raise(); Raise(nameof(HasRunningApps)); } }
     public bool HasRunningApps => runningApps.Count > 0;
-    public string? PickedApp { get => pickedApp; set => Set(ref pickedApp, value); }
+    public RunningApp? PickedApp { get => pickedApp; set => Set(ref pickedApp, value); }
     public string TypedApp { get => typedApp; set => Set(ref typedApp, value); }
     public ICommand AddPicked { get; }
     public ICommand AddTyped { get; }
-    // The apps that have a window open right now, by the process name Poise keeps them by.
+    // The apps that have a window open right now: the name people know each by, its icon, and the process name
+    // Poise keeps it by. Apps already kept are left out.
     public void RefreshRunningApps()
     {
-        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var process in Process.GetProcesses())
-        {
-            try { if (process.Id != Environment.ProcessId && process.MainWindowHandle != 0 && !string.IsNullOrWhiteSpace(process.MainWindowTitle)) names.Add(process.ProcessName); }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
-            finally { process.Dispose(); }
-        }
-        names.ExceptWith(P.KeptApps);
-        RunningApps = [.. names];
-        if (pickedApp == null || !names.Contains(pickedApp)) PickedApp = runningApps.FirstOrDefault();
+        var found = AppNames.Running().Where(a => !P.KeptApps.Contains(a.Process, StringComparer.OrdinalIgnoreCase)).ToList();
+        RunningApps = found;
+        if (pickedApp == null || !found.Any(a => a.Process == pickedApp.Process)) PickedApp = found.FirstOrDefault(); else PickedApp = found.First(a => a.Process == pickedApp.Process);
     }
-    void RefreshKept() { KeptApps.Clear(); foreach (string name in P.KeptApps) KeptApps.Add(new KeptApp(name, RemoveApp)); }
-    void AddApp(string? name)
+    // A kept app is shown by the name it was added under, or the name of the app if it is running now, or
+    // otherwise the process name that was typed.
+    void RefreshKept()
+    {
+        var running = AppNames.Running().ToDictionary(a => a.Process, StringComparer.OrdinalIgnoreCase);
+        KeptApps.Clear();
+        foreach (string process in P.KeptApps)
+        {
+            running.TryGetValue(process, out var now);
+            string shown = now?.Name ?? P.AppNames.FirstOrDefault(n => n.Key.Equals(process, StringComparison.OrdinalIgnoreCase)).Value ?? process;
+            KeptApps.Add(new KeptApp(process, shown, now?.Picture, RemoveApp));
+        }
+    }
+    void AddApp(string? name, string? shown)
     {
         name = name?.Trim(); if (string.IsNullOrEmpty(name)) { Say("Choose a running app, or type an app's process name.", true); return; }
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
-        if (P.KeptApps.Contains(name, StringComparer.OrdinalIgnoreCase)) { Say(name + " is already on the list."); return; }
-        P.KeptApps.Add(name); app.SavePreferences(); RefreshKept(); RefreshRunningApps(); Say($"Hide Other Apps will leave {name} alone.");
+        if (P.KeptApps.Contains(name, StringComparer.OrdinalIgnoreCase)) { Say((shown ?? name) + " is already on the list."); return; }
+        P.KeptApps.Add(name); if (!string.IsNullOrWhiteSpace(shown) && shown != name) P.AppNames[name] = shown;
+        app.SavePreferences(); RefreshKept(); RefreshRunningApps(); Say($"Hide Other Apps will leave {shown ?? name} alone.");
     }
     void RemoveApp(string name)
     {
-        P.KeptApps.RemoveAll(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase)); app.SavePreferences(); RefreshKept(); RefreshRunningApps(); Say($"{name} is no longer kept.");
+        string shown = KeptApps.FirstOrDefault(k => k.Name == name)?.Shown ?? name;
+        P.KeptApps.RemoveAll(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
+        foreach (string key in P.AppNames.Keys.Where(k => k.Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray()) P.AppNames.Remove(key);
+        app.SavePreferences(); RefreshKept(); RefreshRunningApps(); Say($"{shown} is no longer kept.");
         KeptChanged?.Invoke();
     }
     public event Action? KeptChanged;
     void RefreshRecording()
     {
         Resolutions = ResolutionAdapter.Modes(); RefreshKept(); RefreshRunningApps();
-        limitText = P.RecordingMinutes.ToString(); LimitProblem = "";
-        foreach (string property in new[] { nameof(LimitText), nameof(Countdown), nameof(Resolution), nameof(ResolutionLocked), nameof(CanChooseResolution), nameof(ResolutionHint), nameof(RecordingButton), nameof(IsRecordingOn) }) Raise(property);
-        foreach (var member in RecordingMembers) member.Changed();
+        Edit(P.AllScenes().FirstOrDefault(s => s == editing) ?? P.SelectedScene());
     }
 
     // --- Switches: where each is listed, and their order within a group ---
@@ -412,9 +551,9 @@ public sealed class SettingsViewModel : Observable
     {
         // Recording Mode, the flyout, every switch and the screen saver; and anything else that has a shortcut
         // saved (a Windows-managed item from an earlier version), so that it can be cleared.
-        var rows = new List<(string Id, string Name)> { ("recording", "Start or stop Recording Mode"), ("panel", "Open the flyout") };
+        var rows = new List<(string Id, string Name)>(P.AllScenes().Select(scene => (scene.Owner, $"Start or stop the {scene.Name} scene"))) { ("panel", "Open the flyout") };
         rows.AddRange(Catalog.All.Where(d => SwitchLook.Of(d.Id).Kind != SwitchKind.Managed || !string.IsNullOrWhiteSpace(P.Hotkeys.GetValueOrDefault(d.Id))).Select(d => (d.Id, SwitchLook.Of(d.Id).Kind == SwitchKind.Action ? "Start screen saver" : d.Name)));
-        if (!Hotkeys.Select(h => h.Id).SequenceEqual(rows.Select(r => r.Id))) { Hotkeys.Clear(); foreach (var (id, name) in rows) Hotkeys.Add(new HotkeyItem(this, id, name)); }
+        if (!Hotkeys.Select(h => h.Id + h.Name).SequenceEqual(rows.Select(r => r.Id + r.Name))) { Hotkeys.Clear(); foreach (var (id, name) in rows) Hotkeys.Add(new HotkeyItem(this, id, name)); }
         foreach (var item in Hotkeys) { item.Listening = false; item.Keys = P.Hotkeys.GetValueOrDefault(item.Id, "") ?? ""; item.Problem = app.HotkeyProblems.GetValueOrDefault(item.Id, ""); }
     }
     // While a shortcut is being entered, Poise's own global shortcuts are off, so pressing one that is already

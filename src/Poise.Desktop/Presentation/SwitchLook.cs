@@ -29,6 +29,15 @@ public sealed record SwitchLook(string Id, SwitchKind Kind, string Group, string
     ];
     public static SwitchLook Of(string id) => All.FirstOrDefault(l => l.Id == id) ?? new(id, SwitchKind.Switch, Screen, "", "");
     public static bool IsSwitch(string id) => Of(id).Kind == SwitchKind.Switch;
+    // Where in Windows Settings the user can check or put back by hand what a pending change touched, when
+    // there is such a place. Works for things that are not switches.
+    public static string? RestoreIn(string id) => id switch
+    {
+        "recordingResolution" => "ms-settings:display",
+        "darkMode" => "ms-settings:colors",
+        "taskbar" => "ms-settings:taskbar",
+        _ => All.FirstOrDefault(l => l.Id == id)?.Settings,
+    };
 }
 // Other glyphs used by the shell.
 public static class Glyphs

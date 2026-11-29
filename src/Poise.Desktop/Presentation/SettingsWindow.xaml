@@ -73,10 +73,22 @@
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                       <TextBlock Style="{StaticResource RowTitle}" Text="Start with Windows"/>
-                      <TextBlock Style="{StaticResource Hint}" Text="Opens quietly in the notification area when you sign in. Point to the tray icon to see Recording Mode status and remaining time."/>
+                      <TextBlock Style="{StaticResource Hint}" Text="Opens quietly in the notification area when you sign in. Point to the tray icon to see which scene is on and how long it has run or has left."/>
                       <TextBlock Style="{StaticResource Warn}" Text="{Binding LoginNote}" Visibility="{Binding LoginNote, Converter={StaticResource Vis}}"/>
                     </StackPanel>
                     <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding StartWithWindows, Mode=TwoWay}" AutomationProperties.Name="Start with Windows"/>
+                  </Grid>
+                  <Border Style="{StaticResource RowRule}"/>
+                  <Grid Margin="0,4">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource RowTitle}" Text="Confirm changes on screen"/><TextBlock Style="{StaticResource Hint}" Text="Shows a brief confirmation when a shortcut, a timer, a link or a scene changes something while the flyout is closed. Problems are always shown."/></StackPanel>
+                    <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding Confirmations, Mode=TwoWay}" AutomationProperties.Name="Confirm changes on screen"/>
+                  </Grid>
+                  <Border Style="{StaticResource RowRule}"/>
+                  <Grid Margin="0,4">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource RowTitle}" Text="Show status on the tray icon"/><TextBlock Style="{StaticResource Hint}" Text="The icon changes while a scene is on, while Poise has the microphone muted, and when a change needs restoring."/></StackPanel>
+                    <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding TrayStatus, Mode=TwoWay}" AutomationProperties.Name="Show status on the tray icon"/>
                   </Grid>
                 </StackPanel>
               </Border>
@@ -88,7 +100,7 @@
                     <p:Repeater.ItemTemplate><DataTemplate>
                       <StackPanel Margin="0,0,0,8">
                         <Border Style="{StaticResource RowRule}" Margin="0,0,0,8"/>
-                        <p:ReflowRow LabelMin="180">
+                        <p:ReflowRow LabelMin="200" Gap="8">
                           <StackPanel VerticalAlignment="Center">
                             <TextBlock Style="{StaticResource RowTitle}" Text="{Binding Name}"/>
                             <TextBlock Style="{StaticResource Hint}" Text="{Binding Line}"/>
@@ -96,6 +108,10 @@
                           </StackPanel>
                           <Button VerticalAlignment="Center" MinHeight="40" Content="Try again" Command="{Binding Retry}" AutomationProperties.Name="{Binding RetryName}" Visibility="{Binding NeedsAttention, Converter={StaticResource Vis}}"/>
                           <Button VerticalAlignment="Center" MinHeight="40" Content="Forget" Command="{Binding Forget}" AutomationProperties.Name="{Binding ForgetName}" Visibility="{Binding NeedsAttention, Converter={StaticResource Vis}}"/>
+                          <Button VerticalAlignment="Center" MinHeight="40" Content="Restore now" Command="{Binding Retry}" AutomationProperties.Name="{Binding RestoreName}" Visibility="{Binding IsHealthy, Converter={StaticResource Vis}}"/>
+                          <Button VerticalAlignment="Center" MinHeight="40" Command="{Binding OpenWindows}" AutomationProperties.Name="{Binding WindowsName}" ToolTip="Open the page in Windows Settings where this can be checked" Visibility="{Binding HasSettingsLink, Converter={StaticResource Vis}}">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="Windows Settings"/><p:Icon Text="&#xE8A7;" FontSize="12" Margin="8,0,0,0"/></StackPanel>
+                          </Button>
                           <Button VerticalAlignment="Center" MinHeight="40" Content="Options" Command="{Binding Open}" AutomationProperties.Name="{Binding OpenName}" Visibility="{Binding CanOpen, Converter={StaticResource Vis}}"/>
                         </p:ReflowRow>
                         <Border Style="{StaticResource WarnCard}" Margin="0,8,0,0" Visibility="{Binding Confirming, Converter={StaticResource Vis}}">
@@ -121,11 +137,28 @@
               </Border>
             </StackPanel>
 
-            <!-- Recording Mode -->
-            <StackPanel Visibility="{Binding IsRecording, Converter={StaticResource Vis}}">
+            <!-- Scenes -->
+            <StackPanel x:Name="ScenesPage" Visibility="{Binding IsRecording, Converter={StaticResource Vis}}">
+              <ListBox x:Name="SceneTabList" Style="{StaticResource SegmentedAuto}" ItemsSource="{Binding SceneTabs}" SelectedItem="{Binding EditTab, Mode=TwoWay}" AutomationProperties.Name="Scene to edit">
+                <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <WrapPanel Margin="0,10,0,16">
+                <Button MinHeight="40" Content="New scene" Command="{Binding NewScene}" Margin="0,0,8,0"/>
+                <Button MinHeight="40" Content="Reset this scene" Command="{Binding ResetScene}" AutomationProperties.Name="{Binding ResetName}" Visibility="{Binding IsBuiltInScene, Converter={StaticResource Vis}}"/>
+                <Button MinHeight="40" Content="Delete this scene" Command="{Binding DeleteScene}" AutomationProperties.Name="{Binding DeleteName}" Visibility="{Binding IsCustomScene, Converter={StaticResource Vis}}"/>
+              </WrapPanel>
+              <Border Style="{StaticResource WarnCard}" Margin="0,0,0,16" Visibility="{Binding IsAsking, Converter={StaticResource Vis}}">
+                <StackPanel>
+                  <TextBlock Text="{Binding SceneQuestion}" FontSize="13" TextWrapping="Wrap"/>
+                  <WrapPanel Margin="0,8,0,0">
+                    <Button Content="{Binding SceneConfirmText}" Command="{Binding ConfirmSceneAction}" Margin="0,0,8,0" MinHeight="40"/>
+                    <Button Content="Keep it as it is" Command="{Binding CancelSceneAction}" MinHeight="40"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
               <Border Style="{StaticResource LooseCard}">
                 <StackPanel>
-                  <TextBlock Style="{StaticResource CardTitle}" Text="Recording Mode turns on" AutomationProperties.HeadingLevel="Level2"/>
+                  <TextBlock Style="{StaticResource CardTitle}" Text="{Binding SceneHeading}" AutomationProperties.HeadingLevel="Level2"/>
                   <TextBlock Style="{StaticResource Hint}" Text="Changes are written down before they are applied, then restored in reverse. Settings that were already on, and changes you make later yourself, are left alone." Margin="0,0,0,6"/>
                   <p:Repeater ItemsSource="{Binding RecordingMembers}">
                     <p:Repeater.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemWidth="252"/></ItemsPanelTemplate></p:Repeater.ItemsPanel>
@@ -141,9 +174,18 @@
               </Border>
               <Border Style="{StaticResource PageCard}">
                 <StackPanel>
+                  <p:ReflowRow Margin="0,10" Visibility="{Binding IsCustomScene, Converter={StaticResource Vis}}">
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Style="{StaticResource RowTitle}" Text="Name"/>
+                      <TextBlock Style="{StaticResource Hint}" Text="Shown in the flyout and used by scripts and links."/>
+                      <TextBlock Style="{StaticResource Warn}" Text="{Binding SceneNameProblem}" Visibility="{Binding SceneNameProblem, Converter={StaticResource Vis}}"/>
+                    </StackPanel>
+                    <TextBox x:Name="SceneNameBox" Width="220" VerticalAlignment="Center" MaxLength="24" Text="{Binding SceneNameText, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Name of this scene"/>
+                  </p:ReflowRow>
+                  <Border Style="{StaticResource RowRule}" Visibility="{Binding IsCustomScene, Converter={StaticResource Vis}}"/>
                   <Grid Margin="0,4">
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource RowTitle}" Text="Count down before starting"/><TextBlock Style="{StaticResource Hint}" Text="Counts 3, 2, 1 in the flyout before anything changes, when started from the flyout, the tray icon or a shortcut."/></StackPanel>
+                    <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource RowTitle}" Text="Count down before starting"/><TextBlock Style="{StaticResource Hint}" Text="Shows 3, 2, 1 on screen before anything changes, even when the flyout is closed. Applies when the scene is started from the flyout, here, the tray icon or its shortcut."/></StackPanel>
                     <CheckBox Grid.Column="1" Style="{StaticResource Switch}" IsChecked="{Binding Countdown, Mode=TwoWay}" AutomationProperties.Name="Count down before starting"/>
                   </Grid>
                   <Border Style="{StaticResource RowRule}"/>
@@ -158,27 +200,35 @@
                   <Border Style="{StaticResource RowRule}"/>
                   <p:ReflowRow Margin="0,10">
                     <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource RowTitle}" Text="Display resolution while on"/><TextBlock Style="{StaticResource Hint}" Text="{Binding ResolutionHint}"/></StackPanel>
-                    <ComboBox x:Name="ResolutionBox" Width="200" VerticalAlignment="Center" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding Resolution, Mode=TwoWay}" IsEnabled="{Binding CanChooseResolution}" AutomationProperties.Name="Display resolution while Recording Mode is on"/>
+                    <ComboBox x:Name="ResolutionBox" Width="200" VerticalAlignment="Center" ItemsSource="{Binding Resolutions}" SelectedItem="{Binding Resolution, Mode=TwoWay}" IsEnabled="{Binding CanChooseResolution}" AutomationProperties.Name="{Binding ResolutionName}"/>
+                  </p:ReflowRow>
+                  <Border Style="{StaticResource RowRule}"/>
+                  <p:ReflowRow Margin="0,10">
+                    <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource RowTitle}" Text="Shortcut"/><TextBlock Style="{StaticResource Hint}" Text="Starts and stops this scene, and cancels its countdown. Change it on the Shortcuts page."/></StackPanel>
+                    <Border Style="{StaticResource Kbd}" VerticalAlignment="Center" Margin="0"><TextBlock Text="{Binding SceneShortcut}" FontSize="13"/></Border>
+                    <Button VerticalAlignment="Center" MinHeight="40" Content="Shortcuts" Command="{Binding GoShortcuts}" AutomationProperties.Name="Open the Shortcuts page"/>
                   </p:ReflowRow>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource PageCard}">
                 <p:ReflowRow Margin="0,10" LabelMin="220">
-                  <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource RowTitle}" Text="Start or stop from here"/><TextBlock Style="{StaticResource Hint}" Text="Recording Mode does not start by itself when another app captures the screen: a running call or recorder is not reliable evidence of sharing. Use the flyout, Alt-click on the tray icon, or the shortcut."/></StackPanel>
-                  <Button Style="{StaticResource Primary}" VerticalAlignment="Center" Content="{Binding RecordingButton}" Command="{Binding ToggleRecording}"/>
+                  <StackPanel VerticalAlignment="Center"><TextBlock Style="{StaticResource RowTitle}" Text="Start or stop from here"/><TextBlock Style="{StaticResource Hint}" Text="One scene runs at a time. A scene never starts by itself when another app captures the screen: a running call or recorder is not reliable evidence of sharing. Use the flyout, Alt-click on the tray icon, or the shortcut."/><TextBlock Style="{StaticResource Hint}" Text="{Binding SceneNote}" Margin="0,4,0,0"/></StackPanel>
+                  <Button x:Name="SceneStart" Style="{StaticResource Primary}" VerticalAlignment="Center" Content="{Binding RecordingButton}" Command="{Binding ToggleRecording}"/>
                   <Button VerticalAlignment="Center" MinHeight="44" Content="Fifteen more minutes" Command="{Binding ExtendRecording}" IsEnabled="{Binding IsRecordingOn}"/>
                 </p:ReflowRow>
               </Border>
               <Border Style="{StaticResource LooseCard}">
                 <StackPanel>
                   <TextBlock Style="{StaticResource CardTitle}" Text="Apps to keep visible" AutomationProperties.HeadingLevel="Level2"/>
-                  <TextBlock Style="{StaticResource Hint}" Text="Hide Other Apps never minimizes these, the app you are using, or Poise." Margin="0,0,0,10"/>
+                  <TextBlock Style="{StaticResource Hint}" Text="Hide Other Apps never minimizes these, the app you are using, or Poise. This list is the same for every scene." Margin="0,0,0,10"/>
                   <p:Repeater x:Name="KeptList" ItemsSource="{Binding KeptApps}">
                     <p:Repeater.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></p:Repeater.ItemsPanel>
                     <p:Repeater.ItemTemplate><DataTemplate>
-                      <Border CornerRadius="20" BorderThickness="1" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" Padding="14,0,2,0" Margin="0,0,8,8" MinHeight="40">
+                      <Border CornerRadius="20" BorderThickness="1" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" Padding="12,0,2,0" Margin="0,0,8,8" MinHeight="40" ToolTip="{Binding Tip}">
                         <StackPanel Orientation="Horizontal">
-                          <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                          <Image Source="{Binding Picture}" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="{Binding HasPicture, Converter={StaticResource Vis}}"/>
+                          <p:Icon Text="&#xECAA;" FontSize="14" Foreground="{DynamicResource Muted}" Margin="0,0,8,0" Visibility="{Binding NoPicture, Converter={StaticResource Vis}}"/>
+                          <TextBlock Text="{Binding Shown}" VerticalAlignment="Center"/>
                           <Button Style="{StaticResource IconButton}" Width="36" Height="36" Margin="4,0,0,0" Command="{Binding Remove}" AutomationProperties.Name="{Binding RemoveName}" ToolTip="{Binding RemoveName}"><p:Icon Text="&#xE711;" FontSize="11"/></Button>
                         </StackPanel>
                       </Border>
@@ -186,12 +236,19 @@
                   </p:Repeater>
                   <p:ReflowRow Margin="0,6,0,0" LabelMin="150">
                     <TextBlock Style="{StaticResource Hint}" Text="Add an app that is running now" VerticalAlignment="Center"/>
-                    <ComboBox x:Name="RunningBox" Width="220" VerticalAlignment="Center" ItemsSource="{Binding RunningApps}" SelectedItem="{Binding PickedApp, Mode=TwoWay}" IsEnabled="{Binding HasRunningApps}" AutomationProperties.Name="A running app to keep visible"/>
+                    <ComboBox x:Name="RunningBox" Width="240" VerticalAlignment="Center" ItemsSource="{Binding RunningApps}" SelectedItem="{Binding PickedApp, Mode=TwoWay}" IsEnabled="{Binding HasRunningApps}" AutomationProperties.Name="A running app to keep visible">
+                      <ComboBox.ItemTemplate><DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                          <Image Source="{Binding Picture}" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="{Binding HasPicture, Converter={StaticResource Vis}}"/>
+                          <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                      </DataTemplate></ComboBox.ItemTemplate>
+                    </ComboBox>
                     <Button x:Name="AddRunning" VerticalAlignment="Center" MinHeight="40" Content="Add" Command="{Binding AddPicked}" IsEnabled="{Binding HasRunningApps}" AutomationProperties.Name="Add the chosen running app"/>
                   </p:ReflowRow>
                   <p:ReflowRow Margin="0,8,0,0" LabelMin="150">
                     <TextBlock Style="{StaticResource Hint}" Text="Or type its process name, such as obs64" VerticalAlignment="Center"/>
-                    <TextBox Width="220" VerticalAlignment="Center" Text="{Binding TypedApp, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Process name of an app to keep visible"/>
+                    <TextBox Width="240" VerticalAlignment="Center" Text="{Binding TypedApp, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Process name of an app to keep visible"/>
                     <Button VerticalAlignment="Center" MinHeight="40" Content="Add" Command="{Binding AddTyped}" AutomationProperties.Name="Add the typed app"/>
                   </p:ReflowRow>
                 </StackPanel>
@@ -287,16 +344,16 @@
                 <StackPanel>
                   <TextBlock Style="{StaticResource CardTitle}" Text="Command line" AutomationProperties.HeadingLevel="Level2"/>
                   <Border Background="{DynamicResource Raised}" CornerRadius="8" Padding="12" Margin="0,8">
-                    <TextBlock Style="{StaticResource Mono}" Text="Poise.exe --command on keepAwake --minutes 60 --output result.json&#x0a;Poise.exe --command recording-start&#x0a;Poise.exe --command status"/>
+                    <TextBlock Style="{StaticResource Mono}" Text="Poise.exe --command on keepAwake --minutes 60 --output result.json&#x0a;Poise.exe --command scene-start present --minutes 45&#x0a;Poise.exe --command scene-stop&#x0a;Poise.exe --command status"/>
                   </Border>
-                  <TextBlock Style="{StaticResource Hint}" Text="Commands: list, status, on, off, toggle, recording-start, recording-stop, restore, forget, quit. The result is printed as JSON; the exit code is 0 on success and 2 when the command reported an error."/>
+                  <TextBlock Style="{StaticResource Hint}" Text="Commands: list, status, on, off, toggle, scenes, scene-start, scene-stop, restore, forget, quit. A scene is named by its name or its identifier; scenes lists both. recording-start and recording-stop still work and mean the Record scene. One scene runs at a time: starting another is refused, not swapped. The result is printed as JSON; the exit code is 0 on success and 2 when the command reported an error."/>
                 </StackPanel>
               </Border>
               <Border Style="{StaticResource LooseCard}">
                 <StackPanel>
                   <TextBlock Style="{StaticResource CardTitle}" Text="Links" AutomationProperties.HeadingLevel="Level2"/>
-                  <TextBlock Style="{StaticResource Hint}" Text="Links such as poise://on/keepAwake?minutes=60 do the same things as the command line, from a web page or a document. For your safety, a link can never:" Margin="0,6,0,6"/>
-                  <TextBlock Style="{StaticResource Hint}" Text="•  Unmute the microphone, directly or by restoring, stopping Recording Mode or shortening a timer" Margin="8,0,0,4"/>
+                  <TextBlock Style="{StaticResource Hint}" Text="Links such as poise://on/keepAwake?minutes=60 or poise://scene-start/present do the same things as the command line, from a web page or a document. For your safety, a link can never:" Margin="0,6,0,6"/>
+                  <TextBlock Style="{StaticResource Hint}" Text="•  Unmute the microphone, directly or by restoring, stopping a scene or shortening a timer" Margin="8,0,0,4"/>
                   <TextBlock Style="{StaticResource Hint}" Text="•  Lock or unlock the keyboard, quit Poise or forget a pending change" Margin="8,0,0,4"/>
                   <TextBlock Style="{StaticResource Hint}" Text="•  Carry extra command-line options or write files" Margin="8,0,0,0"/>
                 </StackPanel>
@@ -332,11 +389,11 @@
 
             <!-- Welcome (first run) -->
             <StackPanel Visibility="{Binding IsWelcome, Converter={StaticResource Vis}}">
-              <TextBlock Style="{StaticResource Para}" Text="Poise lives in your Windows notification area. Click the icon to open the flyout. Alt-click it to start or stop Recording Mode."/>
+              <TextBlock Style="{StaticResource Para}" Text="Poise lives in your Windows notification area. Click the icon to open the flyout. Alt-click it to start or stop the scene you have picked."/>
               <Border Style="{StaticResource LooseCard}">
                 <TextBlock Style="{StaticResource Body}" FontSize="16" Text="Desktop cleanup, a backdrop, focus tools, microphone mute and timers — with a record of what to restore."/>
               </Border>
-              <TextBlock Style="{StaticResource Para}" Text="Start Recording Mode from the flyout or with a shortcut. When you're finished, stop it to restore your previous settings."/>
+              <TextBlock Style="{StaticResource Para}" Text="A scene turns several switches on together: Record, Present and Focus are ready, and you can make your own. Start one from the flyout or with a shortcut. When you're finished, stop it to restore your previous settings."/>
               <TextBlock Style="{StaticResource Para}" Text="No account required. Your settings stay on this PC."/>
               <Button Style="{StaticResource Primary}" HorizontalAlignment="Left" Content="Get started" Command="{Binding GetStarted}"/>
             </StackPanel>

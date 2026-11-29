@@ -38,15 +38,50 @@ public sealed class DesktopApp : Application
         if (error != null || note == null) Report(error); else Say(NoticeKind.Warning, note);
     }
     public void DismissNotice() { notices.Dismiss(); Updated?.Invoke(); }
-    // Until the on-screen feedback of a later release, problems raised while the flyout is closed use the tray
-    // icon's notification. Clicking it opens the flyout, where the full text is.
+    // --- On-screen feedback ---
+    // What happens while the flyout is closed is said on screen: a brief confirmation, the countdown, or, for a
+    // problem, a card that stays. A run nobody is watching (--once) shows nothing; the smoke walk does.
+    Hud? hud;
+    internal Hud Hud => hud ??= new Hud(this);
+    bool Watched => !unattended || smoke;
+    // A problem raised while the flyout is closed. When it is about changes that could not be restored, the card
+    // waits for a decision: Retry now, Details (the list in Settings), or dismiss. Anything else goes away by itself.
     void Toast(NoticeKind kind, string text)
     {
-        LastToast = text; Log.Write("shown from the tray: " + text);
-        if (tray == null) return;
-        string line = text.ReplaceLineEndings(" "); if (line.Length > 250) line = line[..249] + "…";
-        tray.ShowBalloonTip(10000, kind == NoticeKind.Error ? "Poise needs your attention" : "Poise", line, kind == NoticeKind.Error ? Forms.ToolTipIcon.Error : Forms.ToolTipIcon.Warning);
+        LastToast = text; Log.Write("shown outside the flyout: " + text);
+        if (!Watched) return;
+        var failed = Coordinator.Journal.Entries.Where(e => e.Error != null && text.Contains(e.Error)).Select(e => e.Switch).Distinct().ToList();
+        if (failed.Count > 0) Hud.Problem(failed.Count == 1 ? $"{PendingText.Name(failed[0])} could not be restored" : $"{failed.Count} changes could not be restored", text, RetryFailed, () => OpenSettings("General"), null);
+        else Hud.Problem(kind == NoticeKind.Error ? "Poise needs your attention" : "Poise", text, null, Flyout.ShowAtTray, NoticeBoard.Attention);
     }
+    // Tries again to restore everything that is marked as failed. What still fails is said on the card.
+    void RetryFailed()
+    {
+        if (closing) return;
+        var errors = new List<string>();
+        foreach (string id in Coordinator.Journal.Entries.Where(e => e.Error != null).Select(e => e.Switch).Distinct().ToArray()) if (Coordinator.Retry(id) is string error) errors.Add(error);
+        if (errors.Count == 0) { Hud.DismissProblem(); notices.Dismiss(); Say(NoticeKind.Success, "Restored."); Confirm(new Confirmation("Restored", "Everything is back as it was.", "", false)); return; }
+        string text = string.Join("\n", errors); LastToast = text;
+        var failed = Coordinator.Journal.Entries.Where(e => e.Error != null).Select(e => e.Switch).Distinct().ToList();
+        Hud.Problem(failed.Count == 1 ? $"{PendingText.Name(failed[0])} could not be restored" : $"{failed.Count} changes could not be restored", text, RetryFailed, () => OpenSettings("General"), null);
+        Updated?.Invoke();
+    }
+    // A brief confirmation, when the user wants them and is not already looking at the flyout, which shows the same thing.
+    void Confirm(Confirmation? what)
+    {
+        if (what == null || !Preferences.Confirmations || !Watched || closing || Flyout?.IsVisible == true) return;
+        LastConfirmation = what; Hud.Confirm(what);
+    }
+    // For the smoke walk: the last confirmation that was shown.
+    internal Confirmation? LastConfirmation { get; private set; }
+    void ShowCountdown(Scene scene, int left, string? shortcut)
+    {
+        if (!Watched || Flyout?.IsVisible == true) { hud?.EndCountdown(); return; }
+        Hud.Countdown(Confirmations.CountdownTitle(scene.Name), Confirmations.CountdownDetail(Coordinator.SceneChanges(scene), shortcut), left, () => countdown?.Cancel());
+    }
+    void EndCountdown() => hud?.EndCountdown();
+    // A card that waits for failed changes goes away by itself once nothing is failing any more.
+    void SettleProblem() { if (hud is { ProblemWaits: true } && Coordinator.Journal.Entries.All(e => e.Error == null)) hud.DismissProblem(); }
     public FlyoutWindow Flyout { get; private set; } = null!;
     public SettingsWindow? Settings { get; private set; }
     public nint LastForeground { get; private set; }
@@ -70,6 +105,8 @@ public sealed class DesktopApp : Application
     }
     internal int ForegroundHooks => foregroundHooks.Count;
     Forms.NotifyIcon? tray;
+    TrayMenu? trayMenu;
+    (TrayKind Kind, bool Light, int Size)? trayIcon;
     readonly List<IDisposable> resources = [];
     readonly CancellationTokenSource stopping = new();
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -190,7 +227,7 @@ public sealed class DesktopApp : Application
             else startup.Add("The interrupted session was restored.");
         }
         keyboard.Unlocked += () => { string? err = Coordinator.Set("keyboardLock", false); if (err != null) Say(NoticeKind.Error, err); else Updated?.Invoke(); };
-        Coordinator.Changed += () => { Updated?.Invoke(); UpdateTray(); };
+        Coordinator.Changed += () => { Updated?.Invoke(); UpdateTray(); SettleProblem(); };
         Flyout = new FlyoutWindow(this);
         MainWindow = Flyout;
         CreateTray();
@@ -203,7 +240,13 @@ public sealed class DesktopApp : Application
         {
             if (closing) return;
             TrackForeground();
-            string? err = Coordinator.Tick(DateTimeOffset.UtcNow); if (err != null) Say(NoticeKind.Error, err);
+            // What is about to end by itself, so that it can be confirmed once it has.
+            var now = DateTimeOffset.UtcNow; var journal = Coordinator.Journal;
+            var due = journal.Entries.Where(e => e.Deadline <= now && e.Error == null).Select(e => e.Switch).Distinct().ToList();
+            string? ending = journal.Recording && journal.RecordingEnd <= now ? Coordinator.RunningSceneName : null;
+            string? err = Coordinator.Tick(now); if (err != null) Say(NoticeKind.Error, err);
+            if (ending != null && !journal.Recording) Confirm(Confirmations.SceneStopped(ending, timeLimit: true));
+            else if (due.Count > 0) Confirm(Confirmations.TimerEnded([.. due.Where(id => !Coordinator.Owns(id))]));
             // Changes made outside Poise are picked up off this thread, and only while someone is looking.
             if (Flyout.IsVisible) RefreshStates();
             UpdateTray(); Updated?.Invoke();
@@ -238,6 +281,21 @@ public sealed class DesktopApp : Application
         static void Expect(bool ok, string what) { if (!ok) throw new InvalidOperationException("Smoke check failed: " + what); }
         static Task Pause() => Task.Delay(60);
         Directory.CreateDirectory(output);
+        var keyboard = resources.OfType<KeyboardLockAdapter>().Single();
+        // On-screen feedback: null when a window is shown the way feedback must be, otherwise what is wrong with it.
+        // It may never become the active window, must stay on top, and belongs on the display the pointer is on.
+        string? Feedback(Window? w, bool corner = false)
+        {
+            if (w is not { IsVisible: true }) return "it is not shown";
+            nint handle = new WindowInteropHelper(w).Handle; long style = Native.GetWindowLongPtr(handle, -20);
+            if ((style & 0x08000000) == 0) return "it can become the active window";
+            if ((style & 0x8) == 0) return "it is not on top";
+            if (w.IsActive || Native.GetForegroundWindow() == handle) return "it took focus";
+            var (work, scale) = Native.MonitorAtCursor(); var at = Native.Bounds(handle);
+            if (Placement.Into(at, work) != at) return $"it is at {at}, outside the work area {work} of the display with the pointer";
+            var want = Placement.Hud(work, scale, w.ActualWidth, w.ActualHeight, corner);
+            return Math.Abs(at.Left - want.Left) > 2 || Math.Abs(at.Top - want.Top) > 2 ? $"it is at {at} but belongs at {want}" : null;
+        }
         Flyout.ShowAtTray(); await Task.Delay(700);
         string? misplaced = Flyout.PlacementProblem(); Expect(misplaced == null, misplaced ?? "");
         Flyout.Capture(Path.Combine(output, "main.png"));
@@ -301,13 +359,37 @@ public sealed class DesktopApp : Application
         Expect(Flyout.Row("keepAwake") is { Caption: "On · off in 2 h" } && Flyout.Status == "1 active" && Flyout.RestoreLabel == "Restore 1", $"a switch that is on shows its state and end (caption '{Flyout.Row("keepAwake")?.Caption}', status '{Flyout.Status}')");
         Expect(Flyout.PressToggle("keepAwake") && Coordinator.Read("keepAwake").Value?.On == false, "pressing it again turns the switch off"); await Pause();
         Expect(Flyout.Row("keepAwake") is { Caption: "Stops the display and PC from sleeping" } && Flyout.Status == "All clear", "and the row and header go back");
-        // Recording Mode from its card: the card, and the caption of a switch it turned on.
-        Expect(Flyout.RecordCard is { Title: "Recording Mode", Button: "Start" } idle && idle.Summary.StartsWith("Turns on hide desktop icons, backdrop, keep awake and mute alert sounds."), "the Recording Mode card says what it turns on: " + Flyout.RecordCard.Summary);
-        string? recordingError = Coordinator.StartRecording(); Coordinator.TakeNote(); Flyout.Refresh(); await Pause();
-        Expect(Flyout.RecordCard is { Title: "Recording Mode is on", Button: "Stop" } && Flyout.Row("keepAwake") is { Caption: "On · Record scene" }, $"Recording Mode shows as on, and on the switches it turned on (start said: {recordingError ?? "nothing"})");
+        // Scenes from the card: the picker, the card, and the caption of a switch a scene turned on.
+        Expect(Flyout.SceneTabs.SequenceEqual(["Record", "Present", "Focus"]) && Flyout.PickedScene == "Record" && Flyout.CanPickScene && Flyout.SceneRows == 1, "the scene picker offers Record, Present and Focus in one row, with Record picked: " + string.Join(", ", Flyout.SceneTabs));
+        Expect(Flyout.RecordCard is { Title: "Record scene", Button: "Start" } idle && idle.Summary.StartsWith("Turns on hide desktop icons, backdrop, keep awake and mute alert sounds."), "the scene card says what Record turns on: " + Flyout.RecordCard.Summary);
+        Expect(Flyout.PickScene("Present") && Preferences.CurrentScene == "present" && Schema.LoadPreferences(Store, out _).CurrentScene == "present", "a scene is picked through its segment's selection pattern, and the choice is saved"); await Pause();
+        Expect(Flyout.RecordCard is { Title: "Present scene", Button: "Start" } present && present.Summary.Contains("pointer spotlight") && Flyout.HasButton("Start Present scene") && Flyout.HasButton("Present scene options"), "the card follows the scene that is picked: " + Flyout.RecordCard.Summary);
+        Expect(Flyout.PickScene("Record") && Preferences.CurrentScene == "record", "and back"); await Pause();
+        string? recordingError = Coordinator.StartScene("record"); Coordinator.TakeNote(); Flyout.Refresh(); await Pause();
+        Expect(Flyout.RecordCard is { Title: "Record scene is on" } on && on.Button.StartsWith("Stop · 0:0") && Flyout.Row("keepAwake") is { Caption: "On · Record scene" } && !Flyout.CanPickScene && Flyout.PickedScene == "Record" && Flyout.HasButton("Stop Record scene"), $"the Record scene shows as on, on the switches it turned on, and the picker is held (start said: {recordingError ?? "nothing"}; button '{Flyout.RecordCard.Button}')");
         Flyout.CaptureAll(Path.Combine(output, "recording.png"));
-        Expect(Coordinator.StopRecording() == null && Coordinator.Journal.Entries.Count == 0, "stopping Recording Mode restores what it turned on"); Flyout.Refresh(); DismissNotice();
-        Expect(Flyout.RecordCard is { Title: "Recording Mode", Button: "Start" } && Flyout.Status == "All clear", "and the card goes back");
+        // One scene at a time: a second is refused by name, by the Coordinator and from the command line, and the first runs on.
+        string? secondScene = Coordinator.StartScene("focus");
+        Expect(secondScene != null && secondScene.Contains("Record") && secondScene.Contains("Focus") && Coordinator.Journal.RunningScene == "record" && Coordinator.Read("keepAwake").Value?.On == true, "a second scene is refused while one runs: " + secondScene);
+        using (var refusedReply = JsonDocument.Parse(Execute(["--command", "scene-start", "Focus"])))
+            Expect(!refusedReply.RootElement.GetProperty("ok").GetBoolean() && refusedReply.RootElement.GetProperty("error").GetString()!.Contains("Record") && refusedReply.RootElement.GetProperty("scene").GetString() == "record" && refusedReply.RootElement.GetProperty("recording").GetBoolean() && refusedReply.RootElement.GetProperty("sceneName").GetString() == "Record", "scene-start for another scene reports the refusal, and the reply names the scene that is running");
+        using (var sceneList = JsonDocument.Parse(Execute(["--command", "scenes"])))
+            Expect(sceneList.RootElement.GetProperty("ok").GetBoolean() && sceneList.RootElement.GetProperty("scenes").EnumerateArray().Select(x => x.GetProperty("Id").GetString()).SequenceEqual(["record", "present", "focus"]) && sceneList.RootElement.GetProperty("scenes")[0].GetProperty("running").GetBoolean() && sceneList.RootElement.GetProperty("scenes")[0].GetProperty("shortcut").GetString() == "Ctrl+Alt+R", "scenes lists every scene, which one is running, and its shortcut");
+        using (var stopped = JsonDocument.Parse(Execute(["--command", "recording-stop"])))
+            Expect(stopped.RootElement.GetProperty("ok").GetBoolean() && !stopped.RootElement.GetProperty("recording").GetBoolean() && stopped.RootElement.GetProperty("scene").ValueKind == JsonValueKind.Null && Coordinator.Journal.Entries.Count == 0, "recording-stop stops the Record scene and restores what it turned on");
+        Flyout.Refresh(); DismissNotice();
+        Expect(Flyout.RecordCard is { Title: "Record scene", Button: "Start" } && Flyout.Status == "All clear" && Flyout.CanPickScene, "and the card goes back");
+        using (var started = JsonDocument.Parse(Execute(["--command", "recording-start", "--minutes", "5"])))
+            Expect(started.RootElement.GetProperty("recording").GetBoolean() && started.RootElement.GetProperty("end").ValueKind == JsonValueKind.String && Coordinator.Journal.RunningScene == "record" && Coordinator.Journal.Entries.All(e => e.Owner == "recording"), "recording-start still starts Recording Mode, as the Record scene, with its time limit");
+        using (var sceneStopped = JsonDocument.Parse(Execute(["--uri", "poise://scene-stop"])))
+            Expect(sceneStopped.RootElement.GetProperty("ok").GetBoolean() && !Coordinator.Journal.Recording && Coordinator.Journal.Entries.Count == 0, "a link's scene-stop stops it");
+        Hud.EndConfirmation(); Flyout.Refresh(); DismissNotice();
+        // A switch's options page lists every scene; ticking one changes that scene.
+        Flyout.ShowDetail("spotlight"); await Pause();
+        Expect(Flyout.SceneBoxes.SequenceEqual([("Record", false), ("Present", true), ("Focus", false)]), "a switch's options list every scene and which ones turn it on: " + string.Join(", ", Flyout.SceneBoxes));
+        Expect(Flyout.PressSceneBox("Focus") && Preferences.FindScene("focus")!.Switches.Contains("spotlight") && Schema.LoadPreferences(Store, out _).FindScene("focus")!.Switches.Contains("spotlight"), "ticking a scene there adds the switch to that scene and saves it"); await Pause();
+        Expect(Flyout.PressSceneBox("Focus") && !Preferences.FindScene("focus")!.Switches.Contains("spotlight") && Flyout.PressSceneBox("Record") && Preferences.Recording.Contains("spotlight") && Flyout.PressSceneBox("Record") && !Preferences.Recording.Contains("spotlight"), "and unticking takes it out again, for Record as for the others");
+        Flyout.ShowHome(); await Pause();
         // A pending change this version does not know: listed with Forget, never opened as a switch, forgettable by any spelling.
         Coordinator.Journal.Entries.Add(new JournalEntry { Switch = "retiredSwitch", Phase = "applied", Error = "This version of Poise cannot restore this change." });
         OpenSettings("General"); await Task.Delay(200);
@@ -328,18 +410,31 @@ public sealed class DesktopApp : Application
         {
             // The window shown while the keyboard is locked is on the theme like everything else.
             await Pause();
-            var lockWindow = Windows.OfType<KeyboardLockWindow>().Single(); Inspect.Capture(lockWindow, Path.Combine(output, "keyboard-lock.png"));
+            var lockWindow = keyboard.Window!; Inspect.Capture(lockWindow, Path.Combine(output, "keyboard-lock.png"));
             var lockProblems = Inspect.Unthemed(lockWindow).Concat(Inspect.HardCoded(lockWindow)).Concat(Inspect.SmallText(lockWindow)).Concat(Inspect.Keyboard(lockWindow)).Concat(Inspect.Unnamed(lockWindow, out int lockControls)).ToList();
             Expect(lockProblems.Count == 0 && lockControls == 1, "the keyboard-lock window: " + string.Join("; ", lockProblems));
-            foreach (string link in new[] { "poise://restore", "poise://recording-stop", "poise://off/keyboardLock", "poise://toggle/keyboardLock" })
+            // It shows how far the five presses of Esc have got, never takes focus, and sits on the pointer's display.
+            Expect(!lockWindow.IsActive && Hud.LastAnnounced.StartsWith("Keyboard locked") && lockWindow is { FilledDots: 0, ProgressText: "Press Esc 5 times to unlock" } && Feedback(lockWindow) == null, "the keyboard-lock window starts at no presses, without focus: " + Feedback(lockWindow));
+            keyboard.Pressed(27, true); keyboard.Pressed(27, false); keyboard.Pressed(27, true); keyboard.Pressed(27, false); await Pause();
+            Expect(lockWindow is { FilledDots: 2, ProgressText: "Press Esc 3 more times" } && Hud.LastAnnounced.StartsWith("2 of 5 Esc presses"), "two presses of Esc fill two dots and are announced: " + lockWindow.ProgressText);
+            Inspect.Capture(lockWindow, Path.Combine(output, "keyboard-lock-progress.png"));
+            keyboard.Pressed(65, true); keyboard.Pressed(65, false); await Pause();
+            Expect(lockWindow is { FilledDots: 0 } && Coordinator.Read("keyboardLock").Value?.On == true, "another key starts the count again and stays locked");
+            foreach (string link in new[] { "poise://restore", "poise://recording-stop", "poise://scene-stop", "poise://off/keyboardLock", "poise://toggle/keyboardLock" })
             {
-                // As if Recording Mode had locked it, so recording-stop is asked to undo it.
+                // As if a scene had locked it, so that stopping the scene is asked to undo it.
                 if (link == "poise://recording-stop") Coordinator.Pending("keyboardLock")!.Owner = "recording";
+                if (link == "poise://scene-stop") Coordinator.Pending("keyboardLock")!.Owner = "scene:present";
                 using var reply = JsonDocument.Parse(Execute(["--uri", link]));
                 Expect(Coordinator.Read("keyboardLock").Value?.On == true && Coordinator.Owns("keyboardLock"), link + " leaves the keyboard locked");
                 Expect(!reply.RootElement.GetProperty("ok").GetBoolean(), link + " reports that it did not unlock");
             }
+            // Five presses of Esc, as the hook counts them, unlock; so does the button.
             Expect(Coordinator.Set("keyboardLock", false) == null && Coordinator.Read("keyboardLock").Value?.On == false, "the user's own off still unlocks");
+            Expect(Coordinator.Set("keyboardLock", true) == null && keyboard.Window != null, "locked again");
+            for (int press = 0; press < 5; press++) { keyboard.Pressed(27, true); keyboard.Pressed(27, false); }
+            await Task.Delay(200);
+            Expect(Coordinator.Read("keyboardLock").Value?.On == false && !Coordinator.Owns("keyboardLock") && keyboard.Window == null, "five presses of Esc unlock the keyboard and close the window");
             linkGuard = "exercised";
         }
         // The backdrop takes clicks itself; only the spotlight lets them through. Uses the real overlays for a moment.
@@ -352,17 +447,57 @@ public sealed class DesktopApp : Application
         Expect(Coordinator.RestoreAll() == null && !overlays["backdrop"].Shown && !overlays["spotlight"].Shown, "both overlays close on restore");
         DismissNotice();
         Expect(Coordinator.Journal.Entries.Count == 0, "the walk leaves nothing pending");
-        // A problem raised while the flyout is closed is shown from the tray icon and is still there when the flyout opens.
+        // A problem raised while the flyout is closed is shown on screen, as a card that never takes focus, and is
+        // still there when the flyout opens.
         Flyout.Hide(); await Task.Delay(NoticeBoard.MinimumGap + TimeSpan.FromMilliseconds(500));
         const string problem = "Smoke walk: a problem raised while the flyout was closed.";
-        Say(NoticeKind.Error, problem);
-        Expect(LastToast == problem, "a problem raised while the flyout is closed is shown from the tray icon");
+        nint foregroundBefore = Native.GetForegroundWindow();
+        Say(NoticeKind.Error, problem); await Pause();
+        Expect(LastToast == problem && Hud.ProblemCard is { } card && card.ProblemTitle.Text == "Poise needs your attention" && card.ProblemText.Text == problem && !Hud.ProblemWaits && card.ProblemRetry.Visibility != Visibility.Visible, "a problem raised while the flyout is closed is shown on screen as a card");
+        Expect(Feedback(Hud.ProblemCard, corner: true) == null && Native.GetForegroundWindow() == foregroundBefore && Hud.LastAnnounced.Contains(problem), "the card does not take focus, sits in the corner of the pointer's display, and is announced: " + Feedback(Hud.ProblemCard, corner: true));
         Say(NoticeKind.Success, "Smoke walk: a confirmation nobody saw.");
-        Flyout.ShowAtTray(); await Pause();
+        Hud.PressProblem("details"); await Pause();
+        Expect(Flyout.IsVisible && Hud.ProblemCard == null, "Open Poise on the card opens the flyout and the card goes");
         Expect(Flyout.NoticeText == "Smoke walk: a confirmation nobody saw.", "the flyout shows the newest message first");
         Say(NoticeKind.Error, "Smoke walk: a problem raised while the flyout was open.");
-        Expect(LastToast == problem && Flyout.NoticeText == "Smoke walk: a problem raised while the flyout was open.", "a problem raised while the flyout is open appears in it and not from the tray");
+        Expect(LastToast == problem && Hud.ProblemCard == null && Flyout.NoticeText == "Smoke walk: a problem raised while the flyout was open.", "a problem raised while the flyout is open appears in it and not on a card");
         DismissNotice(); Expect(Flyout.NoticeText == "", "a notice can be dismissed");
+        // A change that could not be restored needs a decision: the card stays, offers Retry now and Details, and
+        // goes away by itself once nothing is failing any more.
+        Flyout.Hide();
+        const string stuck = "This version of Poise cannot restore this change. Forget it once you have checked the setting.";
+        Coordinator.Journal.Entries.Add(new JournalEntry { Switch = "retiredSwitch", Phase = "applied", Error = stuck });
+        Toast(NoticeKind.Error, "retiredSwitch: " + stuck); await Pause();
+        Expect(Hud.ProblemCard is { } waiting && waiting.ProblemTitle.Text == "retiredSwitch could not be restored" && waiting.ProblemRetry.Visibility == Visibility.Visible && (waiting.ProblemDetails.Content as string) == "Details" && Hud.ProblemWaits && Feedback(waiting, corner: true) == null, "a failed restore is a card that waits, with Retry now and Details");
+        Inspect.Capture(Hud.ProblemCard!, Path.Combine(output, "feedback-problem.png"));
+        Hud.PressProblem("retry"); await Pause();
+        Expect(Hud.ProblemCard != null && Hud.ProblemWaits && Coordinator.Owns("retiredSwitch") && LastToast.Contains("retiredSwitch"), "Retry now tries again and, when it still fails, the card stays");
+        Hud.PressProblem("details"); await Task.Delay(250);
+        Expect(Hud.ProblemCard == null && Settings is { IsVisible: true } && Settings.View.PageName == "General" && Settings.HasButton("Try again retiredSwitch"), "Details opens the list of changes waiting to be restored");
+        Toast(NoticeKind.Error, "retiredSwitch: " + stuck); await Pause();
+        Expect(Hud.ProblemWaits && Coordinator.Forget("retiredSwitch") == null && Hud.ProblemCard == null, "once the change is dealt with, the card goes away by itself");
+        // Confirmations: a shortcut, a link, a timer and a scene each say what they did while the flyout is closed.
+        Expect(!Flyout.IsVisible && Hud.Confirmation == null, "nothing is being confirmed yet");
+        Toggle("keepAwake", "Ctrl+Alt+K"); await Pause();
+        Expect(Coordinator.Read("keepAwake").Value?.On == true && Hud.Confirmation is { } pill && pill.PillTitle.Text == "Keep Awake on" && pill.PillDetail.Text == "Ctrl+Alt+K to turn it off" && pill.ClickThrough && pill.NoActivate, "a shortcut that turns a switch on is confirmed on screen, with how to undo it");
+        Expect(Feedback(Hud.Confirmation) == null && Hud.LastAnnounced == "Keep Awake on. Ctrl+Alt+K to turn it off", "the confirmation lets clicks through, takes no focus, is centred on the pointer's display, and is announced: " + Feedback(Hud.Confirmation));
+        Inspect.Capture(Hud.Confirmation!, Path.Combine(output, "feedback-confirmation.png"));
+        Toggle("keepAwake", "Ctrl+Alt+K"); await Pause();
+        Expect(Coordinator.Read("keepAwake").Value?.On == false && Hud.Confirmation is { } off && off.PillTitle.Text == "Keep Awake off" && off.PillDetail.Text == "Ctrl+Alt+K to turn it on", "and turning it off replaces the confirmation that was showing");
+        Hud.EndConfirmation();
+        using (var linked = JsonDocument.Parse(Execute(["--uri", "poise://on/keepAwake?minutes=5"])))
+            Expect(linked.RootElement.GetProperty("ok").GetBoolean() && Hud.Confirmation is { } byLink && byLink.PillTitle.Text == "Keep Awake on" && byLink.PillDetail.Text == "Requested by a link.", "a change a link made is confirmed, and says it came from a link");
+        Hud.EndConfirmation();
+        Expect(Coordinator.Set("keepAwake", false) == null && Coordinator.Set("keepAwake", true, until: DateTimeOffset.UtcNow.AddSeconds(1)) == null && Hud.Confirmation == null, "a switch on a one-second timer");
+        await Task.Delay(2600);
+        Expect(Coordinator.Read("keepAwake").Value?.On == false && !Coordinator.Owns("keepAwake") && LastConfirmation is { Title: "Keep Awake off", Detail: "Its timer ended." }, $"a timer that ends is confirmed (last confirmation: {LastConfirmation?.Title})");
+        Hud.EndConfirmation();
+        // With confirmations turned off, nothing is shown, and the change still happens.
+        Preferences.Confirmations = false; Toggle("keepAwake", "Ctrl+Alt+K"); await Pause();
+        Expect(Coordinator.Read("keepAwake").Value?.On == true && Hud.Confirmation == null, "with confirmations off, a shortcut still works and nothing is shown");
+        Toggle("keepAwake"); Preferences.Confirmations = true;
+        Expect(Coordinator.Journal.Entries.Count == 0, "the feedback checks leave nothing pending");
+        Flyout.ShowAtTray(); await Pause();
         // Window chrome. First with the system backdrop allowed, to see what this Windows grants; then solid, for
         // the screenshots, which WPF renders and which cannot include what the Desktop Window Manager draws.
         Chrome.SolidOnly = false; Chrome.Refresh(Flyout); string chrome = Chrome.GetState(Flyout); Log.Write("flyout chrome: " + chrome); await Pause();
@@ -372,7 +507,7 @@ public sealed class DesktopApp : Application
         Flyout.Arrive(true); await Task.Delay(400); Expect(Flyout.IsVisible && Flyout.ContentOpacity == 1, "the opening transition ends fully shown");
         Flyout.Leave(true); await Task.Delay(400); Expect(!Flyout.IsVisible, "the closing transition ends hidden");
         Flyout.ShowAtTray(); await Pause(); Expect(Flyout.IsVisible && Flyout.ContentOpacity == 1 && Flyout.PlacementProblem() == null, "and it opens again, in place");
-        string[] pages = ["General", "Shortcuts", "Switches", "Taskbar & Tray", "Recording Mode", "Links and automation", "About", "Welcome"];
+        string[] pages = ["General", "Shortcuts", "Switches", "Taskbar & Tray", "Scenes", "Links and automation", "About", "Welcome"];
         for (int pass = 0; pass < 2; pass++) foreach (string page in pages)
         {
             Settings!.ShowPage(page); await Pause();
@@ -383,10 +518,78 @@ public sealed class DesktopApp : Application
         var view = Settings!.View; string layoutBefore = Preferences.Layout;
         view.Layout = "Compact"; Expect(Schema.LoadPreferences(Store, out _).Layout == "Compact" && view.Message.Contains("Compact") && !view.MessageIsProblem, "a changed setting is saved at once and confirmed in the window");
         view.Layout = layoutBefore;
+        // The page Recording Mode had is the Scenes page, opened on Record.
         Settings.ShowPage("Recording Mode"); await Pause();
+        Expect(view.PageName == "Scenes" && view.Editing == Preferences.Record && view.SceneTabs.Select(t => t.Name).SequenceEqual(["Record", "Present", "Focus"]) && view.SceneHeading == "Record turns on" && Settings.HasButton("Reset the Record scene") && !Settings.HasButton("Delete the Record scene"), "the Scenes page opens on Record, which can be reset and not deleted");
         view.LimitText = "soon"; Expect(view.LimitProblem.Length > 0 && Preferences.RecordingMinutes == 0, "a time limit that is not a number is explained and not saved");
         view.LimitText = "45"; Expect(view.LimitProblem == "" && Schema.LoadPreferences(Store, out _).RecordingMinutes == 45, "a valid time limit is saved as it is typed");
         view.LimitText = "0"; Expect(Preferences.RecordingMinutes == 0, "and set back");
+        // Scenes: create one, name it, fill it, start it, be refused a second, stop it, delete it; reset a built-in one.
+        view.NewScene.Execute(null); await Task.Delay(150);
+        var mine = view.Editing;
+        Expect(!mine.IsBuiltIn && mine.Name == "New scene" && view.SceneTabs.Count == 4 && view.EditTab?.Id == mine.Id && Schema.LoadPreferences(Store, out _).FindScene("New scene") != null && Settings.HasButton("Delete the New scene scene") && !Settings.HasButton("Reset the New scene scene") && !view.MessageIsProblem, "New scene adds a scene, selects it and saves it");
+        view.SceneNameText = "record"; Expect(view.SceneNameProblem.Contains("already") && mine.Name == "New scene", "a name another scene has is refused, with the reason: " + view.SceneNameProblem);
+        view.SceneNameText = "Smoke walk"; await Pause();
+        Expect(view.SceneNameProblem == "" && mine.Name == "Smoke walk" && view.SceneTabs[3].Name == "Smoke walk" && view.SceneHeading == "Smoke walk turns on" && Schema.LoadPreferences(Store, out _).FindScene("smoke WALK")?.Id == mine.Id, "a scene is renamed as its name is typed, here and in the file");
+        Expect(view.RecordingMembers.All(m => !m.Included) && view.RecordingMembers.Count == 10, "a new scene turns nothing on, and every switch is offered");
+        view.RecordingMembers.Single(m => m.Id == "keepAwake").Included = true; view.LimitText = "30";
+        Expect(mine.Switches.SequenceEqual(["keepAwake"]) && mine.Minutes == 30 && !mine.Countdown && Schema.LoadPreferences(Store, out _).FindScene(mine.Id) is { Minutes: 30 } saved && saved.Switches.SequenceEqual(["keepAwake"]), "its switches and time limit are saved as they are chosen");
+        Settings.CaptureAll(Path.Combine(output, "scenes-custom.png"));
+        Flyout.ShowHome(); Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.SceneTabs.SequenceEqual(["Record", "Present", "Focus", "Smoke walk"]) && Flyout.PickScene("Smoke walk") && Flyout.RecordCard is { Title: "Smoke walk scene" } mineCard && mineCard.Summary == "Turns on keep awake.", "the new scene is in the flyout's picker and its card says what it turns on"); await Pause();
+        view.ToggleRecording.Execute(null); await Pause(); Coordinator.TakeNote();
+        Expect(Coordinator.Journal.RunningScene == mine.Id && Coordinator.Read("keepAwake").Value?.On == true && Coordinator.Pending("keepAwake")?.Owner == mine.Owner && Coordinator.Journal.RecordingEnd is DateTimeOffset mineEnd && mineEnd > DateTimeOffset.UtcNow.AddMinutes(29) && view.RecordingButton == "Stop the Smoke walk scene", "the scene starts from its page, owns what it turned on, and has its time limit");
+        Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.Row("keepAwake") is { Caption: "On · Smoke walk scene" } && Flyout.RecordCard.Title == "Smoke walk scene is on" && TrayText.Contains("Smoke walk scene is on") && TrayIconShown?.Kind == TrayKind.Scene, $"the flyout, the switch's row and the tray icon name the scene that is running (tray: '{TrayText}', {TrayIconShown?.Kind})");
+        view.Edit(Preferences.Record); view.ToggleRecording.Execute(null); await Pause();
+        Expect(view.MessageIsProblem && view.Message.Contains("Smoke walk") && view.Message.Contains("Record") && Coordinator.Journal.RunningScene == mine.Id && Coordinator.Journal.Entries.Count == 1, "starting Record from its page while another scene runs is refused there, and nothing changes: " + view.Message);
+        view.Edit(mine); view.DeleteScene.Execute(null);
+        Expect(view.MessageIsProblem && !view.IsAsking && Preferences.FindScene(mine.Id) != null, "a scene that is running cannot be deleted");
+        var endBefore = Coordinator.Journal.RecordingEnd; view.ExtendRecording.Execute(null);
+        Expect(Coordinator.Journal.RecordingEnd > endBefore!.Value.AddMinutes(14), "Fifteen more minutes extends the scene that is running");
+        view.ToggleRecording.Execute(null); await Pause();
+        Expect(!Coordinator.Journal.Recording && Coordinator.Read("keepAwake").Value?.On == false && Coordinator.Journal.Entries.Count == 0 && view.RecordingButton == "Start the Smoke walk scene", "the scene stops from its page and restores what it turned on");
+        // Its shortcut is on the Shortcuts page, by name.
+        Settings.ShowPage("Shortcuts"); await Pause();
+        Expect(view.Hotkeys.Any(h => h.Id == mine.Owner && h.Name == "Start or stop the Smoke walk scene") && view.Hotkeys[0] is { Id: "recording", Name: "Start or stop the Record scene", Keys: "Ctrl+Alt+R" }, "every scene has a shortcut row, and Record keeps the one Recording Mode had");
+        // The countdown is on screen with the flyout closed, and can be cancelled from it.
+        Settings.ShowPage("Scenes"); view.Edit(mine); view.Countdown = true; Flyout.Hide(); DismissNotice(); await Pause();
+        Expect(mine.Countdown && Schema.LoadPreferences(Store, out _).FindScene(mine.Id)!.Countdown, "the countdown is a setting of the scene");
+        ToggleScene(mine.Id, "Ctrl+Alt+9"); await Task.Delay(300);
+        Expect(CountdownLeft == 3 && CountingScene == mine && Hud.CountdownCard is { } counting3 && counting3.CountNumber.Text == "3" && counting3.CountTitle.Text == "Smoke walk scene starts" && counting3.CountDetail.Text == "1 change will be applied. Ctrl+Alt+9 cancels." && !Coordinator.Journal.Recording, "the countdown shows on screen with the flyout closed, saying what will start and how to cancel");
+        Expect(Feedback(Hud.CountdownCard) == null && Hud.LastAnnounced.StartsWith("Smoke walk scene starts in 3"), "the countdown takes no focus and is announced: " + Feedback(Hud.CountdownCard));
+        Inspect.Capture(Hud.CountdownCard!, Path.Combine(output, "feedback-countdown.png"));
+        Hud.PressCancel(); await Task.Delay(200);
+        Expect(CountdownLeft == null && CountingScene == null && Hud.CountdownCard == null && !Coordinator.Journal.Recording && Coordinator.Journal.Entries.Count == 0, "Cancel on the countdown stops it and nothing is changed");
+        ToggleScene(mine.Id, "Ctrl+Alt+9"); await Task.Delay(300); ToggleScene(mine.Id, "Ctrl+Alt+9"); await Task.Delay(200);
+        Expect(CountdownLeft == null && Hud.CountdownCard == null && !Coordinator.Journal.Recording, "pressing the scene's shortcut again during the countdown cancels it too");
+        ToggleScene(mine.Id); await Task.Delay(3500); Coordinator.TakeNote();
+        Expect(Coordinator.Journal.RunningScene == mine.Id && Hud.CountdownCard == null && LastConfirmation is { Title: "Smoke walk scene started", Detail: "1 change applied." }, "left alone, the countdown runs out, the scene starts and that is confirmed");
+        ToggleScene(mine.Id); await Pause();
+        Expect(!Coordinator.Journal.Recording && Coordinator.Journal.Entries.Count == 0 && LastConfirmation is { Title: "Smoke walk scene stopped" }, "its shortcut stops it again, which is confirmed as well");
+        Hud.EndConfirmation(); view.Countdown = false;
+        // Deleting asks first, in the page.
+        view.DeleteScene.Execute(null); await Pause();
+        Expect(view.IsAsking && view.SceneQuestion.Contains("Smoke walk") && Settings.HasButton("Delete it") && Settings.HasButton("Keep it as it is") && Preferences.FindScene(mine.Id) != null, "deleting a scene asks first");
+        Settings.CaptureAll(Path.Combine(output, "scenes-delete.png"));
+        view.CancelSceneAction.Execute(null); Expect(!view.IsAsking && Preferences.FindScene(mine.Id) != null, "Keep it leaves the scene");
+        Preferences.Hotkeys[mine.Owner] = "Ctrl+Shift+F7"; view.DeleteScene.Execute(null); view.ConfirmSceneAction.Execute(null); await Pause();
+        Expect(Preferences.FindScene(mine.Id) == null && !Preferences.Hotkeys.ContainsKey(mine.Owner) && view.SceneTabs.Count == 3 && view.Editing == Preferences.Record && Preferences.CurrentScene == "record" && Schema.LoadPreferences(Store, out _).AllScenes().Count == 3 && !view.MessageIsProblem, "Delete it removes the scene and its shortcut, and the page and the picker go back to Record");
+        Flyout.ShowAtTray(); await Pause(); Expect(Flyout.SceneTabs.Length == 3 && Flyout.PickedScene == "Record", "and it is gone from the flyout");
+        // Many scenes: the picker wraps onto more rows instead of squeezing or running off the edge.
+        for (int n = 1; n <= 6; n++) Preferences.AddScene("Scene number " + n);
+        Flyout.Refresh(); await Task.Delay(150);
+        Expect(Flyout.SceneTabs.Length == 9 && Flyout.SceneRows == 3 && Flyout.SceneOverflow.Count == 0, $"nine scenes wrap onto three rows inside the picker ({Flyout.SceneRows} rows; {string.Join("; ", Flyout.SceneOverflow)})");
+        Flyout.CaptureAll(Path.Combine(output, "flyout-many-scenes.png"));
+        foreach (var extra in Preferences.Scenes.Where(x => !x.IsBuiltIn).ToArray()) Preferences.DeleteScene(extra.Id);
+        SavePreferences(); Flyout.Refresh(); await Pause(); Expect(Flyout.SceneTabs.Length == 3 && Flyout.SceneRows == 1, "and back to one row");
+        // A built-in scene can be changed and put back.
+        view.Edit(Preferences.FindScene("focus")!);
+        view.RecordingMembers.Single(m => m.Id == "darkMode").Included = true; view.LimitText = "20";
+        Expect(Preferences.FindScene("focus") is { Minutes: 20 } changed && changed.Switches.Contains("darkMode") && Settings.HasButton("Reset the Focus scene"), "a built-in scene can be changed");
+        view.ResetScene.Execute(null); Expect(view.IsAsking && view.SceneConfirmText == "Reset it", "resetting asks first"); view.ConfirmSceneAction.Execute(null); await Pause();
+        Expect(Preferences.FindScene("focus") is { Minutes: 0 } reset && reset.Switches.SequenceEqual(Scene.Default("focus").Switches) && view.LimitText == "0" && view.RecordingMembers.Single(m => m.Id == "darkMode").Included == false && Schema.LoadPreferences(Store, out _).FindScene("focus")!.Switches.Count == 3, "Reset it puts the scene back to how it comes, here and in the file");
+        view.Edit(Preferences.Record);
         view.StartWithWindows = true; Expect(view.StartWithWindows && !view.MessageIsProblem, "Start with Windows can be turned on");
         view.StartWithWindows = false; Expect(!view.StartWithWindows, "and off again, leaving no entry behind");
         // Kept apps: added by name, shown as a chip with its own remove button, removed again.
@@ -403,7 +606,7 @@ public sealed class DesktopApp : Application
         Expect(Settings.PressKey(System.Windows.Input.Key.A, System.Windows.Input.ModifierKeys.Alt) && shortcut.Listening && shortcut.Problem.Contains("menus"), "Alt with a letter is refused, with the reason: " + shortcut.Problem);
         Expect(Settings.PressKey(System.Windows.Input.Key.A, System.Windows.Input.ModifierKeys.Shift) && shortcut.Listening && shortcut.Problem.Contains("typ"), "Shift with a letter is refused, with the reason");
         Expect(Settings.PressKey(System.Windows.Input.Key.Home, System.Windows.Input.ModifierKeys.Control) && shortcut.Listening && shortcut.Problem.Contains("F1 to F24"), "a key that cannot be a shortcut is refused, with the reason");
-        Expect(Settings.PressKey(System.Windows.Input.Key.R, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt) && shortcut.Listening && shortcut.Problem.Contains("Recording Mode"), "a shortcut Poise already uses is refused");
+        Expect(Settings.PressKey(System.Windows.Input.Key.R, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt) && shortcut.Listening && shortcut.Problem.Contains("Record scene"), "a shortcut Poise already uses is refused: " + shortcut.Problem);
         Expect(Settings.PressKey(System.Windows.Input.Key.F9, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift) && !shortcut.Listening && shortcut.Keys == "Ctrl+Shift+F9" && Schema.LoadPreferences(Store, out _).Hotkeys.GetValueOrDefault("keepAwake") == "Ctrl+Shift+F9", "a good shortcut is saved as soon as it is pressed");
         Expect(shortcut.HasProblem ? HotkeyProblems.ContainsKey("keepAwake") : hotkeys.Count == registered + 1 && hotkeys.ContainsValue("keepAwake"), "and is registered with Windows, or the row says why not: " + shortcut.Problem);
         shortcut.Listen.Execute(null); Expect(Settings.PressKey(System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None) && !shortcut.Listening && shortcut.Keys == "Ctrl+Shift+F9" && Settings.IsVisible, "Esc cancels entering a shortcut without closing Settings");
@@ -440,7 +643,7 @@ public sealed class DesktopApp : Application
         foreach (string line in narrowProblems.Distinct()) Log.Write("view check: " + line);
         Expect(narrowProblems.Count == 0, "Settings at 480 wide: " + string.Join("; ", narrowProblems.Distinct().Take(10)));
         Settings.Width = wide; await Task.Delay(200); Expect(!Settings.Narrow, "and goes back to the wide layout");
-        OpenSettings("Recording Mode"); await Task.Delay(200); Settings!.Capture(Path.Combine(output, "settings.png"));
+        OpenSettings("Scenes"); await Task.Delay(200); Settings!.Capture(Path.Combine(output, "settings.png"));
         foreach (var page in new[] { ("Welcome", "welcome.png"), ("About", "about.png"), ("Taskbar & Tray", "taskbar-tray.png"), ("General", "general.png") })
         {
             Settings.ShowPage(page.Item1); await Task.Delay(200); Settings.Capture(Path.Combine(output, page.Item2));
@@ -480,7 +683,7 @@ public sealed class DesktopApp : Application
                 Settings!.CaptureAll(Path.Combine(output, theme, "settings-" + page.ToLowerInvariant().Replace(" & ", "-").Replace(' ', '-') + ".png")); themeProblems.AddRange(Inspect.All(Settings, $"Settings, {page}, {theme}", out int n)); controls += n;
             }
             // What opens in a popup is a visual tree of its own: a drop-down list, a row's menu, a tooltip.
-            OpenSettings("Recording Mode"); await Pause();
+            OpenSettings("Scenes"); await Pause();
             var combo = Settings!.ResolutionCombo; combo.IsDropDownOpen = true; await Task.Delay(150);
             if (combo.Template.FindName("PART_Popup", combo) is System.Windows.Controls.Primitives.Popup { Child: FrameworkElement list } && Inspect.Visuals(list).OfType<System.Windows.Controls.ComboBoxItem>().Any()) themeProblems.AddRange(Inspect.Popup(list, $"drop-down list, {theme}")); else themeProblems.Add($"drop-down list, {theme}: it did not open");
             combo.IsDropDownOpen = false;
@@ -495,11 +698,186 @@ public sealed class DesktopApp : Application
             else themeProblems.Add($"row menu, {theme}: the row has no menu");
             var tip = new System.Windows.Controls.ToolTip { Content = "Why a switch cannot be used is shown like this, and wraps when it is long enough to need more than one line.", PlacementTarget = Flyout, IsOpen = true }; await Task.Delay(150);
             themeProblems.AddRange(Inspect.Popup(tip, $"tooltip, {theme}")); tip.IsOpen = false;
+            // On-screen feedback in this theme: the confirmation, the countdown, both kinds of problem card, the
+            // keyboard-lock window with some progress, and the tray menu. Each goes through the same view checks.
+            Flyout.Hide(); await Pause();
+            Hud.Confirm(Confirmations.Switch("microphone", true, "Ctrl+Alt+M")); await Task.Delay(120);
+            Inspect.Capture(Hud.Confirmation!, Path.Combine(output, theme, "feedback-confirmation.png")); themeProblems.AddRange(Inspect.All(Hud.Confirmation!, $"confirmation, {theme}", out _));
+            Hud.Confirm(Confirmations.SceneStopped("Present", timeLimit: true)); await Task.Delay(120);
+            Inspect.Capture(Hud.Confirmation!, Path.Combine(output, theme, "feedback-confirmation-off.png")); themeProblems.AddRange(Inspect.All(Hud.Confirmation!, $"confirmation of something turned off, {theme}", out _));
+            Hud.EndConfirmation();
+            Hud.Countdown(Confirmations.CountdownTitle("Record"), Confirmations.CountdownDetail(4, "Ctrl+Alt+R"), 3, () => { }); await Task.Delay(120);
+            Inspect.Capture(Hud.CountdownCard!, Path.Combine(output, theme, "feedback-countdown.png")); themeProblems.AddRange(Inspect.All(Hud.CountdownCard!, $"countdown, {theme}", out int countControls)); controls += countControls;
+            Expect(countControls == 1, "the countdown has one control, Cancel");
+            Hud.EndCountdown();
+            Hud.Problem("Hide Taskbar could not be restored", "Hide Taskbar: The Windows taskbar is unavailable in this desktop session. Poise will try again in a minute.", () => { }, () => { }, null); await Task.Delay(120);
+            Inspect.Capture(Hud.ProblemCard!, Path.Combine(output, theme, "feedback-problem.png")); themeProblems.AddRange(Inspect.All(Hud.ProblemCard!, $"problem card, {theme}", out int cardControls)); controls += cardControls;
+            Expect(cardControls == 3, "a card that waits has three controls: Retry now, Details and Dismiss");
+            Hud.Problem("Poise needs your attention", "A poise:// link was refused: Links cannot lock the keyboard.", null, () => { }, null); await Task.Delay(120);
+            Inspect.Capture(Hud.ProblemCard!, Path.Combine(output, theme, "feedback-notice.png")); themeProblems.AddRange(Inspect.All(Hud.ProblemCard!, $"notice card, {theme}", out _));
+            Hud.DismissProblem();
+            var lockShown = new KeyboardLockWindow(() => { }); lockShown.Place(); lockShown.ShowProgress(2, announce: false); await Task.Delay(120);
+            Inspect.Capture(lockShown, Path.Combine(output, theme, "keyboard-lock.png")); themeProblems.AddRange(Inspect.All(lockShown, $"keyboard-lock window, {theme}", out _));
+            lockShown.Close();
+            TrayMenu.Open(); await Task.Delay(250);
+            if (TrayMenu.Menu.IsOpen) { themeProblems.AddRange(Inspect.Popup(TrayMenu.Menu, $"tray menu, {theme}")); Inspect.CaptureElement(TrayMenu.Menu, Path.Combine(output, theme, "tray-menu.png"), 8); }
+            else themeProblems.Add($"tray menu, {theme}: it did not open");
+            TrayMenu.Menu.IsOpen = false; await Pause();
+            Flyout.ShowAtTray(); await Pause();
         }
         ThemeOverride = null; ApplyTheme();
         foreach (string line in themeProblems.Distinct()) Log.Write("view check: " + line);
         Expect(themeProblems.Count == 0, $"{themeProblems.Distinct().Count()} problems in the views (default styles, colours outside the theme, small text, keyboard reach, accessible names): " + string.Join("; ", themeProblems.Distinct().Take(12)));
         Expect(controls > 300, "the view checks looked at the controls: " + controls);
+        // --- The tray: its picture, its tooltip and its menu ---
+        // The icon is drawn for each state, for a dark and a light taskbar, at the sizes Windows asks for from
+        // 100% to 300%. Every one has something on it, and no two states look the same.
+        var drawn = new Dictionary<(TrayKind, bool, int), byte[]>();
+        foreach (TrayKind kind in Enum.GetValues<TrayKind>()) foreach (bool light in new[] { false, true }) foreach (int size in new[] { 16, 20, 24, 32, 48 })
+        {
+            using var drawing = TrayIcons.Draw(kind, light, size);
+            string file = Path.Combine(output, "tray", $"{kind.ToString().ToLowerInvariant()}-{(light ? "light" : "dark")}-{size}.png"); Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            drawing.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+            var pixels = new byte[size * size * 4]; var bits = drawing.LockBits(new(0, 0, size, size), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            System.Runtime.InteropServices.Marshal.Copy(bits.Scan0, pixels, 0, pixels.Length); drawing.UnlockBits(bits);
+            drawn[(kind, light, size)] = pixels;
+            int inked = Enumerable.Range(0, size * size).Count(i => pixels[i * 4 + 3] > 128);
+            Expect(drawing.Width == size && inked > size * size / 8 && inked < size * size * 9 / 10, $"the {kind} tray icon at {size} pixels has a mark on a clear ground ({inked} of {size * size} pixels)");
+            using var icon = TrayIcons.Icon(kind, light, size); Expect(icon.Width == size, $"and makes an icon of that size ({icon.Width})");
+        }
+        foreach (bool light in new[] { false, true }) foreach (int size in new[] { 16, 32 })
+        {
+            var kinds = Enum.GetValues<TrayKind>();
+            for (int i = 0; i < kinds.Length; i++) for (int j = i + 1; j < kinds.Length; j++)
+            {
+                byte[] a = drawn[(kinds[i], light, size)], b = drawn[(kinds[j], light, size)];
+                int differing = Enumerable.Range(0, size * size).Count(k => Math.Abs(a[k * 4 + 3] - b[k * 4 + 3]) > 96 || (a[k * 4 + 3] > 128 && b[k * 4 + 3] > 128 && (Math.Abs(a[k * 4] - b[k * 4]) > 64 || Math.Abs(a[k * 4 + 1] - b[k * 4 + 1]) > 64 || Math.Abs(a[k * 4 + 2] - b[k * 4 + 2]) > 64)));
+                Expect(differing >= size * size / 20, $"at {size} pixels the {kinds[i]} and {kinds[j]} icons differ in shape, not only in colour ({differing} pixels)");
+            }
+            int shade = Enumerable.Range(0, size * size).Count(k => drawn[(TrayKind.Idle, light, size)][k * 4 + 3] > 128 && drawn[(TrayKind.Idle, light, size)][k * 4] > 128);
+            Expect(light ? shade == 0 : shade > 0, $"the icon is drawn {(light ? "dark for a light taskbar" : "light for a dark taskbar")}");
+        }
+        Expect(TrayIconShown is { Kind: TrayKind.Idle } shownIdle && shownIdle.Size >= 16 && TrayText == "Poise", $"with nothing going on the tray shows the plain icon and says Poise ({TrayIconShown}, '{TrayText}')");
+        Coordinator.Journal.Entries.Add(new JournalEntry { Switch = "retiredSwitch", Phase = "applied", Error = "This version of Poise cannot restore this change." }); Refresh(); UpdateTray();
+        Expect(TrayIconShown?.Kind == TrayKind.Attention && TrayText == "Poise · 1 change needs restoring", $"a change that needs restoring shows on the tray icon and in its tooltip ('{TrayText}')");
+        Preferences.TrayStatus = false; UpdateTray(); Expect(TrayIconShown?.Kind == TrayKind.Idle && TrayText.Contains("needs restoring"), "with the setting off the icon stays plain and the tooltip still says it");
+        Preferences.TrayStatus = true; UpdateTray();
+        // The recovery list in Settings: every pending change, what it is, who turned it on, when, and what can be done.
+        Coordinator.Journal.Entries.Add(new JournalEntry { Switch = "recordingResolution", Owner = "recording", Phase = "applied", Before = new("display", "a", false), After = new("display", "b", true), Created = DateTimeOffset.UtcNow.AddSeconds(-270), Error = "The primary monitor identity changed. Its mode was not modified." });
+        Expect(Coordinator.Set("keepAwake", true, minutes: 30) == null, "a healthy change to list");
+        OpenSettings("General"); await Task.Delay(200); view = Settings!.View;
+        Expect(view.Pending.Count == 3 && view.PendingSummary.StartsWith("3 changes"), "the recovery list has every pending change");
+        Expect(view.Pending.Single(x => x.Id == "recordingResolution") is { Name: "Display resolution", NeedsAttention: true, HasSettingsLink: true, CanOpen: false } resolutionRow && resolutionRow.Line == "Record scene · Changed 5 min ago · Needs restoring" && Settings.HasButton("Try again Display resolution") && Settings.HasButton("Forget Display resolution") && Settings.HasButton("Open Windows Settings for Display resolution"), "a failed display change says who made it and when, and offers Try again, Forget and Windows Settings: " + view.Pending.Single(x => x.Id == "recordingResolution").Line);
+        Expect(view.Pending.Single(x => x.Id == "keepAwake") is { NeedsAttention: false, CanOpen: true } healthy && healthy.Line.StartsWith("Turned on by you · Changed just now · Ends in 30 min") && Settings.HasButton("Restore Keep Awake now") && Settings.HasButton("Keep Awake options") && !Settings.HasButton("Forget Keep Awake"), "a healthy change says when it ends and offers Restore now and its options: " + view.Pending.Single(x => x.Id == "keepAwake").Line);
+        Expect(view.Pending.Single(x => x.Id == "retiredSwitch") is { Name: "retiredSwitch", CanOpen: false, HasSettingsLink: false } && Settings.HasButton("Try again retiredSwitch") && Settings.HasButton("Forget retiredSwitch"), "a change this version does not know is listed like the rest");
+        foreach (string theme in Skin.Themes) { ThemeOverride = theme; ApplyTheme(); await Task.Delay(120); Settings.CaptureAll(Path.Combine(output, theme, "settings-recovery.png")); themeProblems.AddRange(Inspect.All(Settings, $"Settings, recovery list, {theme}", out _)); }
+        ThemeOverride = null; ApplyTheme();
+        Expect(themeProblems.Count == 0, "the recovery list: " + string.Join("; ", themeProblems.Distinct().Take(8)));
+        view.Pending.Single(x => x.Id == "keepAwake").Retry.Execute(null); await Pause();
+        Expect(Coordinator.Read("keepAwake").Value?.On == false && view.Pending.Count == 2 && !view.MessageIsProblem, "Restore now puts that one change back");
+        view.Pending.Single(x => x.Id == "recordingResolution").Forget.Execute(null); view.Pending.Single(x => x.Id == "recordingResolution").Confirm.Execute(null); await Pause();
+        Expect(view.Pending.Count == 1 && !Coordinator.Owns("recordingResolution"), "Forget, once confirmed, drops the record");
+        // The tray menu, as UI Automation sees it and as the keyboard uses it.
+        TrayMenu.Open(); await Task.Delay(300);
+        Expect(TrayMenu.Menu.IsOpen, "the tray menu opens");
+        var menuPeer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(TrayMenu.Menu)!; menuPeer.ResetChildrenCache();
+        var lines = (menuPeer.GetChildren() ?? []).Where(x => x.GetAutomationControlType() == System.Windows.Automation.Peers.AutomationControlType.MenuItem).ToList();
+        Expect(menuPeer.GetAutomationControlType() == System.Windows.Automation.Peers.AutomationControlType.Menu && menuPeer.GetName() == "Poise" && lines.Select(x => x.GetName()).SequenceEqual(["Open Poise", "Start Record scene", "Restore everything, 1 change", "Settings", "Quit Poise"]), "UI Automation sees a menu named Poise with its five lines: " + string.Join(" | ", lines.Select(x => x.GetName())));
+        Expect(lines.All(x => x.IsEnabled() && x.IsKeyboardFocusable() && x.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke) != null), "every line can be reached and invoked");
+        var firstLine = TrayMenu.Menu.Items.OfType<System.Windows.Controls.MenuItem>().First(); var nextLine = TrayMenu.Menu.Items.OfType<System.Windows.Controls.MenuItem>().Skip(1).First();
+        string menuKeys;
+        if (firstLine.IsKeyboardFocusWithin || firstLine.Focus())
+        {
+            firstLine.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(firstLine)!, 0, System.Windows.Input.Key.Down) { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent }); await Pause();
+            Expect(nextLine.IsKeyboardFocusWithin || nextLine.IsHighlighted, "the Down arrow moves to the next line of the tray menu");
+            menuKeys = "exercised";
+        }
+        else menuKeys = "not exercised: the menu could not take keyboard focus in this session";
+        Log.Write("tray menu keyboard: " + menuKeys);
+        ((System.Windows.Automation.Provider.IInvokeProvider)lines[3].GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)).Invoke(); await Task.Delay(300);
+        Expect(!TrayMenu.Menu.IsOpen && Settings is { IsVisible: true }, "invoking Settings closes the menu and opens Settings");
+        // What Windows Forms asks for when the icon is right-clicked or its menu is called from the keyboard.
+        TrayAsk!.Show(System.Windows.Forms.Cursor.Position); await Task.Delay(400);
+        Expect(TrayMenu.Menu.IsOpen && !TrayAsk.Visible, "a request for the icon's menu opens the themed one, and Windows' own never shows");
+        TrayMenu.Menu.IsOpen = false; await Pause();
+        Preferences.FindScene("focus")!.Switches = ["keepAwake"];
+        Expect(Coordinator.StartScene("focus") == null && Coordinator.Journal.RunningScene == "focus", "a scene to show in the menu"); Coordinator.TakeNote(); UpdateTray(); TrayMenu.Fill();
+        var filled = TrayMenu.Menu.Items.OfType<System.Windows.Controls.MenuItem>().ToList();
+        Expect((filled[1].Header as string) == "Stop Focus scene" && filled[1].InputGestureText.StartsWith("0:0") && filled[2].InputGestureText.EndsWith("changes") && TrayText.Contains("Focus scene is on"), $"while a scene runs the menu offers to stop it and says how long it has run ('{filled[1].Header}', '{filled[1].InputGestureText}', '{filled[2].InputGestureText}')");
+        TrayCommand("scene"); await Pause(); Expect(!Coordinator.Journal.Recording && Coordinator.Read("keepAwake").Value?.On == false, "Stop from the tray menu stops the scene");
+        Preferences.ResetScene("focus"); SavePreferences();
+        TrayCommand("restore"); await Pause(); Expect(Coordinator.Journal.Entries.Count == 1, "Restore everything from the tray menu restores what it can");
+        Expect(Coordinator.Forget("retiredSwitch") == null && TrayIconShown?.Kind == TrayKind.Idle, "and the icon goes back when nothing is waiting"); DismissNotice(); hud?.DismissProblem(); Hud.EndConfirmation();
+        // New settings are saved like the rest.
+        view.Confirmations = false; view.TrayStatus = false;
+        Expect(Schema.LoadPreferences(Store, out _) is { Confirmations: false, TrayStatus: false } && Settings!.HasButton("Quit Poise"), "Confirm changes on screen and Show status on the tray icon are saved as they change");
+        view.Confirmations = true; view.TrayStatus = true;
+        // Kept apps: the picker and the chips show the name people know an app by, and store its process name.
+        Settings!.ShowPage("Scenes"); await Pause(); view.RefreshRunningApps();
+        string keptCheck = "no app with a window was running";
+        if (view.RunningApps.FirstOrDefault() is { } runningApp)
+        {
+            view.PickedApp = runningApp; view.AddPicked.Execute(null); await Pause();
+            Expect(Preferences.KeptApps.Contains(runningApp.Process) && view.KeptApps.Single(k => k.Name == runningApp.Process) is { } chip && chip.Shown == runningApp.Name && Settings.HasButton("Remove " + runningApp.Name) && (runningApp.Name == runningApp.Process || Preferences.AppNames[runningApp.Process] == runningApp.Name) && !view.RunningApps.Any(r => r.Process == runningApp.Process), $"a running app is added by its name ({runningApp.Name}) and kept by its process name ({runningApp.Process})");
+            Settings.CaptureAll(Path.Combine(output, "kept-apps.png"));
+            view.KeptApps.Single(k => k.Name == runningApp.Process).Remove.Execute(null); await Pause();
+            Expect(!Preferences.KeptApps.Contains(runningApp.Process) && !Preferences.AppNames.ContainsKey(runningApp.Process), "and removed again, with its name");
+            keptCheck = $"{runningApp.Process} as '{runningApp.Name}'{(runningApp.HasPicture ? ", with its icon" : ", without an icon")}";
+        }
+        Log.Write("kept apps: " + keptCheck);
+        // Displays: the backdrop and the spotlight go where they are told, and to the primary display when the chosen one is gone.
+        var displays = Screens.All(); var primaryDisplay = displays.FirstOrDefault(d => d.Primary) ?? displays[0];
+        Flyout.ShowDetail("backdrop"); Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.DisplayChoices.Take(3).SequenceEqual(["All displays", "The primary display", "The display the pointer is on"]) && Flyout.DisplayChoice == "All displays", "the backdrop's options offer which displays to cover: " + string.Join(" | ", Flyout.DisplayChoices));
+        Expect(Flyout.ChooseDisplay("The primary display") && Preferences.BackdropDisplay == "Primary" && Schema.LoadPreferences(Store, out _).BackdropDisplay == "Primary", "choosing one saves it");
+        Expect(Coordinator.Set("backdrop", true) == null && overlays["backdrop"].Covered.SequenceEqual([primaryDisplay.Name]) && Coordinator.TakeNote() == null, "the backdrop covers only the primary display");
+        Preferences.BackdropDisplay = "Pointer"; RefreshOverlays(); Expect(overlays["backdrop"].Covered.Count == 1, "or only the display with the pointer");
+        Preferences.BackdropDisplay = "All"; RefreshOverlays(); Expect(overlays["backdrop"].Covered.Count == displays.Count, "or all of them");
+        Expect(Coordinator.Set("backdrop", false) == null, "backdrop off");
+        Preferences.BackdropDisplay = "Chosen"; Preferences.BackdropDisplayName = @"\\.\DISPLAY77";
+        Expect(Coordinator.Set("backdrop", true) == null && overlays["backdrop"].Covered.SequenceEqual([primaryDisplay.Name]) && (Coordinator.TakeNote() ?? "").Contains("not connected"), "a chosen display that is not connected falls back to the primary display, and says so");
+        Flyout.ShowDetail("backdrop"); Flyout.ShowAtTray(); await Pause();
+        Expect(Flyout.DisplayChoice.StartsWith("A display that is not connected") && Preferences.BackdropDisplayName == @"\\.\DISPLAY77", "the options page shows that the chosen display is missing, and the choice is kept: " + Flyout.DisplayChoice);
+        foreach (string theme in Skin.Themes)
+        {
+            ThemeOverride = theme; ApplyTheme(); await Pause();
+            Flyout.DisplayCombo.IsDropDownOpen = true; await Task.Delay(150);
+            if (Flyout.DisplayCombo.Template.FindName("PART_Popup", Flyout.DisplayCombo) is System.Windows.Controls.Primitives.Popup { Child: FrameworkElement shown }) themeProblems.AddRange(Inspect.Popup(shown, $"display list, {theme}"));
+            Flyout.DisplayCombo.IsDropDownOpen = false; Flyout.CaptureAll(Path.Combine(output, theme, "options-backdrop-displays.png")); themeProblems.AddRange(Inspect.All(Flyout, $"backdrop options with a missing display, {theme}", out _));
+        }
+        ThemeOverride = null; ApplyTheme();
+        Expect(Coordinator.Set("backdrop", false) == null && Flyout.ChooseDisplay("All displays") && Preferences.BackdropDisplay == "All", "and put back to all displays");
+        Flyout.ShowDetail("spotlight"); await Pause();
+        Expect(Flyout.ChooseDisplay("The display the pointer is on") && Preferences.SpotlightDisplay == "Pointer" && Coordinator.Set("spotlight", true) == null && overlays["spotlight"].Covered.Count == 1 && Coordinator.Set("spotlight", false) == null && Flyout.ChooseDisplay("All displays"), "the spotlight has the same choice, kept separately");
+        Coordinator.TakeNote(); DismissNotice(); Flyout.ShowHome(); await Pause();
+        Expect(themeProblems.Count == 0, "the display choice: " + string.Join("; ", themeProblems.Distinct().Take(8)));
+        // No raw system error is a caption: every switch that cannot be read says why in a sentence, and what
+        // Windows said, when that was different, is on its options page under Details.
+        string plain = ""; Flyout.ShowAtTray(); await Pause();
+        foreach (var d in Catalog.All)
+        {
+            var state = State(d.Id); if (state.Ok) continue;
+            Expect(!SystemErrors.LooksRaw(state.Error!.Message), $"{d.Id} says why it is unavailable in a sentence, not a system error: {state.Error.Message}");
+            if (state.Error.Detail == null) continue;
+            Flyout.ShowDetail(d.Id); await Pause();
+            Expect(Flyout.ReasonDetail == state.Error.Detail, $"{d.Id}'s options page keeps what Windows said under Details");
+            plain += $"{d.Id}: '{state.Error.Message}' (Windows said: {state.Error.Detail}); ";
+        }
+        Log.Write("plain error sentences: " + (plain.Length > 0 ? plain : "no switch on this PC failed with a system error"));
+        Flyout.ShowHome(); Flyout.ShowAtTray(); await Pause();
+        // The knob of a toggle is on the side that matches its state, and slides there when motion is on.
+        if (Flyout.KnobOf("keepAwake") is { } knob)
+        {
+            Expect(Knob.Offset(knob) == 0, "a switch that is off has its knob at the left");
+            Expect(Flyout.PressToggle("keepAwake"), "on"); await Pause();
+            Expect(Knob.Offset(Flyout.KnobOf("keepAwake")!) == 18, $"turning it on puts the knob at the right ({Knob.Offset(Flyout.KnobOf("keepAwake")!)})");
+            Knob.Move(knob, false, animate: true, milliseconds: 900); await Task.Delay(200); double midway = Knob.Offset(knob); await Task.Delay(1100);
+            Expect(midway > 0 && midway < 18 && Knob.Offset(knob) == 0, $"with motion on, the knob slides rather than jumps (part-way at {midway:0.0}, then {Knob.Offset(knob)})");
+            Knob.Move(knob, true, animate: false); Expect(Knob.Offset(knob) == 18 && Flyout.PressToggle("keepAwake"), "off"); await Pause();
+            Expect(Knob.Offset(Flyout.KnobOf("keepAwake")!) == 0 && Coordinator.Journal.Entries.Count == 0, "and back");
+        }
+        else Expect(false, "the Keep Awake toggle has a knob");
+        DismissNotice();
         // Windows accepts a restart-after-crash registration and a one-time sign-in entry from this process.
         // Both are removed again at once; the walk itself registers neither.
         Expect(Native.RegisterApplicationRestart("--background", 4 | 8) == 0 && Native.UnregisterApplicationRestart() == 0, "Windows accepts the restart-after-crash registration");
@@ -510,7 +888,7 @@ public sealed class DesktopApp : Application
         foreach (string id in states.Ids) Expect(states.Get(id) is { } cached && cached == Coordinator.Read(id), $"the background pass cached the current state of {id}");
         Expect(states.Ids.Count() >= 6 && !states.Covers("keyboardLock") && !states.Covers("keepAwake"), "slow switches are cached and Poise-owned ones are read live");
         if (failing) return;
-        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count(), chrome, controls, runningApps = running }); Quit();
+        Store.Save("smoke-result.json", new { ok = true, switches = Catalog.All.Length, linkGuard, cached = states.Ids.Count(), chrome, controls, runningApps = running, keptApps = keptCheck, trayMenuKeyboard = menuKeys, displays = displays.Count, plainErrors = plain }); Quit();
     }
     void Unhandled(Exception ex)
     {
@@ -545,7 +923,7 @@ public sealed class DesktopApp : Application
     }
     // 0: the command succeeded. 2: it ran and reported an error (see the JSON "error").
     static int ExitCode(string response) { try { using var doc = JsonDocument.Parse(response); return doc.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean() ? 0 : 2; } catch (JsonException) { return 2; } }
-    void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => { RefreshOverlays(); Say(NoticeKind.Info, "Display configuration changed. Screen overlays were refreshed."); });
+    void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => { RefreshOverlays(); UpdateTray(); Say(NoticeKind.Info, "Display configuration changed. Screen overlays were refreshed."); });
     void UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e) => Dispatcher.BeginInvoke(() => ApplyTheme(true));
     public static string? Arg(string[] args, string key) { int i = Array.IndexOf(args, key); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
     public void ApplyTheme(bool systemChanged = false)
@@ -555,6 +933,8 @@ public sealed class DesktopApp : Application
         // the theme's name does not, so a change reported by Windows re-reads them.
         string theme = ThemeOverride ?? Skin.Choose(Preferences.Theme, SystemParameters.HighContrast, systemLight);
         if (theme != Skin.Current || (systemChanged && theme == "Contrast")) Skin.Apply(this, theme);
+        // The taskbar's own colour may have changed with it, and the tray icon is drawn for that colour.
+        if (systemChanged) UpdateTray();
     }
     // For the smoke walk, which shows every view in each theme.
     internal string? ThemeOverride;
@@ -592,7 +972,7 @@ public sealed class DesktopApp : Application
             if (states.Refresh() && !stopping.IsCancellationRequested) Dispatcher.BeginInvoke(() => Updated?.Invoke());
         }, TaskScheduler.Default);
     }
-    public void Toggle(string id)
+    public void Toggle(string id, string? shortcut = null)
     {
         if (closing) return;
         // The screen saver is something to start, not something that is on or off.
@@ -603,7 +983,9 @@ public sealed class DesktopApp : Application
         bool on = !read.Value!.On;
         // An until time chosen while the switch was off applies to this one change, then is forgotten.
         DateTimeOffset? end = on && nextUntil.Remove(id, out var chosen) && chosen > DateTimeOffset.Now ? chosen : null;
-        ReportChange(Coordinator.Set(id, on, minutes: Preferences.Minutes.GetValueOrDefault(id), until: end));
+        string? error = Coordinator.Set(id, on, minutes: Preferences.Minutes.GetValueOrDefault(id), until: end);
+        ReportChange(error);
+        if (error == null) Confirm(Confirmations.Switch(id, on, shortcut));
     }
     public void StartScreenSaver()
     {
@@ -622,7 +1004,7 @@ public sealed class DesktopApp : Application
     // Something the views show has changed without the Coordinator having changed anything.
     public void Refresh() => Updated?.Invoke();
     internal bool Unattended => unattended;
-    // The seconds left before Recording Mode starts, while it is counting down.
+    // The seconds left before a scene starts, while it is counting down.
     public int? CountdownLeft { get; private set; }
     readonly Dictionary<string, DateTimeOffset> nextUntil = [];
     public void Until(string id, DateTime end)
@@ -630,48 +1012,117 @@ public sealed class DesktopApp : Application
         if (Coordinator.Owns(id)) { nextUntil.Remove(id); Report(Coordinator.SetDeadlineUntil(id, end), "Until " + end.ToString("g")); }
         else { nextUntil[id] = end; Say(NoticeKind.Info, $"The next time you turn this on, it stays on until {end:g}."); }
     }
-    public async void ToggleRecording()
+    // The scene whose countdown is running, if one is.
+    public Scene? CountingScene { get; private set; }
+    // Starts or stops a scene the way the user does it: with its countdown, and stopping what is running.
+    // With no scene named, it is the one that is running, or else the one picked in the flyout. shortcut is the
+    // keys that asked, when a shortcut did.
+    public async void ToggleScene(string? id = null, string? shortcut = null)
     {
         if (closing) return;
         if (counting) { countdown?.Cancel(); return; }
-        if (Coordinator.Journal.Recording) { Report(Coordinator.StopRecording()); return; }
-        counting = true; countdown = new();
+        var journal = Coordinator.Journal;
+        var scene = id == null ? Coordinator.RunningScene ?? Preferences.SelectedScene() : Preferences.AllScenes().FirstOrDefault(s => s.Id == id);
+        if (journal.Recording)
+        {
+            // Another scene's shortcut or button while one runs: refused by name, and the running one goes on.
+            if (scene != null && journal.RunningScene != scene.Id) { Report(Coordinator.StartScene(scene.Id)); return; }
+            string name = Coordinator.RunningSceneName ?? "The"; string? stopError = Coordinator.StopScene();
+            Report(stopError); if (stopError == null) Confirm(Confirmations.SceneStopped(name));
+            return;
+        }
+        if (scene == null) { Say(NoticeKind.Error, "That scene no longer exists."); return; }
+        counting = true; CountingScene = scene; countdown = new();
         try
         {
-            if (Preferences.Countdown) for (int i = 3; i > 0; i--) { CountdownLeft = i; Say(NoticeKind.Info, $"Get ready… {i}   ·   Choose Cancel to stop"); await Task.Delay(1000, countdown.Token); }
-            CountdownLeft = null;
-            ReportChange(closing ? null : Coordinator.StartRecording());
+            if (scene.Countdown)
+            {
+                shortcut ??= Preferences.Hotkeys.GetValueOrDefault(scene.Owner);
+                for (int i = 3; i > 0; i--)
+                {
+                    CountdownLeft = i; Say(NoticeKind.Info, $"{scene.Name} scene starts in {i}   ·   Choose Cancel to stop");
+                    ShowCountdown(scene, i, shortcut);
+                    await Task.Delay(1000, countdown.Token);
+                }
+            }
+            CountdownLeft = null; EndCountdown();
+            if (closing) return;
+            string? error = Coordinator.StartScene(scene.Id);
+            ReportChange(error);
+            if (error == null) Confirm(Confirmations.SceneStarted(scene.Name, journal.Entries.Count(e => e.Owner == scene.Owner)));
         }
-        catch (OperationCanceledException) { Say(NoticeKind.Info, "Recording Mode cancelled. Nothing was changed."); }
+        catch (OperationCanceledException) { Say(NoticeKind.Info, $"{scene.Name} scene cancelled. Nothing was changed."); }
         catch (Exception ex) { Say(NoticeKind.Error, ex.Message); }
-        finally { counting = false; CountdownLeft = null; countdown.Dispose(); countdown = null; Updated?.Invoke(); }
+        finally { counting = false; CountingScene = null; CountdownLeft = null; EndCountdown(); countdown.Dispose(); countdown = null; Updated?.Invoke(); }
     }
-    public void OpenSettings(string page = "General")
+    // Recording Mode is the Record scene; this is what Alt-click on the tray icon and older callers use.
+    public void ToggleRecording() => ToggleScene();
+    // scene: on the Scenes page, the scene to show (by identifier).
+    public void OpenSettings(string page = "General", string? scene = null)
     {
         if (Settings == null) { Settings = new SettingsWindow(this); Settings.Closed += (_, _) => Settings = null; }
-        Settings.ShowPage(page); Settings.Show(); Settings.Activate();
+        Settings.ShowPage(page);
+        if (scene != null && Preferences.AllScenes().FirstOrDefault(x => x.Id == scene) is { } wanted) Settings.View.Edit(wanted);
+        Settings.Show(); Settings.Activate();
     }
+    internal string TrayText => tray?.Text ?? "";
+    internal Forms.ContextMenuStrip? TrayAsk => tray?.ContextMenuStrip;
+    // The icon itself is still the Windows Forms one. Its picture is drawn here to show state, and its menu is
+    // a themed WPF menu: the empty strip below exists only so that Windows Forms tells us when a menu is wanted,
+    // by right-click or from the keyboard, and is cancelled before it shows.
     void CreateTray()
     {
-        using var exeIcon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-        tray = new Forms.NotifyIcon { Icon = exeIcon is null ? System.Drawing.SystemIcons.Application : (System.Drawing.Icon)exeIcon.Clone(), Visible = true, Text = "Poise" };
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open Poise", null, (_, _) => Flyout.ShowAtTray());
-        menu.Items.Add("Recording Mode", null, (_, _) => ToggleRecording());
-        menu.Items.Add("Restore Everything", null, (_, _) => Report(Coordinator.RestoreAll(), "Everything restored."));
-        menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
-        menu.Items.Add("Quit", null, (_, _) => Quit()); tray.ContextMenuStrip = menu;
-        tray.BalloonTipClicked += (_, _) => Flyout.ShowAtTray();
-        tray.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; if ((Forms.Control.ModifierKeys & Forms.Keys.Alt) != 0) ToggleRecording(); else if (Flyout.IsVisible) Flyout.Dismiss(); else if (!Flyout.ClosedJustNow) Flyout.ShowAtTray(); };
+        tray = new Forms.NotifyIcon { Visible = false, Text = "Poise" };
+        UpdateTray(); tray.Visible = true;
+        trayMenu = new TrayMenu(this, TrayCommand);
+        var asked = new Forms.ContextMenuStrip();
+        asked.Opening += (_, e) => { e.Cancel = true; Dispatcher.BeginInvoke(() => { if (!closing) trayMenu.Open(); }); };
+        tray.ContextMenuStrip = asked;
+        tray.MouseClick += (_, e) => { if (e.Button != Forms.MouseButtons.Left) return; if ((Forms.Control.ModifierKeys & Forms.Keys.Alt) != 0) ToggleScene(); else if (Flyout.IsVisible) Flyout.Dismiss(); else if (!Flyout.ClosedJustNow) Flyout.ShowAtTray(); };
     }
+    internal TrayMenu TrayMenu => trayMenu!;
+    void TrayCommand(string id)
+    {
+        if (closing) return;
+        switch (id)
+        {
+            case "open": Flyout.ShowAtTray(); break;
+            case "scene": ToggleScene(); break;
+            case "restore": RestoreEverything(); break;
+            case "settings": OpenSettings(); break;
+            case "quit": Quit(); break;
+        }
+    }
+    // Restore everything, as the flyout's footer, Settings and the tray menu do it.
+    public string? RestoreEverything()
+    {
+        if (closing) return null;
+        int held = Coordinator.Journal.Entries.Select(e => e.Switch).Distinct().Count();
+        string? error = Coordinator.RestoreAll(); Report(error, "Everything restored.");
+        if (error == null && held > 0) Confirm(Confirmations.Restored(held));
+        return error;
+    }
+    // The tooltip always says what is going on. The picture does too, unless the user turned that off; it is
+    // redrawn only when what it shows, the taskbar's colour or the icon size changes.
     void UpdateTray()
     {
         if (tray == null) return;
-        string text = Coordinator.Journal.Recording ? "● Recording Mode" : "Poise";
-        if (Coordinator.Journal.RecordingEnd is DateTimeOffset end) text += $" · {Math.Max(0, (end - DateTimeOffset.UtcNow).TotalMinutes):0} min left";
-        else if (Coordinator.Journal.Entries.Count > 0) text += $" · {Coordinator.Journal.Entries.Count} changes";
-        tray.Text = text.Length > 63 ? text[..63] : text;
+        var journal = Coordinator.Journal;
+        string text = TrayState.Text(journal, Coordinator.RunningSceneName, DateTimeOffset.UtcNow);
+        if (tray.Text != text) tray.Text = text;
+        var wanted = (TrayState.Of(journal, Preferences.TrayStatus), TrayIcons.LightTaskbar(), Native.SmallIconSize());
+        if (trayIcon == wanted) return;
+        try { var old = tray.Icon; tray.Icon = TrayIcons.Icon(wanted.Item1, wanted.Item2, wanted.Item3); old?.Dispose(); trayIcon = wanted; }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or ArgumentException or InvalidOperationException)
+        {
+            // Without a drawn icon the application's own is used; the tooltip still carries the state.
+            Log.Write("tray icon: " + ex.Message);
+            if (tray.Icon == null) { using var exe = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!); tray.Icon = exe is null ? System.Drawing.SystemIcons.Application : (System.Drawing.Icon)exe.Clone(); }
+            trayIcon = wanted;
+        }
     }
+    public void RefreshTray() => UpdateTray();
+    internal (TrayKind Kind, bool Light, int Size)? TrayIconShown => trayIcon;
     public List<string> RegisterHotkeys()
     {
         if (hotkeyWindow == null) { hotkeyWindow = new HwndSource(new HwndSourceParameters("Poise hotkeys") { ParentWindow = (nint)(-3) }); hotkeyWindow.AddHook(HotkeyMessage); }
@@ -680,8 +1131,10 @@ public sealed class DesktopApp : Application
         foreach (var pair in Preferences.Hotkeys)
         {
             if (string.IsNullOrWhiteSpace(pair.Value)) continue;
-            if (!Commands.TryHotkey(pair.Value, out uint modifiers, out uint key)) { HotkeyProblems[pair.Key] = $"{pair.Value} cannot be used. {Commands.HotkeyProblem(pair.Value)}"; errors.Add($"{Commands.HotkeyAction(pair.Key)} ({pair.Value}): {Commands.HotkeyProblem(pair.Value)}"); continue; }
-            if (!Native.RegisterHotKey(hotkeyWindow.Handle, next, modifiers | 0x4000, key)) { HotkeyProblems[pair.Key] = $"{pair.Value} is already used by Windows or another app."; errors.Add($"{Commands.HotkeyAction(pair.Key)}: {pair.Value} is already used by Windows or another app."); }
+            // The shortcut of a scene that no longer exists (deleted here, or by another version) does nothing.
+            if (Scene.IsOwner(pair.Key) && Preferences.AllScenes().All(x => x.Owner != pair.Key)) continue;
+            if (!Commands.TryHotkey(pair.Value, out uint modifiers, out uint key)) { HotkeyProblems[pair.Key] = $"{pair.Value} cannot be used. {Commands.HotkeyProblem(pair.Value)}"; errors.Add($"{Commands.HotkeyAction(pair.Key, Preferences)} ({pair.Value}): {Commands.HotkeyProblem(pair.Value)}"); continue; }
+            if (!Native.RegisterHotKey(hotkeyWindow.Handle, next, modifiers | 0x4000, key)) { HotkeyProblems[pair.Key] = $"{pair.Value} is already used by Windows or another app."; errors.Add($"{Commands.HotkeyAction(pair.Key, Preferences)}: {pair.Value} is already used by Windows or another app."); }
             else hotkeys[next] = pair.Key;
             next++;
         }
@@ -696,7 +1149,13 @@ public sealed class DesktopApp : Application
     }
     nint HotkeyMessage(nint hwnd, int msg, nint w, nint l, ref bool handled)
     {
-        if (msg == 0x312 && hotkeys.TryGetValue((int)w, out string? id)) { handled = true; if (id == "recording") ToggleRecording(); else if (id == "panel") Flyout.ShowAtTray(); else Toggle(id); } return 0;
+        if (msg == 0x312 && hotkeys.TryGetValue((int)w, out string? id))
+        {
+            handled = true; string keys = Preferences.Hotkeys.GetValueOrDefault(id, "");
+            // A scene's shortcut is saved under the scene's owner name ("recording" for Record).
+            if (Scene.IsOwner(id)) ToggleScene(Scene.IdOf(id), keys); else if (id == "panel") Flyout.ShowAtTray(); else Toggle(id, keys);
+        }
+        return 0;
     }
     public string Execute(string[] args)
     {
@@ -713,7 +1172,8 @@ public sealed class DesktopApp : Application
                 args = parsed.Value!;
             }
             string command = Arg(args, "--command") ?? "show"; int i = Array.IndexOf(args, "--command"); string? named = i >= 0 && i + 2 < args.Length ? args[i + 2] : null; string? id = Commands.ResolveSwitch(named);
-            string? error = null; bool listScenes = false;
+            string? error = null; bool listScenes = false, turnedOn = false;
+            string? by = fromLink ? "Requested by a link." : null, wasRunning = Coordinator.RunningSceneName; int heldBefore = Coordinator.Journal.Entries.Select(e => e.Switch).Distinct().Count();
             static int? Limit(string[] a)
             {
                 if (Arg(a, "--minutes") is not string duration) return null;
@@ -725,7 +1185,9 @@ public sealed class DesktopApp : Application
                 if (id is null) throw new ArgumentException("Unknown switch identifier.");
                 int minutes = 0; if (Arg(args, "--minutes") is string value && (!int.TryParse(value, out minutes) || minutes < 0 || minutes > Commands.MaxMinutes)) throw new ArgumentException($"Minutes must be 0 through {Commands.MaxMinutes}.");
                 var state = Coordinator.Read(id!); if (!state.Ok) error = state.Error!.Message;
-                else error = Coordinator.Set(id!, command == "toggle" ? !state.Value!.On : command == "on", minutes: minutes, fromLink: fromLink);
+                else { turnedOn = command == "toggle" ? !state.Value!.On : command == "on"; error = Coordinator.Set(id!, turnedOn, minutes: minutes, fromLink: fromLink); }
+                // A change a link made is confirmed on screen: the user did not ask for it by hand.
+                if (error == null && fromLink) Confirm(Confirmations.Switch(id!, turnedOn, null, by));
             }
             else switch (command)
             {
@@ -752,6 +1214,14 @@ public sealed class DesktopApp : Application
                 default: throw new ArgumentException($"Commands: {Commands.Known}.");
             }
             if (fromLink && error != null) Say(NoticeKind.Error, "A poise:// link: " + error);
+            // A scene started or stopped from a script or a link, and a link's restore, are confirmed like any other.
+            if (error == null && command is "scene-start" or "recording-start" or "scene-stop" or "recording-stop" or "restore")
+            {
+                string? running = Coordinator.RunningSceneName;
+                if (running != null && wasRunning == null) Confirm(Confirmations.SceneStarted(running, Coordinator.Journal.Entries.Count(e => Scene.IsOwner(e.Owner)), by));
+                else if (running == null && wasRunning != null) Confirm(Confirmations.SceneStopped(wasRunning, false, by));
+                else if (command == "restore" && fromLink && heldBefore > 0) Confirm(Confirmations.Restored(heldBefore));
+            }
             var journal = Coordinator.Journal; bool record = journal.RunningScene == Scene.RecordId;
             return JsonSerializer.Serialize(new
             {
@@ -825,6 +1295,8 @@ public sealed class DesktopApp : Application
         quitting = true; stopping.Cancel(); timer.Stop(); foreach (nint hook in foregroundHooks) Native.UnhookWinEvent(hook); foregroundHooks.Clear(); SystemEvents.DisplaySettingsChanged -= DisplayChanged; SystemEvents.UserPreferenceChanged -= UserPreferenceChanged; SystemParameters.StaticPropertyChanged -= HighContrastChanged;
         if (hotkeyWindow != null) { foreach (int key in hotkeys.Keys) Native.UnregisterHotKey(hotkeyWindow.Handle, key); hotkeyWindow.Dispose(); }
         foreach (var r in resources) { try { r.Dispose(); } catch (Exception ex) { Log.Write("dispose: " + ex); } }
-        tray?.Dispose(); mutex?.ReleaseMutex(); mutex?.Dispose(); Shutdown(exitCode);
+        try { trayMenu?.Close(); hud?.Close(); } catch (Exception ex) { Log.Write("closing feedback: " + ex); }
+        if (tray != null) { tray.Visible = false; var icon = tray.Icon; tray.Dispose(); icon?.Dispose(); }
+        mutex?.ReleaseMutex(); mutex?.Dispose(); Shutdown(exitCode);
     }
 }

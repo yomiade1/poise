@@ -35,6 +35,9 @@ public partial class SettingsWindow : Window
         view.Moved += AfterMove;
         view.KeptChanged += () => Dispatcher.BeginInvoke(() => { if (IsActive) (RunningBox.IsEnabled ? RunningBox : (UIElement)Nav).Focus(); }, System.Windows.Threading.DispatcherPriority.Input);
         RunningBox.DropDownOpened += (_, _) => view.RefreshRunningApps();
+        // A new scene is named first; after a scene is deleted or reset, focus goes back to the list of scenes.
+        view.SceneAdded += () => Dispatcher.BeginInvoke(() => { if (IsActive) { SceneNameBox.Focus(); SceneNameBox.SelectAll(); } }, System.Windows.Threading.DispatcherPriority.Input);
+        view.SceneDeleted += () => Dispatcher.BeginInvoke(() => { if (IsActive) SceneTabList.Focus(); }, System.Windows.Threading.DispatcherPriority.Input);
         app.Updated += view.Tick;
         Closed += (_, _) => { app.Updated -= view.Tick; view.StopListening(); };
         Reflow();

@@ -87,6 +87,21 @@ internal static class Native
         }
         finally { CloseHandle(process); }
     }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(nint process, uint flags, StringBuilder path, ref uint size);
+    // The full path of a process's program, or null when Windows will not say. Works for programs that run as
+    // administrator, which Process.MainModule does not.
+    internal static string? ProcessPath(uint pid)
+    {
+        nint process = OpenProcess(0x1000, false, pid); if (process == 0) return null;
+        try { var path = new StringBuilder(1024); uint size = (uint)path.Capacity; return QueryFullProcessImageName(process, 0, path, ref size) ? path.ToString() : null; }
+        finally { CloseHandle(process); }
+    }
+    [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32.dll")] internal static extern bool DestroyIcon(nint icon);
+    [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int index, uint dpi);
+    [DllImport("user32.dll")] static extern uint GetDpiForSystem();
+    // The size of a small icon (what the notification area shows) at the primary display's scale.
+    internal static int SmallIconSize() { try { int size = GetSystemMetricsForDpi(49, GetDpiForSystem()); return size > 0 ? size : 16; } catch (EntryPointNotFoundException) { return 16; } }
     [StructLayout(LayoutKind.Sequential)] internal struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] internal struct Message { public nint Hwnd; public uint Id; public nint WParam, LParam; public uint Time; public Point Point; public uint Private; }
     [StructLayout(LayoutKind.Sequential)] internal struct Rect { public int Left, Top, Right, Bottom; }

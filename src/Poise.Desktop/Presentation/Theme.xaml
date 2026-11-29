@@ -110,13 +110,14 @@
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
       <Border Width="48" Height="44" Background="Transparent">
         <Border x:Name="track" Width="40" Height="22" CornerRadius="11" BorderThickness="1.5" BorderBrush="{DynamicResource Ctl}" Background="Transparent">
-          <Ellipse x:Name="knob" Width="13" Height="13" Fill="{DynamicResource Ctl}" HorizontalAlignment="Left" Margin="3,0"/>
+          <!-- The knob slides (p:Knob moves it, with Windows' animation setting deciding whether it glides or jumps). -->
+          <Ellipse x:Name="knob" Width="13" Height="13" Fill="{DynamicResource Ctl}" HorizontalAlignment="Left" Margin="3,0" p:Knob.Travel="18" p:Knob.On="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}"/>
         </Border>
       </Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsChecked" Value="True">
           <Setter TargetName="track" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="track" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-          <Setter TargetName="knob" Property="Fill" Value="{DynamicResource OnAccent}"/><Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
+          <Setter TargetName="knob" Property="Fill" Value="{DynamicResource OnAccent}"/>
         </Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="track" Property="Opacity" Value="0.45"/></Trigger>
       </ControlTemplate.Triggers>
@@ -320,9 +321,11 @@
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
       <Border x:Name="item" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" CornerRadius="6" Padding="{TemplateBinding Padding}">
         <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <p:Icon x:Name="check" Text="&#xE73E;" FontSize="12" Visibility="Collapsed" Foreground="{DynamicResource Text}"/>
           <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="False"/>
+          <!-- A note at the right edge: how long a scene has run, how many changes there are to restore. -->
+          <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" FontSize="12" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="20,0,0,0"/>
         </Grid>
       </Border>
       <ControlTemplate.Triggers>

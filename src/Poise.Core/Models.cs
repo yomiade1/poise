@@ -176,6 +176,9 @@ public sealed class Preferences
     // Every other scene: Present and Focus, which are built in, and the ones the user made. Earlier versions
     // ignore this member. A file without it gets the two built-in scenes as they come.
     public List<Scene> Scenes { get; set; } = [Scene.Default("present"), Scene.Default("focus")];
+    // The name each kept app was added under ("obs64" is "OBS Studio"), so the list reads the same when the app
+    // is not running. KeptApps still holds the process names, which is what Hide Other Apps goes by.
+    public Dictionary<string, string> AppNames { get; set; } = [];
     // The scene the flyout's picker is on: what Start, the tray menu and Alt-click on the tray icon start.
     public string CurrentScene { get; set; } = Scene.RecordId;
     // On-screen confirmation when a shortcut, timer, link or scene changes something while the flyout is closed.
@@ -297,7 +300,8 @@ public sealed class Preferences
         Layout ??= d.Layout; Theme ??= d.Theme; Recording ??= d.Recording; Order ??= d.Order; Shelves ??= d.Shelves; Uses ??= d.Uses; Minutes ??= d.Minutes;
         Hotkeys ??= d.Hotkeys; KeptApps ??= d.KeptApps; Look ??= d.Look; Color ??= d.Color; Color2 ??= d.Color2; Picture ??= d.Picture; SpotlightShape ??= d.SpotlightShape; RecordingResolution ??= d.RecordingResolution;
         Recording.RemoveAll(string.IsNullOrEmpty); Order.RemoveAll(string.IsNullOrEmpty); KeptApps.RemoveAll(string.IsNullOrEmpty);
-        Scenes ??= d.Scenes; BackdropDisplay ??= d.BackdropDisplay; BackdropDisplayName ??= ""; SpotlightDisplay ??= d.SpotlightDisplay; SpotlightDisplayName ??= "";
+        Scenes ??= d.Scenes; AppNames ??= []; foreach (string key in AppNames.Where(n => string.IsNullOrWhiteSpace(n.Value)).Select(n => n.Key).ToArray()) AppNames.Remove(key);
+        BackdropDisplay ??= d.BackdropDisplay; BackdropDisplayName ??= ""; SpotlightDisplay ??= d.SpotlightDisplay; SpotlightDisplayName ??= "";
         RenameIdentifiers();
         NormalizeScenes();
         if (CurrentScene is null || AllScenes().All(s => s.Id != CurrentScene)) CurrentScene = Scene.RecordId;

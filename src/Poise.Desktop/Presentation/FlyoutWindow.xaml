@@ -122,23 +122,29 @@
             </DataTemplate></p:Repeater.ItemTemplate>
           </p:Repeater>
 
-          <!-- Recording Mode. A later release adds a scene picker as the first row of this card. -->
+          <!-- Scenes: pick one, start or stop it, and read what it turns on. -->
           <Border Style="{StaticResource Card}" Margin="0,0,0,14">
-            <Grid>
-              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
-                <TextBlock Text="{Binding RecordTitle}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
-                <TextBlock Style="{StaticResource Caption}" Text="{Binding RecordSummary}" Margin="0,2,0,0"/>
-              </StackPanel>
-              <Button Grid.Column="1" Style="{StaticResource IconButton}" Width="36" Command="{Binding RecordOptions}" Foreground="{DynamicResource Muted}" AutomationProperties.Name="Recording Mode options" ToolTip="Recording Mode options"><p:Icon Text="&#xE76C;" FontSize="12"/></Button>
-              <Button x:Name="RecordButton" Grid.Column="2" Command="{Binding Record}" Content="{Binding RecordButton}" AutomationProperties.Name="{Binding RecordName}" VerticalAlignment="Center">
-                <Button.Style><Style TargetType="Button" BasedOn="{StaticResource Primary}">
-                  <Style.Triggers><DataTrigger Binding="{Binding RecordBusy}" Value="True">
-                    <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="BorderBrush" Value="{DynamicResource Ctl}"/>
-                  </DataTrigger></Style.Triggers>
-                </Style></Button.Style>
-              </Button>
-            </Grid>
+            <StackPanel>
+              <ListBox x:Name="ScenePicker" Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" Margin="0,0,0,12" ItemsSource="{Binding SceneTabs}" SelectedItem="{Binding PickedScene, Mode=TwoWay}" IsEnabled="{Binding CanPickScene}" AutomationProperties.Name="Choose a scene">
+                <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="{Binding SceneColumns}"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+                <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/></DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
+                  <TextBlock Text="{Binding RecordTitle}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
+                  <TextBlock Style="{StaticResource Caption}" Text="{Binding RecordSummary}" Margin="0,2,0,0"/>
+                </StackPanel>
+                <Button Grid.Column="1" Style="{StaticResource IconButton}" Width="36" Command="{Binding RecordOptions}" Foreground="{DynamicResource Muted}" AutomationProperties.Name="{Binding SceneOptionsName}" ToolTip="{Binding SceneOptionsName}"><p:Icon Text="&#xE76C;" FontSize="12"/></Button>
+                <Button x:Name="RecordButton" Grid.Column="2" Command="{Binding Record}" Content="{Binding RecordButton}" AutomationProperties.Name="{Binding RecordName}" VerticalAlignment="Center">
+                  <Button.Style><Style TargetType="Button" BasedOn="{StaticResource Primary}">
+                    <Style.Triggers><DataTrigger Binding="{Binding RecordBusy}" Value="True">
+                      <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="BorderBrush" Value="{DynamicResource Ctl}"/>
+                    </DataTrigger></Style.Triggers>
+                  </Style></Button.Style>
+                </Button>
+              </Grid>
+            </StackPanel>
           </Border>
 
           <p:Repeater ItemsSource="{Binding Groups}">
@@ -222,6 +228,15 @@
             </StackPanel>
           </Border>
 
+          <!-- What Windows itself said about a switch that cannot be used. The caption above is the plain sentence. -->
+          <Border Style="{StaticResource Card}" Margin="0,0,0,14" Visibility="{Binding ReasonDetail, Converter={StaticResource Vis}}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource CardTitle}" Text="Details" AutomationProperties.HeadingLevel="Level2"/>
+              <TextBlock Style="{StaticResource Caption}" Text="What Windows reported. It is also in the log." Margin="0,2,0,6"/>
+              <TextBlock x:Name="ReasonDetailText" Style="{StaticResource Mono}" FontSize="12" Foreground="{DynamicResource Muted}" Text="{Binding ReasonDetail}"/>
+            </StackPanel>
+          </Border>
+
           <Button Style="{StaticResource Primary}" Content="Start screen saver" HorizontalAlignment="Left" Margin="0,0,0,14" Command="{Binding Row.Act}" Visibility="{Binding IsAction, Converter={StaticResource Vis}}"/>
 
           <!-- Backdrop -->
@@ -254,6 +269,8 @@
               </DockPanel>
               <TextBlock Style="{StaticResource Caption}" Text="Blur of the picture or wallpaper" Margin="0,10,0,0"/>
               <Slider Minimum="0" Maximum="50" LargeChange="5" SmallChange="1" Value="{Binding Blur, Mode=TwoWay}" AutomationProperties.Name="Blur of the picture or wallpaper"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="Show on" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
+              <ComboBox x:Name="BackdropDisplays" ItemsSource="{Binding DisplayChoices}" SelectedItem="{Binding DisplayChoice, Mode=TwoWay}" AutomationProperties.Name="{Binding DisplaysName}"/>
             </StackPanel>
           </Border>
 
@@ -266,6 +283,8 @@
               <Slider Minimum="50" Maximum="500" LargeChange="25" SmallChange="5" Value="{Binding Size, Mode=TwoWay}" AutomationProperties.Name="Spotlight size"/>
               <TextBlock Style="{StaticResource CardTitle}" Text="How much the rest is dimmed" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2"/>
               <Slider Minimum="0.1" Maximum="0.95" LargeChange="0.1" SmallChange="0.05" Value="{Binding Dim, Mode=TwoWay}" AutomationProperties.Name="How much the rest of the screen is dimmed"/>
+              <TextBlock Style="{StaticResource CardTitle}" Text="Show on" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
+              <ComboBox x:Name="SpotlightDisplays" ItemsSource="{Binding DisplayChoices}" SelectedItem="{Binding DisplayChoice, Mode=TwoWay}" AutomationProperties.Name="{Binding DisplaysName}"/>
             </StackPanel>
           </Border>
 
@@ -300,8 +319,13 @@
             </StackPanel>
           </Border>
 
-          <Border Style="{StaticResource Card}" Padding="12,4" Visibility="{Binding IsSwitch, Converter={StaticResource Vis}}">
-            <CheckBox Content="Turn on with Recording Mode" IsChecked="{Binding InRecording, Mode=TwoWay}"/>
+          <Border Style="{StaticResource Card}" Padding="12,8" Visibility="{Binding IsSwitch, Converter={StaticResource Vis}}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource CardTitle}" Text="Include in scenes" Margin="0,4,0,0" AutomationProperties.HeadingLevel="Level2"/>
+              <p:Repeater x:Name="SceneList" ItemsSource="{Binding Memberships}">
+                <p:Repeater.ItemTemplate><DataTemplate><CheckBox Content="{Binding Name}" IsChecked="{Binding Included, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}"/></DataTemplate></p:Repeater.ItemTemplate>
+              </p:Repeater>
+            </StackPanel>
           </Border>
         </StackPanel>
       </ScrollViewer>

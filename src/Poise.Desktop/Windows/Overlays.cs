@@ -8,9 +8,26 @@ using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace Poise.Windows;
-internal sealed class OverlayAdapter(string id, Preferences preferences, Func<nint> foreground) : Adapter(id), IDisposable
+internal sealed class OverlayAdapter(string id, Preferences preferences, Func<nint> foreground) : Adapter(id), IDisposable, IChangeNote
 {
     readonly List<OverlayWindow> windows = [];
+    // Which displays this overlay covers is the user's choice (all, the primary one, the one with the pointer,
+    // or one they picked). The choice is made again each time the overlay is put up, so a display that has
+    // been unplugged is never waited for: the primary display is used, and the user is told once.
+    public string? Note { get; private set; }
+    IReadOnlyList<DisplayInfo> Chosen(out bool fellBack)
+    {
+        Native.GetCursorPos(out var at); bool backdrop = Id == "backdrop";
+        return Displays.Choose(backdrop ? preferences.BackdropDisplay : preferences.SpotlightDisplay, backdrop ? preferences.BackdropDisplayName : preferences.SpotlightDisplayName, Screens.All(), at.X, at.Y, out fellBack);
+    }
+    public override Result<Change> Prepare(bool on)
+    {
+        Note = null;
+        if (on && (Id == "backdrop" ? preferences.BackdropDisplay : preferences.SpotlightDisplay) == "Chosen") { Chosen(out bool fellBack); if (fellBack) Note = $"The display chosen for {(Id == "backdrop" ? "the backdrop" : "the spotlight")} is not connected, so the primary display is used."; }
+        return base.Prepare(on);
+    }
+    // For the smoke walk: the device names of the displays covered now.
+    internal IReadOnlyList<string> Covered { get; private set; } = [];
     DispatcherTimer? timer;
     protected override Snapshot Observe() => new("owned-overlay-" + Id, windows.Count > 0 ? "1" : "0", windows.Count > 0);
     public void Refresh() { if (windows.Count > 0) Apply(new("owned-overlay-" + Id, "1", true)); }
@@ -25,9 +42,10 @@ internal sealed class OverlayAdapter(string id, Preferences preferences, Func<ni
         Dispose(); if (!target.On) return;
         try
         {
-            foreach (var screen in Forms.Screen.AllScreens)
+            var displays = Chosen(out _); Covered = [.. displays.Select(d => d.Name)];
+            foreach (var display in displays)
             {
-                var w = new OverlayWindow(Id == "spotlight", preferences, screen.Bounds);
+                var w = new OverlayWindow(Id == "spotlight", preferences, new System.Drawing.Rectangle(display.Bounds.Left, display.Bounds.Top, display.Bounds.Width, display.Bounds.Height));
                 windows.Add(w); w.Show(); w.Position(foreground());
             }
             // Full-screen layered windows are expensive to repaint, so redraw only when something visible changed:
@@ -50,7 +68,7 @@ internal sealed class OverlayAdapter(string id, Preferences preferences, Func<ni
         }
         catch { Dispose(); throw; }
     }
-    public void Dispose() { timer?.Stop(); timer = null; foreach (var w in windows) w.Close(); windows.Clear(); }
+    public void Dispose() { timer?.Stop(); timer = null; foreach (var w in windows) w.Close(); windows.Clear(); Covered = []; }
 }
 internal sealed class OverlayWindow : Window
 {

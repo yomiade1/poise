@@ -20,15 +20,24 @@ internal abstract class Adapter(string id) : ISwitchAdapter
     public Result<Snapshot> Write(Snapshot target) => Guard(() => { Apply(target); return Reread(target); });
     // Reads back the target that was just written. Adapters that address a recorded target override this.
     protected virtual Snapshot Reread(Snapshot target) => Observe();
-    protected static Result<T> Guard<T>(Func<T> call)
+    protected Result<T> Guard<T>(Func<T> call)
     {
         try { return Result<T>.Success(call()); }
         catch (UnauthorizedAccessException ex) { return Result<T>.Fail(FailureKind.Permission, ex.Message); }
         // InvalidCastException is how a COM object reports that it lacks an interface (some audio drivers).
         // Unhandled exceptions now end the app, so a failed native read must stay a failed read.
         catch (Exception ex) when (ex is Win32Exception or COMException or InvalidCastException or InvalidOperationException or IOException or ArgumentException or NotSupportedException or JsonException)
-        { return Result<T>.Fail(FailureKind.Native, ex.Message); }
+        {
+            // What Windows said is for Details and the log. What the user reads is a sentence about this switch.
+            int? code = ex switch { Win32Exception w => unchecked((int)(0x80070000u | (uint)(w.NativeErrorCode & 0xFFFF))), COMException c => c.HResult, InvalidCastException => unchecked((int)0x80004002), _ => null };
+            var (message, detail) = SystemErrors.Plain(Id, code, ex.Message);
+            if (detail != null) Remember(Id, detail);
+            return Result<T>.Fail(FailureKind.Native, message, detail);
+        }
     }
+    // Each distinct failure is logged once, not once a second while the flyout is open.
+    static readonly HashSet<string> logged = [];
+    static void Remember(string id, string detail) { bool first; lock (logged) first = logged.Add(id + "|" + detail); if (first) Log.Write($"{id}: {detail}"); }
 }
 // One-time commands Windows runs at the user's next sign-in, then forgets.
 internal static class RunOnce

@@ -15,7 +15,7 @@ internal sealed class KeyboardLockAdapter : Adapter, IDisposable
     readonly Native.HookProc callback;
     int escapeCount;
     bool escapeDown;
-    Window? hud;
+    KeyboardLockWindow? hud;
     readonly Dispatcher dispatcher;
     public event Action? Unlocked;
     public KeyboardLockAdapter(Dispatcher dispatcher) : base("keyboardLock") { this.dispatcher = dispatcher; callback = OnKey; }
@@ -27,7 +27,7 @@ internal sealed class KeyboardLockAdapter : Adapter, IDisposable
         Start();
         hud = new KeyboardLockWindow(Release);
         hud.Closed += (_, _) => { if (hook != 0) Release(); };
-        hud.Show();
+        hud.Place();
     }
     void Start()
     {
@@ -52,16 +52,24 @@ internal sealed class KeyboardLockAdapter : Adapter, IDisposable
     nint OnKey(int code, nint wparam, nint lparam)
     {
         if (code < 0) return Native.CallNextHookEx(hook, code, wparam, lparam);
-        int key = Marshal.ReadInt32(lparam);
-        bool down = wparam == 0x100 || wparam == 0x104;
+        Pressed(Marshal.ReadInt32(lparam), wparam == 0x100 || wparam == 0x104);
+        return 1;
+    }
+    // One key going down or up while locked. Five presses of Esc in a row unlock; any other key starts the
+    // count again. The window is told on the UI thread, which may be busy: the count never waits for it.
+    internal void Pressed(int key, bool down)
+    {
+        int before = escapeCount;
         if (key == 27)
         {
-            if (down && !escapeDown) { escapeCount++; if (escapeCount >= 5) dispatcher.BeginInvoke(Release); }
+            if (down && !escapeDown) { escapeCount++; if (escapeCount >= Confirmations.EscPresses) dispatcher.BeginInvoke(Release); }
             escapeDown = down;
         }
         else if (down) escapeCount = 0;
-        return 1;
+        if (escapeCount != before) { int now = escapeCount; dispatcher.BeginInvoke(() => hud?.ShowProgress(now)); }
     }
+    // For the smoke walk.
+    internal KeyboardLockWindow? Window => hud;
     void Release() { Dispose(); Unlocked?.Invoke(); }
     public void Dispose()
     {

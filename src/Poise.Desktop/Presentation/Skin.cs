@@ -74,6 +74,32 @@ public sealed class Icon : TextBlock
     protected override AutomationPeer? OnCreateAutomationPeer() => null;
 }
 
+// The knob of a toggle switch. It slides to the other side when the switch changes, unless Windows' "animation
+// effects" setting is off or nobody is watching (an unattended run), in which case it is simply there.
+public static class Knob
+{
+    public static readonly DependencyProperty TravelProperty = DependencyProperty.RegisterAttached("Travel", typeof(double), typeof(Knob), new PropertyMetadata(0.0));
+    public static double GetTravel(DependencyObject o) => (double)o.GetValue(TravelProperty);
+    public static void SetTravel(DependencyObject o, double value) => o.SetValue(TravelProperty, value);
+    public static readonly DependencyProperty OnProperty = DependencyProperty.RegisterAttached("On", typeof(bool?), typeof(Knob), new PropertyMetadata(false, (o, e) => { if (o is FrameworkElement knob) Move(knob, e.NewValue as bool? == true, knob.IsLoaded && Motion); }));
+    public static bool? GetOn(DependencyObject o) => (bool?)o.GetValue(OnProperty);
+    public static void SetOn(DependencyObject o, bool? value) => o.SetValue(OnProperty, value);
+    static bool Motion => SystemParameters.ClientAreaAnimation && Application.Current is not DesktopApp { Unattended: true };
+    // Where the knob is now, in units from its off position. For the smoke walk.
+    internal static double Offset(FrameworkElement knob) => knob.RenderTransform is TranslateTransform t ? t.X : 0;
+    internal static void Move(FrameworkElement knob, bool on, bool animate, double milliseconds = 130)
+    {
+        if (knob.RenderTransform is not TranslateTransform slide || slide.IsFrozen) knob.RenderTransform = slide = new TranslateTransform();
+        double to = on ? GetTravel(knob) : 0;
+        if (!animate) { slide.BeginAnimation(TranslateTransform.XProperty, null); slide.X = to; return; }
+        // From where the knob is now (it may be part-way through an earlier glide) to where it belongs. The
+        // value underneath is set first, so that is where it rests when the glide ends or is cut short.
+        double from = slide.X;
+        var glide = new System.Windows.Media.Animation.DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }, FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop };
+        slide.BeginAnimation(TranslateTransform.XProperty, null); slide.X = to; slide.BeginAnimation(TranslateTransform.XProperty, glide);
+    }
+}
+
 // An items control that is only a way of repeating a template. A plain ItemsControl tells UI Automation that
 // each item is a "data item" named after its class; this one says nothing, so a screen reader meets the
 // buttons and switches inside directly, under the headings that group them.

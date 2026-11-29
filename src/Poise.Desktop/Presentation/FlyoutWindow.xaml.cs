@@ -156,6 +156,38 @@ public partial class FlyoutWindow : Window
         return (button is { Focusable: true, IsTabStop: true, IsEnabled: true, IsVisible: true }, AutomationProperties.GetHelpText(button), button.ToolTip as string ?? "");
     }
     internal (string Title, string Button, string Summary) RecordCard => (view.RecordTitle, RecordButton.Content as string ?? "", view.RecordSummary);
+    // The scene picker as it is on screen: its segments, which one is selected, and whether it can be changed.
+    internal string[] SceneTabs => [.. ScenePicker.Items.Cast<SceneTab>().Select(t => t.Name)];
+    internal string PickedScene => (ScenePicker.SelectedItem as SceneTab)?.Name ?? "";
+    internal bool CanPickScene => ScenePicker.IsEnabled;
+    internal List<string> SceneOverflow { get { UpdateLayout(); return Inspect.Overflow(ScenePicker); } }
+    internal int SceneRows { get { UpdateLayout(); return Inspect.Visuals(ScenePicker).OfType<ListBoxItem>().Select(i => Math.Round(i.TransformToAncestor(ScenePicker).Transform(new Point(0, 0)).Y)).Distinct().Count(); } }
+    // Chooses a scene the way assistive technology does, through the segment's selection pattern.
+    internal bool PickScene(string name)
+    {
+        UpdateLayout();
+        if (ScenePicker.Items.Cast<SceneTab>().FirstOrDefault(t => t.Name == name) is not { } tab || ScenePicker.ItemContainerGenerator.ContainerFromItem(tab) is not ListBoxItem item || !ScenePicker.IsEnabled) return false;
+        if (UIElementAutomationPeer.CreatePeerForElement(ScenePicker) is not ListBoxAutomationPeer list) return false;
+        var peer = list.GetChildren()?.OfType<ItemAutomationPeer>().FirstOrDefault(p => p.Item == tab);
+        if (peer?.GetPattern(PatternInterface.SelectionItem) is not System.Windows.Automation.Provider.ISelectionItemProvider select) return false;
+        select.Select(); return true;
+    }
+    // "Include in scenes" on an options page: each scene's check box, and pressing one through its toggle pattern.
+    internal (string Scene, bool On)[] SceneBoxes { get { UpdateLayout(); return [.. Inspect.Visuals(SceneList).OfType<CheckBox>().Select(c => (c.Content as string ?? "", c.IsChecked == true))]; } }
+    internal bool PressSceneBox(string scene)
+    {
+        UpdateLayout();
+        if (Inspect.Visuals(SceneList).OfType<CheckBox>().FirstOrDefault(c => c.Content as string == scene) is not { } box || new CheckBoxAutomationPeer(box).GetPattern(PatternInterface.Toggle) is not System.Windows.Automation.Provider.IToggleProvider press) return false;
+        press.Toggle(); return true;
+    }
+    // "Show on" on the backdrop and spotlight pages.
+    internal string[] DisplayChoices => view.Detail is { HasDisplays: true } d ? [.. d.DisplayChoices.Select(c => c.Name)] : [];
+    internal string DisplayChoice => view.Detail?.DisplayChoice?.Name ?? "";
+    internal bool ChooseDisplay(string name) { if (view.Detail?.DisplayChoices.FirstOrDefault(c => c.Name == name) is not { } choice) return false; view.Detail.DisplayChoice = choice; return true; }
+    internal ComboBox DisplayCombo => view.Detail?.IsSpotlight == true ? SpotlightDisplays : BackdropDisplays;
+    internal string ReasonDetail => view.IsDetail && ReasonDetailText.IsVisible ? ReasonDetailText.Text : "";
+    // The knob of a row's toggle, for checking that it is on the side it should be.
+    internal FrameworkElement? KnobOf(string id) { UpdateLayout(); return Part<CheckBox>(id) is { } toggle ? toggle.Template.FindName("knob", toggle) as FrameworkElement : null; }
     internal double ContentOpacity => Root.Opacity;
     // Presses a row's toggle the way assistive technology does, through its UI Automation toggle pattern.
     internal bool PressToggle(string id)

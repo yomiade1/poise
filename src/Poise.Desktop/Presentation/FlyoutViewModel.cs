@@ -71,7 +71,7 @@ public sealed class SwitchRow : Observable
         bool isOn = state.Value?.On == true;
         if (isOn != on) { on = isOn; Raise(nameof(IsOn)); }
         CanToggle = state.Ok; Reason = state.Error?.Message ?? "";
-        Caption = SwitchCaption.Describe(state, pending, now, compact ? "" : Look.Hint);
+        Caption = SwitchCaption.Describe(state, pending, now, compact ? "" : Look.Hint, pending == null ? null : app.Preferences.SceneName(pending.Owner));
         Tile = pending?.Error != null ? "Warn" : isOn ? "On" : "Off";
     }
 }
@@ -118,6 +118,27 @@ public sealed class Attention : Observable
     bool confirming;
     public bool Confirming { get => confirming; set => Set(ref confirming, value); }
 }
+// One scene in a picker. Its text for screen readers is the scene's name followed by "scene".
+public sealed class SceneTab(Scene scene)
+{
+    public string Id => scene.Id;
+    public string Name => scene.Name;
+    public override string ToString() => scene.Name + " scene";
+    // What the pickers are rebuilt on: which scenes there are, in order, and what they are called.
+    public static string Shape(Preferences p) => string.Join("|", p.AllScenes().Select(s => s.Id + ":" + s.Name));
+}
+// One scene on a switch's options page: whether that scene turns the switch on.
+public sealed class SceneMembership(DesktopApp app, Scene scene, string id) : Observable
+{
+    public string Name => scene.Name;
+    public string Label => $"Turn on with the {scene.Name} scene";
+    public void Changed() => Raise(nameof(Included));
+    public bool Included
+    {
+        get => scene.Switches.Contains(id);
+        set { if (value == Included) return; if (value) scene.Switches.Add(id); else scene.Switches.RemoveAll(x => x == id); app.SavePreferences(); Raise(); app.Refresh(); }
+    }
+}
 public sealed class Swatch(string hex, string name, Action<string> pick) : Observable
 {
     public string Hex { get; } = hex;
@@ -157,6 +178,7 @@ public sealed class DetailViewModel : Observable
         Swatches = [.. SwatchColors.Select(c => new Swatch(c.Hex, c.Name, PickColor))];
         untilText = DateTime.Now.AddHours(1).ToString("HH:mm");
         color1 = P.Color; color2 = P.Color2;
+        RefreshDisplays();
         Refresh(DateTimeOffset.UtcNow);
     }
     public SwitchRow Row { get; }
@@ -182,6 +204,8 @@ public sealed class DetailViewModel : Observable
     public string Reason { get => reason; private set { if (Set(ref reason, value)) { Raise(nameof(HasSettingsLink)); Raise(nameof(HasTimer)); } } }
     public bool HasSettingsLink => Row.Look.Settings != null && (IsManaged || reason.Length > 0);
     public string SettingsLinkText => "Open Windows Settings";
+    string reasonDetail = "";
+    public string ReasonDetail { get => reasonDetail; private set => Set(ref reasonDetail, value); }
     public ICommand OpenSettings { get; }
 
     // --- Turn off automatically: one control ---
@@ -215,10 +239,45 @@ public sealed class DetailViewModel : Observable
     public bool ShelfShown { get => Row.OnShelfShown; set { if (value) app.SetShelf(Row.Id, "Shown"); } }
     public bool ShelfMore { get => Row.OnShelfMore; set { if (value) app.SetShelf(Row.Id, "Under Show all"); } }
     public bool ShelfHidden { get => Row.OnShelfHidden; set { if (value) app.SetShelf(Row.Id, "Hidden"); } }
-    public bool InRecording
+    // One line per scene. Rebuilt when scenes are added, removed or renamed while the page is open.
+    public ObservableCollection<SceneMembership> Memberships { get; } = [];
+    string sceneShape = "";
+    void RefreshMemberships()
     {
-        get => P.Recording.Contains(Row.Id);
-        set { if (value == InRecording) return; if (value) P.Recording.Add(Row.Id); else P.Recording.RemoveAll(x => x == Row.Id); app.SavePreferences(); Raise(); app.Refresh(); }
+        string shape = SceneTab.Shape(P);
+        if (shape != sceneShape) { sceneShape = shape; Memberships.Clear(); foreach (var scene in P.AllScenes()) Memberships.Add(new SceneMembership(app, scene, Row.Id)); }
+        else foreach (var m in Memberships) m.Changed();
+    }
+
+    // --- Which displays the backdrop or the spotlight covers ---
+    public bool HasDisplays => IsBackdrop || IsSpotlight;
+    public string DisplaysName => IsBackdrop ? "Displays the backdrop covers" : "Displays the spotlight covers";
+    IReadOnlyList<Choice<string>> displayChoices = [];
+    public IReadOnlyList<Choice<string>> DisplayChoices { get => displayChoices; private set { displayChoices = value; Raise(); } }
+    string DisplayTarget { get => IsBackdrop ? P.BackdropDisplay : P.SpotlightDisplay; set { if (IsBackdrop) P.BackdropDisplay = value; else P.SpotlightDisplay = value; } }
+    string DisplayNamed { get => IsBackdrop ? P.BackdropDisplayName : P.SpotlightDisplayName; set { if (IsBackdrop) P.BackdropDisplayName = value; else P.SpotlightDisplayName = value; } }
+    string DisplayKey => DisplayTarget == "Chosen" ? "Chosen:" + DisplayNamed : DisplayTarget;
+    public Choice<string>? DisplayChoice
+    {
+        get => displayChoices.FirstOrDefault(c => string.Equals(c.Value, DisplayKey, StringComparison.OrdinalIgnoreCase));
+        set
+        {
+            if (value is null || string.Equals(value.Value, DisplayKey, StringComparison.OrdinalIgnoreCase)) return;
+            if (value.Value.StartsWith("Chosen:")) { DisplayTarget = "Chosen"; DisplayNamed = value.Value["Chosen:".Length..]; } else DisplayTarget = value.Value;
+            app.SavePreferences(); app.RefreshOverlays(); RefreshDisplays(); app.Say(NoticeKind.Info, $"{Row.Name}: {value.Name.ToLowerInvariant()}.");
+        }
+    }
+    // All, primary, pointer, then each display that is connected. A chosen display that is not connected
+    // stays in the list, saying what is used instead, so the setting is not silently lost.
+    public void RefreshDisplays()
+    {
+        if (!HasDisplays) return;
+        var all = Screens.All();
+        var list = new List<Choice<string>> { new("All", "All displays"), new("Primary", "The primary display"), new("Pointer", "The display the pointer is on") };
+        if (all.Count > 1) list.AddRange(all.Select(d => new Choice<string>("Chosen:" + d.Name, Displays.Label(d, all))));
+        if (DisplayTarget == "Chosen" && !list.Any(c => string.Equals(c.Value, DisplayKey, StringComparison.OrdinalIgnoreCase))) list.Add(new(DisplayKey, "A display that is not connected (the primary display is used)"));
+        if (!list.Select(c => c.Value + c.Name).SequenceEqual(displayChoices.Select(c => c.Value + c.Name))) DisplayChoices = list;
+        Raise(nameof(DisplayChoice));
     }
 
     // --- Backdrop ---
@@ -310,7 +369,9 @@ public sealed class DetailViewModel : Observable
         TimerHint = pending?.Deadline is DateTimeOffset end ? $"On until {end.ToLocalTime():t}, {SwitchCaption.Span(end - now)} from now. Your setting is put back then."
             : usual > 0 ? $"Turns off {SwitchCaption.Span(TimeSpan.FromMinutes(usual))} after you switch it on, and puts your setting back."
             : "Stays on until you turn it off or choose Restore.";
-        Raise(nameof(Preset)); Raise(nameof(InRecording)); Raise(nameof(ShelfShown)); Raise(nameof(ShelfMore)); Raise(nameof(ShelfHidden));
+        Raise(nameof(Preset)); RefreshMemberships(); Raise(nameof(ShelfShown)); Raise(nameof(ShelfMore)); Raise(nameof(ShelfHidden));
+        // What Windows itself said about a switch that cannot be read, with its code. Never the caption.
+        ReasonDetail = IsAction ? "" : app.State(id).Error?.Detail ?? "";
         if (IsBackdrop) { foreach (var s in Swatches) s.Selected = string.Equals(s.Hex, P.Color, StringComparison.OrdinalIgnoreCase); CheckPicture(); }
     }
 }
@@ -326,10 +387,10 @@ public sealed class FlyoutViewModel : Observable
         foreach (var d in Catalog.All) rows[d.Id] = new SwitchRow(app, d, ShowDetail);
         foreach (string group in SwitchLook.Groups) Groups.Add(new SwitchGroup(group));
         Managed = [.. SwitchLook.All.Where(l => l.Kind == SwitchKind.Managed).Select(l => new ManagedShortcut(app, Catalog.Get(l.Id), app.Coordinator.Read(l.Id).Error?.Message ?? ""))];
-        Record = new Command(app.ToggleRecording);
-        RecordOptions = new Command(() => app.OpenSettings("Recording Mode"));
+        Record = new Command(() => app.ToggleScene());
+        RecordOptions = new Command(() => app.OpenSettings("Scenes", (app.Coordinator.RunningScene ?? P.SelectedScene()).Id));
         OpenSettings = new Command(() => app.OpenSettings());
-        Restore = new Command(() => app.Report(app.Coordinator.RestoreAll(), "Everything restored."));
+        Restore = new Command(() => app.RestoreEverything());
         Dismiss = new Command(app.DismissNotice);
         More = new Command(ToggleAll);
         Back = new Command(ShowHome);
@@ -399,15 +460,47 @@ public sealed class FlyoutViewModel : Observable
     public bool HasMore { get => hasMore; private set => Set(ref hasMore, value); }
     public string MoreText { get => moreText; private set => Set(ref moreText, value); }
 
-    // --- Header, Recording Mode card, footer ---
-    string status = "All clear", recordTitle = "Recording Mode", recordSummary = "", recordButton = "Start", message = "", restoreLabel = "Restore";
+    // --- The scene picker ---
+    // One scene is picked: Start starts it, and so do the tray menu and Alt-click on the tray icon. While a
+    // scene runs or counts down the picker shows that one and cannot be changed.
+    public ObservableCollection<SceneTab> SceneTabs { get; } = [];
+    string tabShape = ""; SceneTab? picked; bool canPick = true; int sceneColumns = 3;
+    public SceneTab? PickedScene
+    {
+        get => picked;
+        set
+        {
+            // A list that is being refilled reports "nothing selected" on the way; that is not a choice.
+            if (value == null || value == picked || !canPick) { Raise(); return; }
+            picked = value; P.CurrentScene = value.Id; app.SavePreferences(); Raise(); Refresh();
+        }
+    }
+    public bool CanPickScene { get => canPick; private set => Set(ref canPick, value); }
+    // Up to four scenes share one row. More than that, or long names, wrap onto further rows.
+    public int SceneColumns { get => sceneColumns; private set => Set(ref sceneColumns, value); }
+    void RefreshScenes(string showing)
+    {
+        string shape = SceneTab.Shape(P);
+        if (shape != tabShape)
+        {
+            tabShape = shape; picked = null; SceneTabs.Clear();
+            foreach (var scene in P.AllScenes()) SceneTabs.Add(new SceneTab(scene));
+            SceneColumns = Math.Min(SceneTabs.Count, SceneTabs.Any(t => t.Name.Length > 10) ? 3 : 4);
+        }
+        var wanted = SceneTabs.FirstOrDefault(t => t.Id == showing) ?? SceneTabs[0];
+        if (wanted != picked) { picked = wanted; Raise(nameof(PickedScene)); }
+    }
+
+    // --- Header, scene card, footer ---
+    string status = "All clear", recordTitle = "Record scene", recordSummary = "", recordButton = "Start", recordName = "Start Record scene", optionsName = "Record scene options", message = "", restoreLabel = "Restore";
     bool statusLive, recordBusy, canRestore;
     public string Status { get => status; private set => Set(ref status, value); }
     public bool StatusLive { get => statusLive; private set => Set(ref statusLive, value); }
     public string RecordTitle { get => recordTitle; private set => Set(ref recordTitle, value); }
     public string RecordSummary { get => recordSummary; private set => Set(ref recordSummary, value); }
-    public string RecordButton { get => recordButton; private set { if (Set(ref recordButton, value)) Raise(nameof(RecordName)); } }
-    public string RecordName => recordButton switch { "Start" => "Start Recording Mode", "Stop" => "Stop Recording Mode", _ => "Cancel the countdown" };
+    public string RecordButton { get => recordButton; private set => Set(ref recordButton, value); }
+    public string RecordName { get => recordName; private set => Set(ref recordName, value); }
+    public string SceneOptionsName { get => optionsName; private set => Set(ref optionsName, value); }
     // Counting down or on: the button is no longer the call to action, it is the way out.
     public bool RecordBusy { get => recordBusy; private set => Set(ref recordBusy, value); }
     public string Message { get => message; private set => Set(ref message, value); }
@@ -428,19 +521,25 @@ public sealed class FlyoutViewModel : Observable
         detail?.Refresh(now);
         Message = app.Notice;
         int active = journal.Entries.Select(e => e.Switch).Distinct().Count();
-        Status = active == 0 ? journal.Recording ? "Recording Mode" : "All clear" : active + " active"; StatusLive = active > 0 || journal.Recording;
+        string? runningName = app.Coordinator.RunningSceneName;
+        Status = active == 0 ? journal.Recording ? runningName + " scene" : "All clear" : active + " active"; StatusLive = active > 0 || journal.Recording;
         RestoreLabel = active == 0 ? "Restore" : "Restore " + active; CanRestore = active > 0 || journal.Recording;
-        if (app.CountdownLeft is int left) { RecordTitle = $"Starting in {left}…"; RecordSummary = "Cancel to leave everything as it is."; RecordButton = "Cancel"; RecordBusy = true; }
+        // The card is about the scene that is running or about to start; otherwise the one that is picked.
+        var scene = app.CountingScene ?? app.Coordinator.RunningScene ?? P.SelectedScene();
+        RefreshScenes(journal.RunningScene ?? scene.Id); CanPickScene = !journal.Recording && app.CountdownLeft == null;
+        string name = journal.Recording ? runningName! : scene.Name; SceneOptionsName = name + " scene options";
+        if (app.CountdownLeft is int left) { RecordTitle = $"Starting in {left}…"; RecordSummary = "Cancel to leave everything as it is."; RecordButton = "Cancel"; RecordName = "Cancel the countdown"; RecordBusy = true; }
         else if (journal.Recording)
         {
-            RecordTitle = "Recording Mode is on"; RecordButton = "Stop"; RecordBusy = true;
+            RecordTitle = name + " scene is on"; RecordName = $"Stop {name} scene"; RecordBusy = true;
+            RecordButton = "Stop · " + Confirmations.Clock(journal.RecordingEnd is DateTimeOffset until ? until - now : now - (journal.RecordingStart ?? now));
             RecordSummary = "Stop to put everything back as it was." + (journal.RecordingEnd is DateTimeOffset end ? $" Stops by itself in {SwitchCaption.Span(end - now)}." : "");
         }
         else
         {
-            RecordTitle = "Recording Mode"; RecordButton = "Start"; RecordBusy = false;
-            var names = P.Recording.Distinct().Where(SwitchLook.IsSwitch).Select(id => Catalog.Find(id)?.Name.ToLowerInvariant()).OfType<string>().ToList();
-            string display = P.RecordingResolution != "As it is" ? $" Sets the display to {P.RecordingResolution}." : "";
+            RecordTitle = name + " scene"; RecordButton = "Start"; RecordName = $"Start {name} scene"; RecordBusy = false;
+            var names = scene.Switches.Distinct().Where(SwitchLook.IsSwitch).Select(id => Catalog.Find(id)?.Name.ToLowerInvariant()).OfType<string>().ToList();
+            string display = scene.Resolution != "As it is" ? $" Sets the display to {scene.Resolution}." : "";
             RecordSummary = names.Count == 0 ? "Nothing is included yet. Choose what it turns on in its options." + display : $"Turns on {Sentence(names)}.{display}";
         }
         // One card per change that needs restoring. Cards are kept while their change is still listed, so a
