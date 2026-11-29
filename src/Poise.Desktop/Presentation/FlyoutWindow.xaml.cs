@@ -168,6 +168,8 @@ public partial class FlyoutWindow : Window
         UpdateLayout();
         if (ScenePicker.Items.Cast<SceneTab>().FirstOrDefault(t => t.Name == name) is not { } tab || ScenePicker.ItemContainerGenerator.ContainerFromItem(tab) is not ListBoxItem item || !ScenePicker.IsEnabled) return false;
         if (UIElementAutomationPeer.CreatePeerForElement(ScenePicker) is not ListBoxAutomationPeer list) return false;
+        // The list of segments may have changed since the peer last listed its children; ask afresh.
+        list.ResetChildrenCache();
         var peer = list.GetChildren()?.OfType<ItemAutomationPeer>().FirstOrDefault(p => p.Item == tab);
         if (peer?.GetPattern(PatternInterface.SelectionItem) is not System.Windows.Automation.Provider.ISelectionItemProvider select) return false;
         select.Select(); return true;
