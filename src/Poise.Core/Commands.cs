@@ -58,14 +58,15 @@ public static class Commands
         if (args.Length != 2 || args[0] != "--uri") error = "A poise:// link was combined with other options and was refused.";
         return true;
     }
-    // A global shortcut is taken from every app while Poise runs, so it must include Ctrl, Alt or Win:
-    // Shift with a letter, or a key on its own, would swallow ordinary typing. Keys: A-Z, 0-9, F1-F24.
+    // A global shortcut is taken from every app while Poise runs, so it must include Ctrl or Win, or Alt together
+    // with another modifier. Shift with a letter, or a key on its own, would swallow ordinary typing, and Alt
+    // with a single key belongs to menus (Alt+F opens File). Keys: A-Z, 0-9, F1-F24.
     public static bool TryHotkey(string text, out uint modifiers, out uint key) => HotkeyProblem(text, out modifiers, out key) == null;
     public static string? HotkeyProblem(string text) => HotkeyProblem(text, out _, out _);
     static string? HotkeyProblem(string text, out uint modifiers, out uint key)
     {
         modifiers = 0; key = 0;
-        const string keys = "Use one letter, digit or function key (F1 to F24) with Ctrl, Alt or Win, such as Ctrl+Alt+R.";
+        const string keys = "Use one letter, digit or function key (F1 to F24) with Ctrl or Win, or with Alt and another modifier, such as Ctrl+Alt+R.";
         var parts = (text ?? "").Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         foreach (string part in parts)
         {
@@ -85,7 +86,8 @@ public static class Commands
             }
         }
         if (key == 0) return keys;
-        if ((modifiers & (1 | 2 | 8)) == 0) return "Add Ctrl, Alt or Win. A shortcut without one would take that key away from every app while you type.";
+        if (modifiers == 1) return "Alt with a single key is used by menus in other apps. Add Ctrl, Shift or Win.";
+        if ((modifiers & (1 | 2 | 8)) == 0) return "Add Ctrl or Win, or Alt with Shift. A shortcut without one would take that key away from every app while you type.";
         return null;
     }
     // What a shortcut is for, in words, for messages about it.
