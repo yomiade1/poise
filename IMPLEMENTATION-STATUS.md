@@ -1,6 +1,6 @@
 # Implementation status
 
-0.5.0 preview, 2026-11-29. Windows desktop utility. Source and artifacts are under `poise-windows`.
+0.6.0 preview, 2026-11-29. Windows desktop utility. Source and artifacts are under `poise-windows`.
 
 | Product area | Status |
 |---|---|
@@ -24,7 +24,11 @@
 | Recording Mode | Now the Record scene; `recording-start`, `recording-stop` and the `recording` field are kept. Manual start, countdown, plan, stop, timer, extensions and optional primary-monitor resolution, per scene |
 | Automation | Current-user IPC; CLI commands print JSON and return exit codes; `scenes`, `scene-start NAME`, `scene-stop`; installed URI handler limited to safe actions, and unable to unmute the microphone or unlock the keyboard by any route (regression tests) |
 | Failure handling | Unhandled exceptions are logged; known-harmless ones are reported, anything else restores every change, tells the user and exits |
-| Distribution | Self-contained x64 app and per-user EXE installer; signing supported by Build.ps1 but no certificate yet; GitHub Actions build |
+| Distribution | Self-contained x64 and ARM64 apps and per-user installers that offer to close a running Poise (through its pipe) and start it again, with progress, in the app's theme, with documented silent switches; SBOM, SHA256SUMS, provenance attestation; winget manifests generated, not submitted; signing supported by Build.ps1 but no certificate yet (builds say "unsigned") | Implemented; installer close, relaunch and window exercised on Windows CI (x64 and ARM64) |
+| Link consent (S2): ask (default) / allow / off, Allow once, Don't allow, Always allow this action, timeout, rate limit, one question at a time | Implemented with regression tests; the card exercised on Windows CI in three themes; not yet tried from a real browser |
+| Enterprise policy (S4) from HKLM/HKCU Software\Policies\Poise; ADMX/ADML template | Implemented; each policy has regression tests through a fake source and is applied in the smoke walk; the registry reader and the template were not tried on a real PC |
+| Localization readiness: every user-visible string by key in Strings/en*.json, plural forms, pseudo-locale, right-to-left | Implemented; key coverage checked by the core suite; the locale walk checks every view on Windows CI. No translation yet |
+| Update check | Scaffolding only: interface, rules and tests; off, hidden, no network code shipped |
 | Windows-managed controls | A row of shortcuts into Windows Settings, each carrying its reason |
 | Accessibility | Names, help text, headings, live regions, focus rings and keyboard reach on every control, checked on CI through the automation peers; contrast checked from the token values. Not yet tried with Narrator or NVDA |
 | Product copy | Standalone onboarding, About, Taskbar & Tray and feature descriptions |
@@ -32,6 +36,12 @@
 Not implemented: automatic scene start (when an app starts or a display is duplicated), a scene resolution on a display other than the primary one, direct tray icon management, Night light/adaptive color/DND control, headphone connection and battery controls, screen eyedropper and automatic updates. Timers offer relative presets, midnight, tomorrow 09:00 and a custom time of day. No licensing backend is required.
 
 Screen-reader acceptance with Narrator and NVDA, real high-contrast themes, the Windows 11 build matrix, ARM64, multi-monitor mixed DPI/HDR, third-party screen-share output, headphone hardware and code signing remain unverified. This preview is not a production-readiness or universal-compatibility claim.
+
+## 0.6.0
+
+- Link consent, policy, the new installer, ARM64, SBOM/checksums/provenance, winget manifests, string resources and the locale walk, update-check scaffolding. See README "New in 0.6.0", `docs/PHASE-4-INVENTORY.md` and `docs/REVIEW-AND-PLAN.md` (Phase 4).
+- Core suite: 371 → 491 checks; none of the 371 was edited.
+- Not done: R1 event subscriptions, R3 spotlight cost, a scene's resolution on a non-primary display (all optional, carried over).
 
 ## 0.5.0
 

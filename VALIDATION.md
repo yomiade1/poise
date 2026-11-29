@@ -1,5 +1,33 @@
 # Validation
 
+## Poise 0.6.0 verification
+
+Written on Linux 2026-11-29; built, tested and smoke-walked on GitHub Actions `windows-latest` and `windows-11-arm`. Nobody has yet run 0.6.0 by hand. The runners' limits from 0.5.0 still apply, and neither has a browser opening `poise://` links, Group Policy, or winget.
+
+### Proved on Windows (GitHub Actions, x64 and ARM64)
+
+- Everything the 0.5.0 walk proved, unchanged (its English text expectations are as they were).
+- Link consent: a link that would change something changes nothing until allowed; the card in three themes takes no focus, stays on top on the pointer's display, has no default or cancel button and no keyboard focus, and Allow is disabled until the delay has passed (an early Allow is ignored); a second link is refused while one waits; Allow once, Always allow (saved, used, listed, removable), Don't allow, the timeout; a scene named with what it turns on, started without the keyboard lock; the three modes saved; off ignores links silently and the command line still works; a flood is cut off after five; the keyboard reaches the card only through the open-Poise shortcut, landing on Don't allow, and Esc refuses.
+- Policy, applied through the same seam as at startup: DisableKeyboardLock (row, command line, coordinator, scene, Scenes page), DisableResolutionChange, DisableAutomation (refused with the reason; `show` still works), DisableLinks, forced LinkMode (no "always allow" offered), LockSettings (banner, every setting disabled on every page and on options pages, in three themes, switches still work), and back to none.
+- Installer: every earlier installer assertion; quiet install refuses while Poise runs; `--close-app` asks Poise to quit, Poise restores its change and exits by itself with code 0, the upgrade keeps one backup, Poise is started again; `--no-launch`; uninstall with `--close-app`; user data kept; the window in every stage, install and uninstall, three themes, through the view checks.
+- ARM64: the core suite native; the smoke walk as an Arm64 process with 64-bit structure sizes; the installer checks with the ARM64 installer.
+- Locale walk: every view of the flyout, Settings (900 and 480 wide, and managed), the feedback windows, the consent card, the keyboard-lock window and the tray menu, pseudo-localized and right to left, with no text outside the string files and nothing cut off; the installer's window the same way.
+- Release files: SBOM, `SHA256SUMS.txt` (checked by `sha256sum -c` in the provenance job), `UNSIGNED-NOTICE.txt`, provenance attestation recorded.
+
+### Proved by running the core suite
+
+491 checks (371 unchanged). New: 0.5.0 data, link consent and the gate, policy, string keys and plural rules, pseudo-localization, the update-check rules.
+
+### Reasoned from source only
+
+- The registry policy reader against a real `HKLM\Software\Policies\Poise`; the ADMX template in the Group Policy editor.
+- winget manifests (not run through `winget validate`).
+- Signing (no certificate).
+
+### Not run, needs a real Windows 11 machine
+
+See `docs/RELEASE-CHECKLIST.md`, which collects this list for all versions in the order to do it.
+
 ## Poise 0.5.0 verification
 
 Written on Linux 2026-11-29; built, tested and smoke-walked on GitHub Actions `windows-latest` the same day. Nobody has yet run 0.5.0 by hand on a Windows machine. The hosted runner has one display at 100%, no microphone and no audio output, runs everything elevated, shows no notification area to anyone, and is not in a high-contrast theme. Those facts limit what CI could show below.

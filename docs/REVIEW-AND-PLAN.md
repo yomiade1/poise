@@ -244,6 +244,34 @@ Multiple scenes with migration from Recording Mode; on-screen confirmation, coun
 **Phase 4 — trust and distribution (0.6 → 1.0)**
 Link consent and policy keys (S2, S4); code signing, pinned CI actions, SBOM, checksums; installer that closes and relaunches Poise, with progress; winget manifest; ARM64; optional signed update check; string resources and first localization.
 
+*Status, 2026-11-29: done on `phase/4-trust` as 0.6.0, items 1–8 of the brief; item 9 (carried-over R1, R3, a scene's resolution on another display) not done. The CI run and commit are in `VALIDATION.md` (0.6.0). Not yet run by hand.*
+
+| Item | Commits | How it was checked |
+|---|---|---|
+| Inventory of links, commands and installer behaviours; 0.5.0 data fixture | first Phase 4 commit; ticked at the end | `docs/PHASE-4-INVENTORY.md`: 64 lines, all present; changed ones marked. Fixture written by 0.5.0's own `Coordinator` and `FileStore` with a user scene interrupted. |
+| S2 link consent | `feat(links)` | Core: what needs asking, the words, remembered allowances (keyed by what a scene turns on), one question at a time, Allow delay, 30 s timeout, rate limit, S1 in every mode. Smoke walk: the card in three themes, no focus, no default, delay, allow once/always/refuse, timeout, modes saved, keyboard on Don't allow only when sent there. |
+| S4 policy | `feat(policy)` | Core: each of the seven values from either hive, machine over user, wrong types restrict. Smoke walk: each applied through `ApplyPolicy` and seen in the UI. ADMX/ADML and `docs/POLICY.md` kept in step by a check. The registry itself was not written on the runner. |
+| S3 supply chain | `build:` | Actions pinned by SHA (incl. new ones), `permissions: {}` with per-job grants, SBOM (CycloneDX 1.5), `SHA256SUMS.txt`, `UNSIGNED-NOTICE.txt` and `-unsigned` artifact name, provenance attestation in its own job. |
+| Installer | `feat(setup)` | `Verify-Release.ps1 -InstallerOnly` on CI keeps every earlier assertion and adds close, relaunch, `--no-launch`, uninstall with close; window stages in three themes via `--smoke`. |
+| ARM64 | `build(ci)` | `windows-11-arm` job: core suite native, smoke walk (asserts an Arm64 process and 64-bit struct sizes), installer checks. |
+| winget | `build:` | Manifests filled from the build into `artifacts/release/winget`; not validated with `winget` (no winget on the runner); not submitted. |
+| Localization | `i18n…`, `test(locale)`, `fix(locale)` | Every string by key; the core checks keys both ways; the locale walk (pseudo + RTL) over every view on x64 and ARM64, and the installer's window. |
+| Update check | `feat(update)` | Scaffolding only; 9 checks including "no network API in any source file". |
+
+- The core suite went from 371 to 491 checks. **No existing check was edited.** The string move kept every English sentence identical, so the literal comparisons in the core suite and the smoke walk pass as they were. Smoke steps added before consent existed now run with links set to "allow without asking" (the walk says so) and the new consent steps run in the default "ask" mode; the walk resets the link rate limit between groups of links, since it opens more in a few seconds than a person would.
+- **Decisions the owner may want to review:**
+  1. A link-started scene **leaves Lock Keyboard out** rather than refusing the whole scene (S1 forbade a link locking the keyboard; before 0.6.0 a link could start a scene that did).
+  2. Consent timeout 30 s, Allow delay 1.5 s, rate limit 5 links per 10 s (refused ones count too), one question at a time.
+  3. "Always allow" for a scene is tied to what the scene turns on; changing the scene's switches or resolution asks again.
+  4. With links off, links are ignored **silently** (logged only), so a page cannot make Poise say anything.
+  5. `DisableAutomation` still allows `show`, `settings` and `quit` (the installer needs `quit`).
+  6. A policy value of the wrong type counts as set (restricts); an unreadable `LinkMode` counts as `Off`.
+  7. A quiet install without `--close-app` still refuses while Poise runs, as before; winget's manifest uses `--quiet --close-app`.
+  8. The installer starts Poise again after an upgrade only if it closed it.
+  9. Built-in scene names (Record, Present, Focus) stay English in every language, since scripts and links name them. The default name of a new user scene ("New scene") does follow the language.
+  10. The x64 job builds both architectures; the ARM job tests the ARM64 binaries it built (cross-compiled), not a build made on ARM.
+- **Not done:** R1 event subscriptions, R3 spotlight cost, a scene's resolution on a non-primary display. Each was optional and was skipped rather than rushed.
+
 **Decisions (made 2026-11-28)**
 
 1. Direction: adopt the prototype's new shell.
