@@ -166,6 +166,23 @@ public sealed class DesktopApp : Application
             throw new InvalidDataException($"The restoration journal could not be read ({ex.Message}). Nothing was changed. It is kept at {Path.Combine(Store.Root, "journal.json")}; the previous version is journal.json.bak in the same folder.", ex);
         }
         journalShape = Shape(); Coordinator.JournalChanged += NoteJournalChange;
+        if (!unattended)
+        {
+            // R6. If Poise crashes or hangs, Windows starts it again and the startup recovery below undoes what
+            // was left behind. Windows only does this for an app that had been running for a minute.
+            string restart = "--background --data-dir \"" + Store.Root.TrimEnd('\\') + "\"";
+            int registered = Native.RegisterApplicationRestart(restart, 4 | 8); if (registered != 0) Log.Write($"restart after a crash could not be registered: 0x{registered:X8}");
+            // And if it never gets that far (power loss, a forced sign-out), start once at the next sign-in while
+            // anything is waiting to be restored, even when "Open Poise at login" is off. Only for the normal data
+            // folder: a copy run with --data-dir for testing must not leave a start-up entry behind.
+            string normal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Poise");
+            if (string.Equals(Store.Root.TrimEnd('\\'), normal, StringComparison.OrdinalIgnoreCase))
+            {
+                var signIn = new SignInRecovery(command => RunOnce.Write("Poise recovery", command), SignInRecovery.Command(Environment.ProcessPath!));
+                Coordinator.JournalChanged += () => signIn.Update(Coordinator.Journal);
+                signIn.Update(Coordinator.Journal);
+            }
+        }
         bool interrupted = Coordinator.Journal.Recording || Coordinator.Journal.Entries.Count > 0;
         if (interrupted)
         {
@@ -310,6 +327,11 @@ public sealed class DesktopApp : Application
             Settings.ShowPage(page.Item1); await Task.Delay(200); Settings.Capture(Path.Combine(output, page.Item2));
         }
         Panel.ShowHome(); await Pause();
+        // Windows accepts a restart-after-crash registration and a one-time sign-in entry from this process.
+        // Both are removed again at once; the walk itself registers neither.
+        Expect(Native.RegisterApplicationRestart("--background", 4 | 8) == 0 && Native.UnregisterApplicationRestart() == 0, "Windows accepts the restart-after-crash registration");
+        string scratch = "Poise smoke walk " + Environment.ProcessId, once = SignInRecovery.Command(Environment.ProcessPath!);
+        Expect(RunOnce.Write(scratch, once) && RunOnce.Read(scratch) == once && RunOnce.Write(scratch, null) && RunOnce.Read(scratch) == null, "the one-time sign-in entry can be written and removed");
         // The background pass has read every slow switch, and what it cached is what a live read says now.
         await RefreshStates(queue: true);
         foreach (string id in states.Ids) Expect(states.Get(id) is { } cached && cached == Coordinator.Read(id), $"the background pass cached the current state of {id}");

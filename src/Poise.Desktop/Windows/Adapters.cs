@@ -30,6 +30,23 @@ internal abstract class Adapter(string id) : ISwitchAdapter
         { return Result<T>.Fail(FailureKind.Native, ex.Message); }
     }
 }
+// One-time commands Windows runs at the user's next sign-in, then forgets.
+internal static class RunOnce
+{
+    const string Key = @"Software\Microsoft\Windows\CurrentVersion\RunOnce";
+    // Sets the entry, or removes it when command is null. False when Windows did not allow it (a policy can).
+    internal static bool Write(string name, string? command)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(Key);
+            if (command != null) key.SetValue(name, command); else key.DeleteValue(name, false);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException) { Log.Write($"sign-in recovery entry: {ex.Message}"); return false; }
+    }
+    internal static string? Read(string name) { using var key = Registry.CurrentUser.OpenSubKey(Key); return key?.GetValue(name) as string; }
+}
 internal sealed class Unavailable(string id, string reason) : ISwitchAdapter
 {
     public string Id => id;

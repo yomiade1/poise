@@ -45,6 +45,10 @@ internal static class Native
     [DllImport("kernel32.dll")] internal static extern bool CloseHandle(nint handle);
     [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] internal static extern bool IsHungAppWindow(nint hwnd);
+    // Asks Windows to start Poise again, with these arguments, if it crashes or stops responding.
+    // Flags 4 | 8: not after an update or a restart of Windows, which sign-in recovery covers. Returns an HRESULT.
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] internal static extern int RegisterApplicationRestart(string? commandLine, int flags);
+    [DllImport("kernel32.dll")] internal static extern int UnregisterApplicationRestart();
     internal delegate void WinEventProc(nint hook, uint eventId, nint hwnd, int idObject, int idChild, uint thread, uint time);
     [DllImport("user32.dll")] internal static extern nint SetWinEventHook(uint eventMin, uint eventMax, nint module, WinEventProc callback, uint process, uint thread, uint flags);
     [DllImport("user32.dll")] internal static extern bool UnhookWinEvent(nint hook);

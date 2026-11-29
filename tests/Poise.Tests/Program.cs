@@ -438,6 +438,24 @@ try
     // B6. Settings opens no larger than the work area, and a window is never left outside it.
     Check(Placement.Fit(840, 700, new(0, 0, 1366, 720), 1.25) == (840.0, 544.0) && Placement.Fit(840, 700, new(0, 0, 1920, 1040), 1.0) == (840.0, 700.0) && Placement.Fit(840, 700, new(0, 0, 1024, 728), 1.5) is { Width: < 683, Height: < 486 }, "Settings fits 1366x768 at 125%, keeps its size where there is room, and shrinks both ways when it must");
     Check(Placement.Into(new(-100, -40, 840, 700), new(0, 0, 1366, 720)) == new PixelRect(0, 0, 840, 700) && Placement.Into(new(900, 300, 1050, 875), new(0, 0, 1366, 720)) == new PixelRect(316, 0, 1050, 720) && Placement.Into(new(100, 100, 400, 300), new(0, 0, 1366, 720)) == new PixelRect(100, 100, 400, 300), "a window outside the work area is brought inside, and one already inside is not moved");
+
+    // R6. While anything is waiting to be restored, Poise is set to start once at the next sign-in.
+    var written = new List<string?>(); bool refuse = false; string recoverCommand = SignInRecovery.Command(@"C:\Program Files\Poise\Poise.exe");
+    var (rec, _, _) = Create("sign-in"); var signIn = new SignInRecovery(value => { if (refuse) return false; written.Add(value); return true; }, recoverCommand);
+    rec.JournalChanged += () => signIn.Update(rec.Journal);
+    signIn.Update(rec.Journal);
+    Check(recoverCommand == "\"C:\\Program Files\\Poise\\Poise.exe\" --background" && written.SequenceEqual([null]), "at startup with nothing pending, an entry left by an earlier run is removed");
+    rec.Set("keepAwake", true);
+    Check(written.SequenceEqual([null, recoverCommand]), "the entry is written before the first change is applied, and only once however often the journal is saved");
+    rec.SetDeadline("keepAwake", 5); rec.Extend("keepAwake", 15);
+    Check(written.Count == 2, "later journal writes with a change still pending do not touch the entry");
+    rec.Set("keepAwake", false);
+    Check(written.SequenceEqual([null, recoverCommand, null]), "the entry is removed once everything is restored");
+    rec.Preferences.Recording = []; rec.StartRecording();
+    Check(written.Last() == recoverCommand && rec.Journal.Entries.Count == 0, "Recording Mode with no changes yet still counts as something to recover");
+    rec.StopRecording(); refuse = true; rec.Set("keepAwake", true); int beforeRetry = written.Count; refuse = false; rec.SetDeadline("keepAwake", 5);
+    Check(written.Count == beforeRetry + 1 && written.Last() == recoverCommand, "an entry Windows refused is tried again at the next journal write");
+    rec.RestoreAll(); Check(written.Last() == null, "and removed again after restore");
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }
