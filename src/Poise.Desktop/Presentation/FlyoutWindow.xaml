@@ -238,8 +238,8 @@
               </p:Repeater>
               <Grid Margin="0,6,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                <TextBox Text="{Binding Color1, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{p:Str Flyout.Backdrop.Color1.Name}" ToolTip="{p:Str Flyout.Backdrop.Color1.Tip}"/>
-                <TextBox Grid.Column="2" Text="{Binding Color2, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{p:Str Flyout.Backdrop.Color2.Name}" ToolTip="{p:Str Flyout.Backdrop.Color2.Tip}"/>
+                <TextBox FlowDirection="LeftToRight" Text="{Binding Color1, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{p:Str Flyout.Backdrop.Color1.Name}" ToolTip="{p:Str Flyout.Backdrop.Color1.Tip}"/>
+                <TextBox Grid.Column="2" FlowDirection="LeftToRight" Text="{Binding Color2, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{p:Str Flyout.Backdrop.Color2.Name}" ToolTip="{p:Str Flyout.Backdrop.Color2.Tip}"/>
               </Grid>
               <TextBlock Text="{Binding ColorProblem}" Visibility="{Binding ColorProblem, Converter={StaticResource Vis}}" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarnText}" Margin="0,6,0,0"/>
               <TextBlock Style="{StaticResource CardTitle}" Text="{p:Str Flyout.Backdrop.Angle}" Margin="0,12,0,0" AutomationProperties.HeadingLevel="Level2"/>
