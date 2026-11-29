@@ -34,7 +34,7 @@ internal static class Inspect
     // Controls that still look the way Windows draws them by default: any control whose style did not come
     // from Theme.xaml. Windows and plain content hosts draw nothing of their own, so they are not counted.
     public static List<string> Unthemed(DependencyObject root) =>
-        [.. Visuals(root).OfType<Control>().Where(c => c.GetType() != typeof(ContentControl) && c.GetType() != typeof(ItemsControl) && c is not Window and not UserControl && !Skin.GetThemed(c))
+        [.. Visuals(root).OfType<Control>().Where(c => c.GetType() != typeof(ContentControl) && c is not Window and not UserControl and not Repeater && !Skin.GetThemed(c))
             .Select(c => "default-styled " + Where(c)).Distinct()];
     // Colours that are not one of the current theme's tokens. Transparent is not a colour. Elements marked
     // Skin.OwnColor (and what is inside them) show the user's own colours and are skipped. What is looked at is
@@ -127,17 +127,14 @@ internal static class Inspect
         return [.. problems.Distinct().Take(8)];
     }
     // A picture of one element at its full size, including what a scroll viewer around it would cut off.
-    public static void CaptureElement(FrameworkElement element, string path, double margin = 16)
+    public static void CaptureElement(FrameworkElement element, string path, double margin = 20)
     {
         element.UpdateLayout();
         int width = Math.Max(1, (int)Math.Ceiling(element.ActualWidth + 2 * margin)), height = Math.Max(1, (int)Math.Ceiling(element.ActualHeight + 2 * margin));
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.DrawRectangle(new SolidColorBrush(Skin.Of("Bg")), null, new Rect(0, 0, width, height));
-            dc.DrawRectangle(new VisualBrush(element) { Stretch = Stretch.None }, null, new Rect(margin, margin, element.ActualWidth, element.ActualHeight));
-        }
-        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(visual);
+        var ground = new DrawingVisual();
+        using (var dc = ground.RenderOpen()) dc.DrawRectangle(new SolidColorBrush(Skin.Of("Bg")), null, new Rect(0, 0, width, height));
+        // The element is drawn where it sits in its parent, so the caller scrolls to the top first.
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(ground); bitmap.Render(element);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         using var stream = File.Create(path); encoder.Save(stream);

@@ -66,7 +66,7 @@ public partial class FlyoutWindow : Window
         Height = height; Show();
         Native.SetWindowPos(handle, 0, bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0x4 | 0x10);
         Activate(); Refresh();
-        if (opening) { Arrive(Motion); if (Keyboard.FocusedElement is not DependencyObject d || GetWindow(d) != this) (view.IsDetail ? BackButton : RecordButton).Focus(); }
+        if (opening) { HomeScroll.ScrollToTop(); Arrive(Motion); if (Keyboard.FocusedElement is not DependencyObject d || GetWindow(d) != this) (view.IsDetail ? BackButton : RecordButton).Focus(); }
     }
     // A short rise and fade. The window itself (its corners, shadow and backdrop) appears at once; what moves is its content.
     internal void Arrive(bool animate)
@@ -166,8 +166,8 @@ public partial class FlyoutWindow : Window
     // The window as it is, and, when the view scrolls, the whole view at full length beside it.
     internal void CaptureAll(string path)
     {
+        var scroll = view.IsDetail ? DetailScroll : HomeScroll; scroll.ScrollToTop(); scroll.UpdateLayout();
         Capture(path);
-        var scroll = view.IsDetail ? DetailScroll : HomeScroll; scroll.UpdateLayout();
         if (scroll.ScrollableHeight > 0 && scroll.Content is FrameworkElement content) Inspect.CaptureElement(content, path.Replace(".png", "-full.png"));
     }
     // An attention card's buttons, by accessible name.

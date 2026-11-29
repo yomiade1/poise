@@ -95,8 +95,8 @@
       <ScrollViewer x:Name="HomeScroll">
         <StackPanel Margin="16,0,6,12">
           <!-- Changes that need restoring, with what can be done about each. -->
-          <ItemsControl ItemsSource="{Binding Attentions}" Focusable="False">
-            <ItemsControl.ItemTemplate><DataTemplate>
+          <p:Repeater ItemsSource="{Binding Attentions}">
+            <p:Repeater.ItemTemplate><DataTemplate>
               <Border Style="{StaticResource WarnCard}" Margin="0,0,0,14">
                 <StackPanel>
                   <DockPanel>
@@ -119,8 +119,8 @@
                   </StackPanel>
                 </StackPanel>
               </Border>
-            </DataTemplate></ItemsControl.ItemTemplate>
-          </ItemsControl>
+            </DataTemplate></p:Repeater.ItemTemplate>
+          </p:Repeater>
 
           <!-- Recording Mode. A later release adds a scene picker as the first row of this card. -->
           <Border Style="{StaticResource Card}" Margin="0,0,0,14">
@@ -141,30 +141,30 @@
             </Grid>
           </Border>
 
-          <ItemsControl ItemsSource="{Binding Groups}" Focusable="False">
-            <ItemsControl.ItemTemplate><DataTemplate>
+          <p:Repeater ItemsSource="{Binding Groups}">
+            <p:Repeater.ItemTemplate><DataTemplate>
               <StackPanel Margin="0,0,0,14" Visibility="{Binding Items.Count, Converter={StaticResource Vis}}">
                 <TextBlock Style="{StaticResource GroupTitle}" Text="{Binding Name}" AutomationProperties.HeadingLevel="Level2"/>
                 <Border Style="{StaticResource Card}" Padding="10,2,4,2" Visibility="{Binding Tiles, Converter={StaticResource Vis}, ConverterParameter=not}">
-                  <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource Row}" Focusable="False"/>
+                  <p:Repeater ItemsSource="{Binding Items}" ItemTemplate="{StaticResource Row}"/>
                 </Border>
-                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource TileCard}" Focusable="False" Margin="0,0,-6,-6" Visibility="{Binding Tiles, Converter={StaticResource Vis}}">
-                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                </ItemsControl>
+                <p:Repeater ItemsSource="{Binding Items}" ItemTemplate="{StaticResource TileCard}" Margin="0,0,-6,-6" Visibility="{Binding Tiles, Converter={StaticResource Vis}}">
+                  <p:Repeater.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate></p:Repeater.ItemsPanel>
+                </p:Repeater>
               </StackPanel>
-            </DataTemplate></ItemsControl.ItemTemplate>
-          </ItemsControl>
+            </DataTemplate></p:Repeater.ItemTemplate>
+          </p:Repeater>
           <Button Style="{StaticResource Ghost}" Content="{Binding MoreText}" Command="{Binding More}" HorizontalAlignment="Left" MinHeight="44" Margin="0,-6,0,10" Visibility="{Binding HasMore, Converter={StaticResource Vis}}"/>
 
           <TextBlock Style="{StaticResource GroupTitle}" Text="Managed by Windows" AutomationProperties.HeadingLevel="Level2"/>
-          <ItemsControl ItemsSource="{Binding Managed}" Focusable="False">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate><DataTemplate>
+          <p:Repeater ItemsSource="{Binding Managed}">
+            <p:Repeater.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></p:Repeater.ItemsPanel>
+            <p:Repeater.ItemTemplate><DataTemplate>
               <Button Command="{Binding Go}" Margin="0,0,6,6" Padding="10,0" MinHeight="44" FontSize="13" AutomationProperties.Name="{Binding Label}" AutomationProperties.HelpText="{Binding Reason}" ToolTip="{Binding Reason, Converter={StaticResource Tip}}">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding Name}"/><p:Icon Text="&#xE8A7;" FontSize="12" Margin="6,0,0,0"/></StackPanel>
               </Button>
-            </DataTemplate></ItemsControl.ItemTemplate>
-          </ItemsControl>
+            </DataTemplate></p:Repeater.ItemTemplate>
+          </p:Repeater>
         </StackPanel>
       </ScrollViewer>
     </DockPanel>
@@ -235,10 +235,10 @@
               <TextBlock Style="{StaticResource CardTitle}" Text="Look" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
               <ListBox Style="{StaticResource Segmented}" ItemContainerStyle="{StaticResource SegmentTight}" ItemsSource="{Binding Looks}" SelectedItem="{Binding Look, Mode=TwoWay}" AutomationProperties.Name="Backdrop look"/>
               <TextBlock Style="{StaticResource CardTitle}" Text="Color" Margin="0,12,0,6" AutomationProperties.HeadingLevel="Level2"/>
-              <ItemsControl ItemsSource="{Binding Swatches}" Focusable="False">
-                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate><DataTemplate><Button Style="{StaticResource SwatchButton}" Command="{Binding Pick}" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Hex}"/></DataTemplate></ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <p:Repeater ItemsSource="{Binding Swatches}">
+                <p:Repeater.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></p:Repeater.ItemsPanel>
+                <p:Repeater.ItemTemplate><DataTemplate><Button Style="{StaticResource SwatchButton}" Command="{Binding Pick}" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Hex}"/></DataTemplate></p:Repeater.ItemTemplate>
+              </p:Repeater>
               <Grid Margin="0,6,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="8"/><ColumnDefinition/></Grid.ColumnDefinitions>
                 <TextBox Text="{Binding Color1, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="First color, such as #5145AC" ToolTip="First color"/>

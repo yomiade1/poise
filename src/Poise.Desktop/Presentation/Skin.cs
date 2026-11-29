@@ -73,6 +73,20 @@ public sealed class Icon : TextBlock
     protected override AutomationPeer? OnCreateAutomationPeer() => null;
 }
 
+// An items control that is only a way of repeating a template. A plain ItemsControl tells UI Automation that
+// each item is a "data item" named after its class; this one says nothing, so a screen reader meets the
+// buttons and switches inside directly, under the headings that group them.
+public sealed class Repeater : ItemsControl
+{
+    public Repeater() { Focusable = false; IsTabStop = false; }
+    protected override AutomationPeer OnCreateAutomationPeer() => new Plain(this);
+    sealed class Plain(FrameworkElement owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override bool IsControlElementCore() => false;
+        protected override bool IsContentElementCore() => false;
+    }
+}
+
 // A row with a label on the left and a control on the right, which puts the control under the label when the
 // two no longer fit side by side. This is what lets Settings work in a 480-unit-wide window.
 public sealed class ReflowRow : Panel
