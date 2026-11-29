@@ -17,20 +17,20 @@ public sealed class SwitchRow : Observable
     readonly DesktopApp app;
     public SwitchRow(DesktopApp app, SwitchDefinition definition, Action<string> open)
     {
-        this.app = app; Id = definition.Id; Name = definition.Name; Description = definition.Description; Look = SwitchLook.Of(Id);
+        this.app = app; Id = definition.Id; Look = SwitchLook.Of(Id);
         Open = new Command(() => open(Id));
         Act = new Command(app.StartScreenSaver);
         ShelfShown = new Command(() => app.SetShelf(Id, "Shown")); ShelfMore = new Command(() => app.SetShelf(Id, "Under Show all")); ShelfHidden = new Command(() => app.SetShelf(Id, "Hidden"));
     }
     public string Id { get; }
-    public string Name { get; }
-    public string Description { get; }
+    public string Name => Catalog.Title(Id);
+    public string Description => Catalog.About(Id);
     public SwitchLook Look { get; }
     public string Glyph => Look.Glyph;
     public bool IsSwitch => Look.Kind == SwitchKind.Switch;
     public bool IsAction => Look.Kind == SwitchKind.Action;
-    public string OptionsName => Name + " options";
-    public string ActionName => "Start screen saver";
+    public string OptionsName => T.F("FlyoutVm.Row.Options", Name);
+    public string ActionName => T.S("FlyoutVm.Row.StartScreenSaver");
     public ICommand Open { get; }
     public ICommand Act { get; }
     public ICommand ShelfShown { get; }
@@ -77,16 +77,18 @@ public sealed class SwitchRow : Observable
 }
 public sealed class SwitchGroup(string name) : Observable
 {
-    public string Name { get; } = name;
+    // Which group this is (SwitchLook.Screen and the others), and what it is called on screen.
+    public string Key { get; } = name;
+    public string Name => SwitchLook.GroupTitle(Key);
     public ObservableCollection<SwitchRow> Items { get; } = [];
 }
 // Something Windows manages itself: a shortcut to the page in Windows Settings that does.
 public sealed class ManagedShortcut(DesktopApp app, SwitchDefinition definition, string reason)
 {
     public string Id => definition.Id;
-    public string Name => definition.Name;
+    public string Name => Catalog.Title(definition.Id);
     public string Reason => reason;
-    public string Label => $"{definition.Name}, opens Windows Settings";
+    public string Label => T.F("FlyoutVm.Managed.Label", Name);
     public ICommand Go { get; } = new Command(() => app.OpenLink(SwitchLook.Of(definition.Id).Settings!));
 }
 // A change Poise could not restore, at the top of the flyout with what can be done about it. Works for
@@ -95,19 +97,19 @@ public sealed class Attention : Observable
 {
     public Attention(DesktopApp app, string id, string problem)
     {
-        Id = id; Problem = problem; string name = Catalog.Find(id)?.Name ?? id; Title = name + " needs restoring";
-        RetryName = "Retry " + name; ForgetName = "Forget " + name;
-        Retry = new Command(() => app.Report(app.Coordinator.Retry(id), "Restored."));
+        Id = id; Problem = problem;
+        Retry = new Command(() => app.Report(app.Coordinator.Retry(id), T.S("FlyoutVm.Attention.Restored")));
         Forget = new Command(() => Confirming = true);
         Keep = new Command(() => Confirming = false);
-        Confirm = new Command(() => { Confirming = false; app.Report(app.Coordinator.Forget(id), "Forgotten. Poise no longer tracks this change."); });
+        Confirm = new Command(() => { Confirming = false; app.Report(app.Coordinator.Forget(id), T.S("FlyoutVm.Attention.Forgotten")); });
     }
     public string Id { get; }
-    public string Title { get; }
+    // Named by the switch, or by the identifier of something this version does not know as a switch.
+    public string Title => T.F("FlyoutVm.Attention.Title", Catalog.Title(Id));
     public string Problem { get; }
-    public string RetryName { get; }
-    public string ForgetName { get; }
-    public const string Question = "Forget this change? Poise will stop trying to restore it. Nothing on your PC is changed, so check the setting yourself first.";
+    public string RetryName => T.F("FlyoutVm.Attention.Retry", Catalog.Title(Id));
+    public string ForgetName => T.F("FlyoutVm.Attention.Forget", Catalog.Title(Id));
+    public static string Question => T.S("FlyoutVm.Attention.Question");
     public string ConfirmText => Question;
     public ICommand Retry { get; }
     public ICommand Forget { get; }
@@ -121,7 +123,7 @@ public sealed class SceneTab(Scene scene)
 {
     public string Id => scene.Id;
     public string Name => scene.Name;
-    public override string ToString() => scene.Name + " scene";
+    public override string ToString() => T.F("FlyoutVm.Scene.TabName", scene.Name);
     // What the pickers are rebuilt on: which scenes there are, in order, and what they are called.
     public static string Shape(Preferences p) => string.Join("|", p.AllScenes().Select(s => s.Id + ":" + s.Name));
 }
@@ -129,7 +131,7 @@ public sealed class SceneTab(Scene scene)
 public sealed class SceneMembership(DesktopApp app, Scene scene, string id) : Observable
 {
     public string Name => scene.Name;
-    public string Label => $"Turn on with the {scene.Name} scene";
+    public string Label => T.F("FlyoutVm.Detail.SceneMembership", scene.Name);
     public void Changed() => Raise(nameof(Included));
     public bool Included
     {
@@ -140,7 +142,14 @@ public sealed class SceneMembership(DesktopApp app, Scene scene, string id) : Ob
 public sealed class Swatch(string hex, string name, Action<string> pick) : Observable
 {
     public string Hex { get; } = hex;
-    public string Name { get; } = "Backdrop color " + name;
+    // Each colour's accessible name is a sentence of its own, so that a language can make the two words agree.
+    public string Name => name switch
+    {
+        "Indigo" => T.S("FlyoutVm.Swatch.Indigo"), "Navy" => T.S("FlyoutVm.Swatch.Navy"), "Teal" => T.S("FlyoutVm.Swatch.Teal"), "Forest" => T.S("FlyoutVm.Swatch.Forest"),
+        "Rosewood" => T.S("FlyoutVm.Swatch.Rosewood"), "Orchid" => T.S("FlyoutVm.Swatch.Orchid"), "Coral" => T.S("FlyoutVm.Swatch.Coral"), "Graphite" => T.S("FlyoutVm.Swatch.Graphite"),
+        "Sand" => T.S("FlyoutVm.Swatch.Sand"), "Slate" => T.S("FlyoutVm.Swatch.Slate"), "Ochre" => T.S("FlyoutVm.Swatch.Ochre"), "Plum" => T.S("FlyoutVm.Swatch.Plum"),
+        "Lagoon" => T.S("FlyoutVm.Swatch.Lagoon"), "Moss" => T.S("FlyoutVm.Swatch.Moss"), _ => T.F("FlyoutVm.Swatch.Other", name),
+    };
     public Brush Fill { get; } = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
     public ICommand Pick { get; } = new Command(() => pick(hex));
     bool selected;
@@ -160,21 +169,21 @@ public sealed class DetailViewModel : Observable
         // Sliders change many times a second. The setting is updated at once and written, with the overlays
         // redrawn, shortly after the last change.
         save.Tick += (_, _) => { save.Stop(); app.SavePreferences(); app.RefreshOverlays(); };
-        Retry = new Command(() => app.Report(app.Coordinator.Set(id, false), "Restored."));
+        Retry = new Command(() => app.Report(app.Coordinator.Set(id, false), T.S("FlyoutVm.Attention.Restored")));
         Forget = new Command(() => Confirming = true); Keep = new Command(() => Confirming = false);
-        Confirm = new Command(() => { Confirming = false; app.Report(app.Coordinator.Forget(id), "Forgotten. Poise no longer tracks this change."); });
+        Confirm = new Command(() => { Confirming = false; app.Report(app.Coordinator.Forget(id), T.S("FlyoutVm.Attention.Forgotten")); });
         OpenSettings = new Command(() => app.OpenLink(row.Look.Settings!));
         Midnight = new Command(() => app.Until(id, DateTime.Today.AddDays(1)));
         Tomorrow = new Command(() => app.Until(id, DateTime.Today.AddDays(1).AddHours(9)));
         SetUntil = new Command(() =>
         {
-            if (!TimeOnly.TryParse(UntilText, out var at)) { app.Say(NoticeKind.Warning, "Enter a time such as 17:30."); return; }
+            if (!TimeOnly.TryParse(UntilText, T.Culture, out var at)) { app.Say(NoticeKind.Warning, T.S("FlyoutVm.Detail.UntilProblem")); return; }
             var end = DateTime.Today.Add(at.ToTimeSpan()); if (end <= DateTime.Now) end = end.AddDays(1); app.Until(id, end);
         });
         Extend15 = new Command(() => Extend(15)); Extend60 = new Command(() => Extend(60)); Extend240 = new Command(() => Extend(240));
         ChoosePicture = new Command(() => owner.ChoosePicture?.Invoke());
         Swatches = [.. SwatchColors.Select(c => new Swatch(c.Hex, c.Name, PickColor))];
-        untilText = DateTime.Now.AddHours(1).ToString("HH:mm");
+        untilText = DateTime.Now.AddHours(1).ToString("HH:mm", T.Culture);
         color1 = P.Color; color2 = P.Color2;
         RefreshDisplays();
         Refresh(DateTimeOffset.UtcNow);
@@ -204,14 +213,14 @@ public sealed class DetailViewModel : Observable
     string reason = "";
     public string Reason { get => reason; private set { if (Set(ref reason, value)) { Raise(nameof(HasSettingsLink)); Raise(nameof(HasTimer)); } } }
     public bool HasSettingsLink => Row.Look.Settings != null && (IsManaged || reason.Length > 0);
-    public string SettingsLinkText => "Open Windows Settings";
+    public string SettingsLinkText => T.S("FlyoutVm.Detail.OpenWindowsSettings");
     string reasonDetail = "";
     public string ReasonDetail { get => reasonDetail; private set => Set(ref reasonDetail, value); }
     public ICommand OpenSettings { get; }
 
     // --- Turn off automatically: one control ---
     public static readonly int[] PresetMinutes = [0, 5, 15, 30, 60, 120, 240];
-    public IReadOnlyList<Choice<int>> Presets { get; } = [.. PresetMinutes.Select(m => new Choice<int>(m, m == 0 ? "No end" : m < 60 ? m + " min" : m / 60 + " h"))];
+    public IReadOnlyList<Choice<int>> Presets { get; } = [.. PresetMinutes.Select(m => new Choice<int>(m, m == 0 ? T.S("FlyoutVm.Preset.NoEnd") : SwitchCaption.Span(TimeSpan.FromMinutes(m))))];
     public bool HasTimer => IsSwitch && reason.Length == 0;
     // The usual duration: used every time the switch is turned on, and applied to the change that is on now.
     public Choice<int>? Preset
@@ -221,7 +230,7 @@ public sealed class DetailViewModel : Observable
         {
             if (value is null || value.Value == P.Minutes.GetValueOrDefault(Row.Id)) return;
             int m = value.Value; P.Minutes[Row.Id] = m; app.SavePreferences(); app.Coordinator.SetDeadline(Row.Id, m);
-            app.Say(NoticeKind.Info, m == 0 ? "No end selected." : $"Timer set to {SwitchCaption.Span(TimeSpan.FromMinutes(m))}."); Raise(); Refresh(DateTimeOffset.UtcNow);
+            app.Say(NoticeKind.Info, m == 0 ? T.S("FlyoutVm.Detail.NoEndSelected") : T.F("FlyoutVm.Detail.TimerSet", SwitchCaption.Span(TimeSpan.FromMinutes(m)))); Raise(); Refresh(DateTimeOffset.UtcNow);
         }
     }
     string timerHint = "", untilText; bool canExtend;
@@ -234,7 +243,7 @@ public sealed class DetailViewModel : Observable
     public ICommand Extend15 { get; }
     public ICommand Extend60 { get; }
     public ICommand Extend240 { get; }
-    void Extend(int minutes) => app.Report(app.Coordinator.Extend(Row.Id, minutes), SwitchCaption.Span(TimeSpan.FromMinutes(minutes)) + " more.");
+    void Extend(int minutes) => app.Report(app.Coordinator.Extend(Row.Id, minutes), T.F("FlyoutVm.Detail.Extended", SwitchCaption.Span(TimeSpan.FromMinutes(minutes))));
 
     // --- Where the switch is listed, and which scenes turn it on ---
     public bool ShelfShown { get => Row.OnShelfShown; set { if (value) app.SetShelf(Row.Id, "Shown"); } }
@@ -252,7 +261,7 @@ public sealed class DetailViewModel : Observable
 
     // --- Which displays the backdrop or the spotlight covers ---
     public bool HasDisplays => IsBackdrop || IsSpotlight;
-    public string DisplaysName => IsBackdrop ? "Displays the backdrop covers" : "Displays the spotlight covers";
+    public string DisplaysName => IsBackdrop ? T.S("FlyoutVm.Display.BackdropCovers") : T.S("FlyoutVm.Display.SpotlightCovers");
     IReadOnlyList<Choice<string>> displayChoices = [];
     public IReadOnlyList<Choice<string>> DisplayChoices { get => displayChoices; private set { displayChoices = value; Raise(); } }
     string DisplayTarget { get => IsBackdrop ? P.BackdropDisplay : P.SpotlightDisplay; set { if (IsBackdrop) P.BackdropDisplay = value; else P.SpotlightDisplay = value; } }
@@ -265,7 +274,12 @@ public sealed class DetailViewModel : Observable
         {
             if (value is null || string.Equals(value.Value, DisplayKey, StringComparison.OrdinalIgnoreCase)) return;
             if (value.Value.StartsWith("Chosen:")) { DisplayTarget = "Chosen"; DisplayNamed = value.Value["Chosen:".Length..]; } else DisplayTarget = value.Value;
-            app.SavePreferences(); app.RefreshOverlays(); RefreshDisplays(); app.Say(NoticeKind.Info, $"{Row.Name}: {value.Name.ToLowerInvariant()}.");
+            app.SavePreferences(); app.RefreshOverlays(); RefreshDisplays();
+            app.Say(NoticeKind.Info, value.Value switch
+            {
+                "All" => T.F("FlyoutVm.Display.Said.All", Row.Name), "Primary" => T.F("FlyoutVm.Display.Said.Primary", Row.Name), "Pointer" => T.F("FlyoutVm.Display.Said.Pointer", Row.Name),
+                _ => T.F("FlyoutVm.Display.Said.Chosen", Row.Name, value.Name.ToLowerInvariant()),
+            });
         }
     }
     // All, primary, pointer, then each display that is connected. A chosen display that is not connected
@@ -274,9 +288,9 @@ public sealed class DetailViewModel : Observable
     {
         if (!HasDisplays) return;
         var all = Screens.All();
-        var list = new List<Choice<string>> { new("All", "All displays"), new("Primary", "The primary display"), new("Pointer", "The display the pointer is on") };
+        var list = new List<Choice<string>> { new("All", T.S("FlyoutVm.Display.All")), new("Primary", T.S("FlyoutVm.Display.Primary")), new("Pointer", T.S("FlyoutVm.Display.Pointer")) };
         if (all.Count > 1) list.AddRange(all.Select(d => new Choice<string>("Chosen:" + d.Name, Displays.Label(d, all))));
-        if (DisplayTarget == "Chosen" && !list.Any(c => string.Equals(c.Value, DisplayKey, StringComparison.OrdinalIgnoreCase))) list.Add(new(DisplayKey, "Not connected (primary is used)"));
+        if (DisplayTarget == "Chosen" && !list.Any(c => string.Equals(c.Value, DisplayKey, StringComparison.OrdinalIgnoreCase))) list.Add(new(DisplayKey, T.S("FlyoutVm.Display.NotConnected")));
         if (!list.Select(c => c.Value + c.Name).SequenceEqual(displayChoices.Select(c => c.Value + c.Name))) DisplayChoices = list;
         Raise(nameof(DisplayChoice));
     }
@@ -302,7 +316,7 @@ public sealed class DetailViewModel : Observable
     // Typed colours are saved as soon as both are colours. Until then nothing changes and the row says what is expected.
     void TypedColors()
     {
-        if (!IsColor(color1) || !IsColor(color2)) { ColorProblem = "Enter colors such as #5145AC."; return; }
+        if (!IsColor(color1) || !IsColor(color2)) { ColorProblem = T.S("FlyoutVm.Backdrop.ColorProblem"); return; }
         ColorProblem = "";
         if (color1.Trim() == P.Color && color2.Trim() == P.Color2) return;
         P.Color = color1.Trim(); P.Color2 = color2.Trim(); app.SavePreferences(); BackdropChanged();
@@ -313,9 +327,9 @@ public sealed class DetailViewModel : Observable
     public void PictureChosen(string file)
     {
         P.Picture = file; P.Look = "Picture"; app.SavePreferences(); Raise(nameof(Look)); BackdropChanged();
-        if (PictureProblem.Length > 0) app.Say(NoticeKind.Warning, "That picture cannot be shown. See the note in the backdrop options.");
+        if (PictureProblem.Length > 0) app.Say(NoticeKind.Warning, T.S("FlyoutVm.Backdrop.PictureNotShown"));
     }
-    public string PictureName => string.IsNullOrEmpty(P.Picture) ? "No picture chosen" : Path.GetFileName(P.Picture);
+    public string PictureName => string.IsNullOrEmpty(P.Picture) ? T.S("FlyoutVm.Backdrop.NoPicture") : Path.GetFileName(P.Picture);
     // Says why a chosen picture is not what the backdrop shows. Without it a picture Windows cannot decode
     // silently became a gradient.
     public string PictureProblem { get => pictureProblem; private set => Set(ref pictureProblem, value); }
@@ -336,7 +350,7 @@ public sealed class DetailViewModel : Observable
             };
         }
     }
-    public string PreviewNote => P.Look switch { "Picture" => "Picture: " + PictureName, "Wallpaper" => "Your Windows wallpaper", _ => "" };
+    public string PreviewNote => P.Look switch { "Picture" => T.F("FlyoutVm.Backdrop.PreviewPicture", PictureName), "Wallpaper" => T.S("FlyoutVm.Backdrop.PreviewWallpaper"), _ => "" };
     void BackdropChanged()
     {
         foreach (var s in Swatches) s.Selected = string.Equals(s.Hex, P.Color, StringComparison.OrdinalIgnoreCase);
@@ -348,7 +362,7 @@ public sealed class DetailViewModel : Observable
     {
         if (!IsBackdrop) return;
         string? found = BackdropPicture.Problem(P);
-        PictureProblem = found == null ? "" : "The backdrop is using your colors instead of the picture. " + found;
+        PictureProblem = found == null ? "" : LinkText.Sentences(T.S("FlyoutVm.Backdrop.UsingColors"), found);
     }
 
     // --- Pointer spotlight ---
@@ -367,9 +381,9 @@ public sealed class DetailViewModel : Observable
         Reason = IsAction ? "" : app.State(id).Error?.Message ?? "";
         CanExtend = pending?.Deadline != null;
         int usual = P.Minutes.GetValueOrDefault(id);
-        TimerHint = pending?.Deadline is DateTimeOffset end ? $"On until {end.ToLocalTime():t}, {SwitchCaption.Span(end - now)} from now. Your setting is put back then."
-            : usual > 0 ? $"Turns off {SwitchCaption.Span(TimeSpan.FromMinutes(usual))} after you switch it on, and puts your setting back."
-            : "Stays on until you turn it off or choose Restore.";
+        TimerHint = pending?.Deadline is DateTimeOffset end ? T.F("FlyoutVm.Detail.TimerUntil", end.ToLocalTime(), SwitchCaption.Span(end - now))
+            : usual > 0 ? T.F("FlyoutVm.Detail.TimerUsual", SwitchCaption.Span(TimeSpan.FromMinutes(usual)))
+            : T.S("FlyoutVm.Detail.TimerNone");
         Raise(nameof(Preset)); RefreshMemberships(); Raise(nameof(ShelfShown)); Raise(nameof(ShelfMore)); Raise(nameof(ShelfHidden));
         // What Windows itself said about a switch that cannot be read, with its code. Never the caption.
         ReasonDetail = IsAction ? "" : app.State(id).Error?.Detail ?? "";
@@ -444,7 +458,7 @@ public sealed class FlyoutViewModel : Observable
             var wanted = new List<SwitchRow>();
             foreach (string id in order)
             {
-                var row = rows[id]; if (row.Look.Group != group.Name || row.Look.Kind == SwitchKind.Managed) continue;
+                var row = rows[id]; if (row.Look.Group != group.Key || row.Look.Kind == SwitchKind.Managed) continue;
                 row.Shelf = P.Shelves.GetValueOrDefault(id, "Shown"); row.Compact = P.Layout == "Compact";
                 if (row.Shelf == "Under Show all") more = true;
                 if (row.Shelf == "Hidden" || (row.Shelf == "Under Show all" && !all)) continue;
@@ -452,11 +466,11 @@ public sealed class FlyoutViewModel : Observable
             }
             if (!group.Items.SequenceEqual(wanted)) { group.Items.Clear(); foreach (var row in wanted) group.Items.Add(row); }
         }
-        HasMore = more; MoreText = all ? "Fewer switches" : "More switches";
+        HasMore = more; MoreText = all ? T.S("FlyoutVm.More.Fewer") : T.S("FlyoutVm.More.More");
         Raise(nameof(RowCount)); Raise(nameof(All));
         Refresh();
     }
-    bool hasMore; string moreText = "More switches";
+    bool hasMore; string moreText = T.S("FlyoutVm.More.More");
     public bool HasMore { get => hasMore; private set => Set(ref hasMore, value); }
     public string MoreText { get => moreText; private set => Set(ref moreText, value); }
 
@@ -492,7 +506,9 @@ public sealed class FlyoutViewModel : Observable
     }
 
     // --- Header, scene card, footer ---
-    string status = "All clear", recordTitle = "Record scene", recordSummary = "", recordButton = "Start", recordName = "Start Record scene", optionsName = "Record scene options", message = "", restoreLabel = "Restore";
+    // Until the first Refresh: nothing on, and the Record scene ready to start.
+    string status = T.S("FlyoutVm.Status.AllClear"), recordTitle = T.F("FlyoutVm.Scene.Title", "Record"), recordSummary = "", recordButton = T.S("FlyoutVm.Scene.Start"),
+        recordName = T.F("FlyoutVm.Scene.StartName", "Record"), optionsName = T.F("FlyoutVm.Scene.OptionsName", "Record"), message = "", restoreLabel = T.S("FlyoutVm.Restore");
     bool statusLive, recordBusy, canRestore;
     public string Status { get => status; private set => Set(ref status, value); }
     public bool StatusLive { get => statusLive; private set => Set(ref statusLive, value); }
@@ -507,12 +523,6 @@ public sealed class FlyoutViewModel : Observable
     public string RestoreLabel { get => restoreLabel; private set => Set(ref restoreLabel, value); }
     public bool CanRestore { get => canRestore; private set => Set(ref canRestore, value); }
 
-    static string Sentence(IReadOnlyList<string> names) => names.Count switch
-    {
-        0 => "",
-        1 => names[0],
-        _ => string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1],
-    };
     public void Refresh()
     {
         if (app.Coordinator == null || !Showing()) return;
@@ -522,25 +532,25 @@ public sealed class FlyoutViewModel : Observable
         Message = app.Notice;
         int active = journal.Entries.Select(e => e.Switch).Distinct().Count();
         string? runningName = app.Coordinator.RunningSceneName;
-        Status = active == 0 ? journal.Recording ? runningName + " scene" : "All clear" : active + " active"; StatusLive = active > 0 || journal.Recording;
-        RestoreLabel = active == 0 ? "Restore" : "Restore " + active; CanRestore = active > 0 || journal.Recording;
+        Status = active == 0 ? journal.Recording ? T.F("FlyoutVm.Status.Scene", runningName) : T.S("FlyoutVm.Status.AllClear") : T.F("FlyoutVm.Status.Active", active); StatusLive = active > 0 || journal.Recording;
+        RestoreLabel = active == 0 ? T.S("FlyoutVm.Restore") : T.F("FlyoutVm.Restore.Count", active); CanRestore = active > 0 || journal.Recording;
         // The card is about the scene that is running or about to start; otherwise the one that is picked.
         var scene = app.CountingScene ?? app.Coordinator.RunningScene ?? P.SelectedScene();
         RefreshScenes(journal.RunningScene ?? scene.Id); CanPickScene = !journal.Recording && app.CountdownLeft == null;
-        string name = journal.Recording ? runningName! : scene.Name; SceneOptionsName = name + " scene options";
-        if (app.CountdownLeft is int left) { RecordTitle = $"Starting in {left}…"; RecordSummary = "Cancel to leave everything as it is."; RecordButton = "Cancel"; RecordName = "Cancel the countdown"; RecordBusy = true; }
+        string name = journal.Recording ? runningName! : scene.Name; SceneOptionsName = T.F("FlyoutVm.Scene.OptionsName", name);
+        if (app.CountdownLeft is int left) { RecordTitle = T.F("FlyoutVm.Countdown.Title", left); RecordSummary = T.S("FlyoutVm.Countdown.Summary"); RecordButton = T.S("FlyoutVm.Countdown.Cancel"); RecordName = T.S("FlyoutVm.Countdown.CancelName"); RecordBusy = true; }
         else if (journal.Recording)
         {
-            RecordTitle = name + " scene is on"; RecordName = $"Stop {name} scene"; RecordBusy = true;
-            RecordButton = "Stop · " + Confirmations.Clock(journal.RecordingEnd is DateTimeOffset until ? until - now : now - (journal.RecordingStart ?? now));
-            RecordSummary = "Stop to put everything back as it was." + (journal.RecordingEnd is DateTimeOffset end ? $" Stops by itself in {SwitchCaption.Span(end - now)}." : "");
+            RecordTitle = T.F("FlyoutVm.Scene.TitleOn", name); RecordName = T.F("FlyoutVm.Scene.StopName", name); RecordBusy = true;
+            RecordButton = T.F("FlyoutVm.Scene.Stop", Confirmations.Clock(journal.RecordingEnd is DateTimeOffset until ? until - now : now - (journal.RecordingStart ?? now)));
+            RecordSummary = LinkText.Sentences(T.S("FlyoutVm.Scene.SummaryOn"), journal.RecordingEnd is DateTimeOffset end ? T.F("FlyoutVm.Scene.StopsItself", SwitchCaption.Span(end - now)) : "");
         }
         else
         {
-            RecordTitle = name + " scene"; RecordButton = "Start"; RecordName = $"Start {name} scene"; RecordBusy = false;
-            var names = scene.Switches.Distinct().Where(SwitchLook.IsSwitch).Select(id => Catalog.Find(id)?.Name.ToLowerInvariant()).OfType<string>().ToList();
-            string display = scene.Resolution != "As it is" ? $" Sets the display to {scene.Resolution}." : "";
-            RecordSummary = names.Count == 0 ? "Nothing is included yet. Choose what it turns on in its options." + display : $"Turns on {Sentence(names)}.{display}";
+            RecordTitle = T.F("FlyoutVm.Scene.Title", name); RecordButton = T.S("FlyoutVm.Scene.Start"); RecordName = T.F("FlyoutVm.Scene.StartName", name); RecordBusy = false;
+            var names = scene.Switches.Distinct().Where(SwitchLook.IsSwitch).Where(id => Catalog.Find(id) != null).Select(Catalog.Phrase).ToList();
+            string display = scene.Resolution != "As it is" ? T.F("FlyoutVm.Scene.SetsDisplay", scene.Resolution) : "";
+            RecordSummary = LinkText.Sentences(names.Count == 0 ? T.S("FlyoutVm.Scene.SummaryEmpty") : T.F("FlyoutVm.Scene.Summary", T.List(names)), display);
         }
         // One card per change that needs restoring. Cards are kept while their change is still listed, so a
         // confirmation that is open does not vanish on the next tick.
