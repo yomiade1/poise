@@ -43,15 +43,15 @@ internal sealed class ResolutionAdapter(Func<string> wanted, Func<string?> held)
             if (!EnumDisplayDevices(null, i, ref d, 0)) break;
             if ((d.Flags & 5) != 5) continue;
             var monitor = new Device { Size = (uint)Marshal.SizeOf<Device>(), Name = "", Description = "", Id = "", Key = "" };
-            if (!EnumDisplayDevices(d.Name, 0, ref monitor, 1) || string.IsNullOrEmpty(monitor.Id)) throw new InvalidOperationException("The primary monitor identity could not be resolved.");
+            if (!EnumDisplayDevices(d.Name, 0, ref monitor, 1) || string.IsNullOrEmpty(monitor.Id)) throw new InvalidOperationException(T.S("Adapter.Resolution.MonitorUnresolved"));
             return (d, d.Name + "|" + d.Id + "|" + monitor.Id);
         }
-        throw new InvalidOperationException("No primary monitor is available.");
+        throw new InvalidOperationException(T.S("Adapter.Resolution.NoPrimary"));
     }
     static Mode Current(string device)
     {
         var mode = new Mode { Size = (ushort)Marshal.SizeOf<Mode>(), DeviceName = "", FormName = "" };
-        if (!EnumDisplaySettings(device, -1, ref mode)) throw new InvalidOperationException("Current display mode could not be read.");
+        if (!EnumDisplaySettings(device, -1, ref mode)) throw new InvalidOperationException(T.S("Adapter.Resolution.ModeUnread"));
         return mode;
     }
     static string Value(Mode mode) => JsonSerializer.Serialize(new Values(mode.Width, mode.Height, mode.BitsPerPel, mode.Frequency));
@@ -75,18 +75,18 @@ internal sealed class ResolutionAdapter(Func<string> wanted, Func<string?> held)
     {
         var before = Observe(); if (before.On || !on) return new Change(before, before);
         string[] parts = wanted().Split('×', StringSplitOptions.TrimEntries);
-        if (parts.Length != 2 || !uint.TryParse(parts[0], out uint width) || !uint.TryParse(parts[1], out uint height)) throw new InvalidOperationException("Choose a supported resolution for this scene first.");
+        if (parts.Length != 2 || !uint.TryParse(parts[0], out uint width) || !uint.TryParse(parts[1], out uint height)) throw new InvalidOperationException(T.S("Adapter.Resolution.ChooseFirst"));
         var (device, _) = Primary(); var mode = Current(device.Name); mode.Width = width; mode.Height = height;
         mode.Fields = 0x80000 | 0x100000 | 0x40000 | 0x400000;
-        if (ChangeDisplaySettingsEx(device.Name, ref mode, 0, 2, 0) != 0) throw new InvalidOperationException("This monitor does not support that resolution with its current refresh rate and color depth.");
+        if (ChangeDisplaySettingsEx(device.Name, ref mode, 0, 2, 0) != 0) throw new InvalidOperationException(T.S("Adapter.Resolution.Unsupported"));
         return new Change(before, new(before.Identity, Value(mode), true));
     });
     protected override void Apply(Snapshot target)
     {
-        var (device, identity) = Primary(); if (identity != target.Identity) throw new InvalidOperationException("The primary monitor identity changed. Its mode was not modified.");
+        var (device, identity) = Primary(); if (identity != target.Identity) throw new InvalidOperationException(T.S("Adapter.Resolution.MonitorChanged"));
         var values = JsonSerializer.Deserialize<Values>(target.Value)!; var mode = Current(device.Name);
         mode.Width = values.Width; mode.Height = values.Height; mode.BitsPerPel = values.Bits; mode.Frequency = values.Frequency; mode.Fields = 0x80000 | 0x100000 | 0x40000 | 0x400000;
-        if (ChangeDisplaySettingsEx(device.Name, ref mode, 0, 2, 0) != 0) throw new InvalidOperationException("The requested display mode is no longer supported.");
-        int result = ChangeDisplaySettingsEx(device.Name, ref mode, 0, 0, 0); if (result != 0) throw new InvalidOperationException("Windows refused the display mode (" + result + ").");
+        if (ChangeDisplaySettingsEx(device.Name, ref mode, 0, 2, 0) != 0) throw new InvalidOperationException(T.S("Adapter.Resolution.NoLongerSupported"));
+        int result = ChangeDisplaySettingsEx(device.Name, ref mode, 0, 0, 0); if (result != 0) throw new InvalidOperationException(T.F("Adapter.Resolution.Refused", result));
     }
 }

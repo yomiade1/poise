@@ -24,27 +24,51 @@ sealed class Manifest
 sealed record Options(string Target, bool Remove, bool Isolated, bool Quiet, bool CloseApp, bool NoLaunch, string? DataDir, string? ErrorFile);
 // How far the work has got, from 0 to 1, and what is being done.
 readonly record struct Step(double Fraction, string Text);
-// Everything the installer says. English for now, in one place.
+// Everything the installer says, by key (Strings/en.setup.json), in one place. What stops an install or an
+// uninstall is under Setup.Error, where it is thrown.
 static class SetupText
 {
-    public const string InstallTitle = "Install Poise", UninstallTitle = "Uninstall Poise";
-    public const string InstallLead = "A clean screen, one click away.", UninstallLead = "Removes the app and its shortcuts. Your settings and restoration journal are kept.";
-    public static string Facts(string version, string architecture) => $"Version {version} for Windows 11 ({architecture}). No administrator access is needed, and the .NET runtime is included.";
-    public const string UninstallFacts = "Only files this installer put there are removed. Anything you added or changed stays.";
-    public const string InstallsTo = "Installs to", RemovesFrom = "Removes from";
-    public const string Install = "Install", Uninstall = "Uninstall", Cancel = "Cancel", Close = "Close", TryAgain = "Try again", OpenPoise = "Open Poise", CloseAndContinue = "Close Poise and continue";
-    public const string RunningTitle = "Poise is running";
-    public const string RunningInstall = "Setup can ask Poise to close. Poise first puts back everything it changed, and it is started again when the new version is in place.";
-    public const string RunningUninstall = "Setup can ask Poise to close. Poise first puts back everything it changed.";
-    public const string Checking = "Checking…", Closing = "Asking Poise to close…", CheckingFiles = "Checking the files to install…", BackingUp = "Keeping a copy of the previous version…", Registering = "Adding the Start menu shortcut and the uninstall entry…", Finishing = "Finishing…", Removing = "Removing files…", Starting = "Starting Poise…";
-    public static string Copying(string name) => $"Copying {name}…";
-    public const string Installed = "Poise is installed. Open it now, or later from the Start menu.", InstalledAndRestarted = "Poise is installed and running again in the notification area.", Removed = "Poise was removed. Your settings were kept.";
-    public const string InstallFailed = "Poise could not be installed", UninstallFailed = "Poise could not be removed";
-    public const string ProgressName = "Progress";
-    public const string Foot = "Desktop controls, presentation tools and reversible settings. No account required.";
-    public const string StillRunning = "Quit Poise from its tray menu before installing or removing it. That restores your settings first.";
-    public const string DidNotClose = "Poise did not close. It may be waiting for an answer from you: look for its window, or quit Poise from its tray menu, then try again. Nothing was changed.";
-    public const string Usage = "Poise-Setup.exe [--quiet] [--close-app] [--no-launch] [--target FOLDER] [--uninstall] [--isolated] [--error-file FILE]\n\n--quiet\tNo window. Exit code 0 on success, 1 on failure.\n--close-app\tIf Poise is running, ask it to close first (it restores everything it changed) and start it again afterwards. Without this a quiet run refuses while Poise is running.\n--no-launch\tDo not start Poise again after --close-app.\n--target FOLDER\tInstall to, or remove from, this folder. Default: %LOCALAPPDATA%\\Programs\\Poise.\n--uninstall\tRemove Poise. Settings are kept.\n--isolated\tFiles only: no Start menu shortcut, uninstall entry or poise:// registration.\n--error-file FILE\tWrite the reason for a failure to this file.";
+    public static string InstallTitle => T.S("Setup.InstallTitle");
+    public static string UninstallTitle => T.S("Setup.UninstallTitle");
+    public static string InstallLead => T.S("Setup.InstallLead");
+    public static string UninstallLead => T.S("Setup.UninstallLead");
+    public static string Facts(string version, string architecture) => T.F("Setup.Facts", version, architecture);
+    public static string UninstallFacts => T.S("Setup.UninstallFacts");
+    public static string InstallsTo => T.S("Setup.InstallsTo");
+    public static string RemovesFrom => T.S("Setup.RemovesFrom");
+    public static string Install => T.S("Setup.Install");
+    public static string Uninstall => T.S("Setup.Uninstall");
+    public static string Cancel => T.S("Setup.Cancel");
+    public static string Close => T.S("Setup.Close");
+    public static string TryAgain => T.S("Setup.TryAgain");
+    public static string OpenPoise => T.S("Setup.OpenPoise");
+    public static string CloseAndContinue => T.S("Setup.CloseAndContinue");
+    public static string RunningTitle => T.S("Setup.RunningTitle");
+    public static string RunningInstall => T.S("Setup.RunningInstall");
+    public static string RunningUninstall => T.S("Setup.RunningUninstall");
+    public static string Checking => T.S("Setup.Checking");
+    public static string Closing => T.S("Setup.Closing");
+    public static string CheckingFiles => T.S("Setup.CheckingFiles");
+    public static string BackingUp => T.S("Setup.BackingUp");
+    public static string Registering => T.S("Setup.Registering");
+    public static string Finishing => T.S("Setup.Finishing");
+    public static string Removing => T.S("Setup.Removing");
+    public static string Starting => T.S("Setup.Starting");
+    public static string Copying(string name) => T.F("Setup.Copying", name);
+    public static string Installed => T.S("Setup.Installed");
+    public static string InstalledAndRestarted => T.S("Setup.InstalledAndRestarted");
+    public static string Removed => T.S("Setup.Removed");
+    public static string InstallFailed => T.S("Setup.InstallFailed");
+    public static string UninstallFailed => T.S("Setup.UninstallFailed");
+    public static string ProgressName => T.S("Setup.ProgressName");
+    public static string Foot => T.S("Setup.Foot");
+    public static string StillRunning => T.S("Setup.StillRunning");
+    public static string DidNotClose => T.S("Setup.DidNotClose");
+    public static string Usage => T.S("Setup.Usage");
+    // The caption of a message shown without the window.
+    public static string Caption => T.S("Setup.Caption");
+    // What a screen reader is told when a card appears: its title, then what it says.
+    public static string Announce(string title, string text) => T.F("Setup.Announce", title, text);
 }
 static class Program
 {
@@ -68,9 +92,9 @@ static class Program
         string target = options.Target; bool remove = options.Remove;
         try
         {
-            if (args.Contains("--help") || args.Contains("/?")) { if (!options.Quiet) MessageBox.Show(SetupText.Usage, "Poise Setup", MessageBoxButton.OK, MessageBoxImage.Information); return 0; }
-            if (Environment.OSVersion.Version.Build < 22000) throw new NotSupportedException(Architecture == "ARM64" ? "This build requires Windows 11 on ARM64 or newer." : "This build requires Windows 11 x64 or newer.");
-            if (!Environment.Is64BitOperatingSystem) throw new NotSupportedException("An x64 Windows installation is required.");
+            if (args.Contains("--help") || args.Contains("/?")) { if (!options.Quiet) MessageBox.Show(SetupText.Usage, SetupText.Caption, MessageBoxButton.OK, MessageBoxImage.Information); return 0; }
+            if (Environment.OSVersion.Version.Build < 22000) throw new NotSupportedException(T.S(Architecture == "ARM64" ? "Setup.Error.NeedsWindows11Arm64" : "Setup.Error.NeedsWindows11X64"));
+            if (!Environment.Is64BitOperatingSystem) throw new NotSupportedException(T.S("Setup.Error.NeedsX64"));
             // The installer's own look, checked without installing anything.
             if (Arg(args, "--smoke") is string smoke) return Smoke(options, smoke);
             ValidatePath(target);
@@ -85,7 +109,7 @@ static class Program
             var app = Themed();
             app.Run(new SetupWindow(options)); return 0;
         }
-        catch (Exception ex) { WriteError(options, ex); if (!options.Quiet) MessageBox.Show(ex.Message, "Poise Setup", MessageBoxButton.OK, MessageBoxImage.Error); return 1; }
+        catch (Exception ex) { WriteError(options, ex); if (!options.Quiet) MessageBox.Show(ex.Message, SetupText.Caption, MessageBoxButton.OK, MessageBoxImage.Error); return 1; }
     }
     internal static void WriteError(Options options, Exception ex) { try { if (options.ErrorFile != null) File.WriteAllText(options.ErrorFile, ex.ToString()); } catch (Exception inner) when (inner is IOException or UnauthorizedAccessException) { } }
     // An application wearing Poise's theme: high contrast when Windows has it on, otherwise Windows' own light or dark.
@@ -114,7 +138,7 @@ static class Program
         foreach (var p in Process.GetProcessesByName("Poise"))
         {
             using (p) try { running |= Path.GetFullPath(p.MainModule!.FileName).Equals(Path.Combine(target, "Poise.exe"), StringComparison.OrdinalIgnoreCase); }
-            catch (System.ComponentModel.Win32Exception) { throw new IOException("Cannot verify whether Poise is running. Close it before continuing."); }
+            catch (System.ComponentModel.Win32Exception) { throw new IOException(T.S("Setup.Error.CannotVerifyRunning")); }
             catch (InvalidOperationException) { } // It ended while we were looking.
         }
         return running;
@@ -160,7 +184,7 @@ static class Program
                     (SetupWindow.Stage.Running, 0, "", SetupText.Cancel),
                     (SetupWindow.Stage.Working, 0.42, SetupText.Copying("Poise.exe"), ""),
                     (SetupWindow.Stage.Done, 1, remove ? SetupText.Removed : SetupText.Installed, remove ? SetupText.Close : SetupText.OpenPoise),
-                    (SetupWindow.Stage.Failed, 0, "An unowned file occupies README.md. Nothing was changed.", SetupText.TryAgain),
+                    (SetupWindow.Stage.Failed, 0, T.F("Setup.Error.UnownedFile", "README.md"), SetupText.TryAgain),
                 };
                 foreach (var stage in stages)
                 {
@@ -201,8 +225,8 @@ static class Program
     }
     static void ValidatePath(string target)
     {
-        if (target == Path.GetPathRoot(target)) throw new InvalidOperationException("Cannot install into a drive root.");
-        for (DirectoryInfo? dir = new(target); dir != null; dir = dir.Parent) if (dir.Exists && dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidOperationException("Installation paths cannot traverse symbolic links or junctions.");
+        if (target == Path.GetPathRoot(target)) throw new InvalidOperationException(T.S("Setup.Error.DriveRoot"));
+        for (DirectoryInfo? dir = new(target); dir != null; dir = dir.Parent) if (dir.Exists && dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new InvalidOperationException(T.S("Setup.Error.Links"));
     }
     static bool SafeName(string n) => Path.GetFileName(n) == n && n is not ("." or ".." or "") && n != Marker;
     static Manifest? Existing(string target)
@@ -210,8 +234,8 @@ static class Program
         string path = Path.Combine(target, Marker); if (!File.Exists(path)) return null;
         Manifest? m;
         try { m = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(path)); } catch (JsonException) { m = null; }
-        if (m is null) throw new InvalidDataException("Installation marker is unreadable; files were not changed.");
-        if (m.Product != Product || m.Version != 1 || m.Files is null || !m.Files.Keys.All(SafeName) || (m.Pending != null && !m.Pending.Keys.All(SafeName))) throw new InvalidDataException("Unrecognized installation marker; files were not changed.");
+        if (m is null) throw new InvalidDataException(T.S("Setup.Error.MarkerUnreadable"));
+        if (m.Product != Product || m.Version != 1 || m.Files is null || !m.Files.Keys.All(SafeName) || (m.Pending != null && !m.Pending.Keys.All(SafeName))) throw new InvalidDataException(T.S("Setup.Error.MarkerUnrecognized"));
         return m;
     }
     static bool Owned(Manifest m, string name, string hash) => m.Files.GetValueOrDefault(name) == hash || m.Pending?.GetValueOrDefault(name) == hash;
@@ -232,10 +256,10 @@ static class Program
         {
             JsonDocument doc;
             try { doc = JsonDocument.Parse(File.ReadAllText(journal)); }
-            catch (JsonException) { throw new IOException("Poise's restoration journal could not be read, so setup cannot tell whether changes still need restoring. Open Poise to review it. Nothing was changed."); }
+            catch (JsonException) { throw new IOException(T.S("Setup.Error.JournalUnreadable")); }
             using (doc)
                 if (doc.RootElement.ValueKind != JsonValueKind.Object || (doc.RootElement.TryGetProperty("Entries", out var entries) && (entries.ValueKind != JsonValueKind.Array || entries.GetArrayLength() > 0)))
-                    throw new IOException("Poise has changes awaiting restoration. Open Poise, use Restore Everything (or Forget changes you have checked), then quit before continuing.");
+                    throw new IOException(T.S("Setup.Error.ChangesPending"));
         }
     }
     static string BackupPattern(string target) => Path.GetFileName(target.TrimEnd(Path.DirectorySeparatorChar)) + ".backup-*.zip";
@@ -260,7 +284,7 @@ static class Program
     {
         progress?.Report(new(0.04, SetupText.Checking));
         EnsureStopped(target, dataDir); ValidatePath(target); var previous = Existing(target);
-        if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any() && previous == null) throw new IOException("The destination is not a recognized Poise installation. Existing files were preserved.");
+        if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any() && previous == null) throw new IOException(T.S("Setup.Error.NotPoiseFolder"));
         using var payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip")!; using var zip = new ZipArchive(payload, ZipArchiveMode.Read);
         // Pass 1: validate and hash everything before touching the destination.
         var files = new Dictionary<string, string>();
@@ -269,7 +293,7 @@ static class Program
         progress?.Report(new(0.05, SetupText.CheckingFiles));
         foreach (var entry in zip.Entries)
         {
-            if (!SafeName(entry.FullName) || entry.Length > 400_000_000) throw new InvalidDataException("Unexpected installer payload.");
+            if (!SafeName(entry.FullName) || entry.Length > 400_000_000) throw new InvalidDataException(T.S("Setup.Error.Payload"));
             using var input = entry.Open(); files.Add(entry.FullName, Hash(input));
             seen += entry.Length; progress?.Report(new(0.05 + 0.20 * seen / total, SetupText.CheckingFiles));
         }
@@ -277,14 +301,14 @@ static class Program
         if (!isolated)
         {
             using var protocol = Registry.CurrentUser.OpenSubKey(@"Software\Classes\poise");
-            if (protocol != null && protocol.GetValue("PoiseOwner") as string != Product) throw new IOException("The poise URI is registered to another application. It was preserved.");
+            if (protocol != null && protocol.GetValue("PoiseOwner") as string != Product) throw new IOException(T.S("Setup.Error.LinkTaken"));
             using var uninstall = Registry.CurrentUser.OpenSubKey(UninstallKey);
-            if (uninstall != null && uninstall.GetValue("InstallLocation") as string != target) throw new IOException("Another Poise installation is registered. Remove it before installing at a different path.");
-            if (File.Exists(Shortcut) && previous == null) throw new IOException("A Start menu shortcut with this name already exists. It was preserved.");
+            if (uninstall != null && uninstall.GetValue("InstallLocation") as string != target) throw new IOException(T.S("Setup.Error.AnotherInstallation"));
+            if (File.Exists(Shortcut) && previous == null) throw new IOException(T.S("Setup.Error.ShortcutTaken"));
         }
         foreach (string name in files.Keys)
             if (File.Exists(Path.Combine(target, name)) && previous != null && !previous.Files.ContainsKey(name) && previous.Pending?.ContainsKey(name) != true)
-                throw new IOException("An unowned file occupies " + name + ". Nothing was changed.");
+                throw new IOException(T.F("Setup.Error.UnownedFile", name));
         if (previous != null)
         {
             progress?.Report(new(0.27, SetupText.BackingUp));
@@ -335,16 +359,16 @@ static class Program
     {
         string path = Path.Combine(target, name), temp = path + ".new";
         using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None)) { write(output); output.Flush(true); }
-        if (HashFile(temp) != hash) { File.Delete(temp); throw new InvalidDataException("A file changed while it was being installed: " + name); }
+        if (HashFile(temp) != hash) { File.Delete(temp); throw new InvalidDataException(T.F("Setup.Error.FileChanged", name)); }
         File.Move(temp, path, true);
     }
     static void Uninstall(string target, bool isolated, string? dataDir = null, IProgress<Step>? progress = null)
     {
         progress?.Report(new(0.05, SetupText.Checking));
-        ValidatePath(target); EnsureStopped(target, dataDir); var manifest = Existing(target) ?? throw new IOException("Not a recognized Poise installation.");
+        ValidatePath(target); EnsureStopped(target, dataDir); var manifest = Existing(target) ?? throw new IOException(T.S("Setup.Error.NotInstalled"));
         if (manifest.Integrations && !isolated)
         {
-            using (var key = Registry.CurrentUser.OpenSubKey(UninstallKey)) if (key != null && key.GetValue("InstallLocation") as string != target) throw new IOException("Registered installation identity changed; nothing was removed.");
+            using (var key = Registry.CurrentUser.OpenSubKey(UninstallKey)) if (key != null && key.GetValue("InstallLocation") as string != target) throw new IOException(T.S("Setup.Error.IdentityChanged"));
             using (var protocol = Registry.CurrentUser.OpenSubKey(@"Software\Classes\poise"))
             {
                 using var command = protocol?.OpenSubKey(@"shell\open\command");
@@ -370,7 +394,7 @@ static class Program
         }
         foreach (string file in Directory.Exists(target) ? Directory.EnumerateFiles(target, "*.new").ToArray() : [])
             if (manifest.Files.ContainsKey(Path.GetFileNameWithoutExtension(file))) File.Delete(file); // Left by an interrupted install.
-        if (modified.Count > 0) throw new IOException("Modified files were preserved: " + string.Join(", ", modified));
+        if (modified.Count > 0) throw new IOException(T.F("Setup.Error.ModifiedKept", string.Join(", ", modified)));
         foreach (string backup in Backups(target).ToArray()) try { File.Delete(backup); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         File.Delete(Path.Combine(target, Marker)); if (!Directory.EnumerateFileSystemEntries(target).Any()) Directory.Delete(target);
     }

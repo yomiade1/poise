@@ -57,7 +57,7 @@ public partial class SetupWindow : Window
     // Install or Uninstall was pressed. If Poise is running from this folder, ask before anything else.
     void Begin()
     {
-        try { if (Program.Running(options.Target)) { Show(Stage.Running); Announce(RunningTitle, RunningTitle.Text + ". " + RunningText.Text); return; } }
+        try { if (Program.Running(options.Target)) { Show(Stage.Running); Announce(RunningTitle, SetupText.Announce(RunningTitle.Text, RunningText.Text)); return; } }
         catch (Exception ex) { Fail(ex); return; }
         Work(closeFirst: false);
     }
@@ -81,7 +81,7 @@ public partial class SetupWindow : Window
     {
         Program.WriteError(options, ex);
         FailedTitle.Text = options.Remove ? SetupText.UninstallFailed : SetupText.InstallFailed; FailedText.Text = ex.Message;
-        Show(Stage.Failed); Announce(FailedTitle, FailedTitle.Text + ". " + ex.Message);
+        Show(Stage.Failed); Announce(FailedTitle, SetupText.Announce(FailedTitle.Text, ex.Message));
     }
     // For the installer's own smoke check: each stage as a user would meet it, without touching the PC.
     internal void Stage_(Stage stage, double progress = 0, string text = "")

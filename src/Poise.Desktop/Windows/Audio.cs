@@ -29,7 +29,7 @@ public static class Audio
     public static Snapshot Microphone(string identity, string? values = null)
     {
         string[] ids = identity.Split('|');
-        if (values != null && (values.Length != ids.Length || values.Any(c => c is not ('0' or '1')))) throw new InvalidOperationException("The recorded microphone state is not in a recognized format. It was preserved.");
+        if (values != null && (values.Length != ids.Length || values.Any(c => c is not ('0' or '1')))) throw new InvalidOperationException(T.S("Adapter.Microphone.BadRecord"));
         return Microphones(ids, values);
     }
     static string[] DefaultCaptureIds()
@@ -45,7 +45,7 @@ public static class Audio
                 finally { if (device != null) Marshal.ReleaseComObject(device); }
             }
         });
-        if (ids.Count == 0) throw new InvalidOperationException("No microphone is connected.");
+        if (ids.Count == 0) throw new InvalidOperationException(T.S("Adapter.Microphone.None"));
         ids.Sort(StringComparer.Ordinal); return [.. ids];
     }
     static Snapshot Microphones(string[] ids, string? values)
@@ -58,9 +58,9 @@ public static class Audio
                 IDevice? device = null; IEndpointVolume? volume = null;
                 try
                 {
-                    try { e.GetDevice(ids[i], out device); } catch (COMException) { throw new InvalidOperationException("A microphone Poise muted is no longer known to Windows. Check it in Sound settings, then Forget this change."); }
+                    try { e.GetDevice(ids[i], out device); } catch (COMException) { throw new InvalidOperationException(T.S("Adapter.Microphone.Unknown")); }
                     device.GetState(out uint state);
-                    if (state != Active) throw new InvalidOperationException("A microphone Poise muted is disconnected. Reconnect it to restore it, or Forget this change.");
+                    if (state != Active) throw new InvalidOperationException(T.S("Adapter.Microphone.Disconnected"));
                     var iid = typeof(IEndpointVolume).GUID; device.Activate(ref iid, 23, IntPtr.Zero, out object obj); volume = (IEndpointVolume)obj;
                     if (values != null) { var context = Guid.Empty; volume.SetMute(values[i] == '1', ref context); }
                     volume.GetMute(out bool muted); bits[i] = muted ? '1' : '0';
@@ -81,7 +81,7 @@ public static class Audio
             if (set.HasValue) { var context = Guid.Empty; volume.SetMute(set.Value, ref context); }
             volume.GetMute(out bool mute); found = new(id, mute ? "1" : "0", mute);
         });
-        return found ?? throw new InvalidOperationException(endpointId == null ? "No Windows System Sounds session exists yet. Play a system sound and try again." : "The output device Poise changed has no System Sounds session right now. Reconnect it to restore, or Forget this change.");
+        return found ?? throw new InvalidOperationException(T.S(endpointId == null ? "Adapter.Alerts.NoSession" : "Adapter.Alerts.NoSessionNow"));
     }
     static void WithEnumerator(Action<IDevices> action)
     {
@@ -183,9 +183,9 @@ public static class Audio
             if (endpointId == null) enumerator.GetDefaultAudioEndpoint(Render, Console, out endpoint);
             else
             {
-                try { enumerator.GetDevice(endpointId, out endpoint); } catch (COMException) { throw new InvalidOperationException("The output device Poise changed is no longer known to Windows. Check it in Sound settings, then Forget this change."); }
+                try { enumerator.GetDevice(endpointId, out endpoint); } catch (COMException) { throw new InvalidOperationException(T.S("Adapter.Alerts.Unknown")); }
                 endpoint.GetState(out uint state);
-                if (state != Active) throw new InvalidOperationException("The output device Poise changed is disconnected. Reconnect it to restore, or Forget this change.");
+                if (state != Active) throw new InvalidOperationException(T.S("Adapter.Alerts.Disconnected"));
             }
             endpoint.GetId(out string id);
             var iid = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");

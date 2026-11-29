@@ -23,7 +23,7 @@ internal sealed class OverlayAdapter(string id, Preferences preferences, Func<ni
     public override Result<Change> Prepare(bool on)
     {
         Note = null;
-        if (on && (Id == "backdrop" ? preferences.BackdropDisplay : preferences.SpotlightDisplay) == "Chosen") { Chosen(out bool fellBack); if (fellBack) Note = $"The display chosen for {(Id == "backdrop" ? "the backdrop" : "the spotlight")} is not connected, so the primary display is used."; }
+        if (on && (Id == "backdrop" ? preferences.BackdropDisplay : preferences.SpotlightDisplay) == "Chosen") { Chosen(out bool fellBack); if (fellBack) Note = T.S(Id == "backdrop" ? "Adapter.Overlay.NotConnected.Backdrop" : "Adapter.Overlay.NotConnected.Spotlight"); }
         return base.Prepare(on);
     }
     // For the smoke walk: the device names of the displays covered now.
@@ -79,7 +79,7 @@ internal sealed class OverlayWindow : Window
     public OverlayWindow(bool spotlight, Preferences preferences, System.Drawing.Rectangle bounds)
     {
         this.spotlight = spotlight; this.preferences = preferences; this.bounds = bounds;
-        Title = spotlight ? "Poise pointer spotlight" : "Poise backdrop";
+        Title = T.S(spotlight ? "Adapter.Overlay.Title.Spotlight" : "Adapter.Overlay.Title.Backdrop");
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true; Background = Brushes.Transparent;
         ShowInTaskbar = false; ShowActivated = false; Topmost = spotlight; IsHitTestVisible = false;
         Width = bounds.Width; Height = bounds.Height; Left = bounds.X; Top = bounds.Y;
@@ -171,9 +171,9 @@ internal static class BackdropPicture
     internal static ImageBrush? Load(string path, int pixelWidth, out string? problem)
     {
         problem = null;
-        if (string.IsNullOrWhiteSpace(path)) { problem = "No picture has been chosen."; return null; }
-        if (!IsLocal(path)) { problem = "Only pictures on this PC's own drives can be used, not network locations."; return null; }
-        if (!System.IO.File.Exists(path)) { problem = "The picture file is no longer there: " + path; return null; }
+        if (string.IsNullOrWhiteSpace(path)) { problem = T.S("Adapter.Picture.None"); return null; }
+        if (!IsLocal(path)) { problem = T.S("Adapter.Picture.NotLocal"); return null; }
+        if (!System.IO.File.Exists(path)) { problem = T.F("Adapter.Picture.Missing", path); return null; }
         try
         {
             var bitmap = new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.DecodePixelWidth = Math.Max(1, pixelWidth); bitmap.UriSource = new Uri(path, UriKind.Absolute); bitmap.EndInit(); bitmap.Freeze();
@@ -181,7 +181,7 @@ internal static class BackdropPicture
         }
         catch (Exception ex) when (ex is ArgumentException or System.IO.IOException or NotSupportedException or FormatException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            problem = "Windows could not open this picture. The file may be damaged, or it may be in a format (such as WebP or HEIC) that needs an extension from the Microsoft Store.";
+            problem = T.S("Adapter.Picture.Unreadable");
             Log.Write($"backdrop picture {path}: {ex.GetType().Name}: {ex.Message}"); return null;
         }
     }
@@ -190,7 +190,7 @@ internal static class BackdropPicture
     {
         if (p.Look is not ("Picture" or "Wallpaper")) return null;
         string path = Path(p);
-        if (p.Look == "Wallpaper" && string.IsNullOrWhiteSpace(path)) return "Windows has no wallpaper picture set (a solid color or a slideshow that has not started).";
+        if (p.Look == "Wallpaper" && string.IsNullOrWhiteSpace(path)) return T.S("Adapter.Picture.NoWallpaper");
         Load(path, 96, out string? problem); return problem;
     }
 }

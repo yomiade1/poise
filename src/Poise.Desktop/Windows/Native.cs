@@ -62,7 +62,7 @@ internal static class Native
     static (PixelRect Work, double Scale) Monitor(nint monitor)
     {
         var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
-        if (monitor == 0 || !GetMonitorInfo(monitor, ref info)) throw new InvalidOperationException("The display Poise should open on could not be read.");
+        if (monitor == 0 || !GetMonitorInfo(monitor, ref info)) throw new InvalidOperationException(T.S("Adapter.Window.DisplayUnread"));
         double scale = GetDpiForMonitor(monitor, 0, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1;
         return (new(info.Work.Left, info.Work.Top, info.Work.Right - info.Work.Left, info.Work.Bottom - info.Work.Top), scale);
     }
@@ -112,7 +112,7 @@ internal static class Native
     internal static AppBar Bar() => new() { Size = (uint)Marshal.SizeOf<AppBar>() };
     internal static string Identity(nint hwnd)
     {
-        if (!IsWindow(hwnd)) throw new InvalidOperationException("The window no longer exists.");
+        if (!IsWindow(hwnd)) throw new InvalidOperationException(T.S("Adapter.Window.Gone"));
         GetWindowThreadProcessId(hwnd, out uint pid);
         using var p = Process.GetProcessById((int)pid);
         return $"{hwnd.ToInt64()}:{pid}:{p.StartTime.ToUniversalTime().Ticks}";
