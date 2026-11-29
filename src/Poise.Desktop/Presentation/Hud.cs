@@ -113,7 +113,7 @@ public sealed class Hud(DesktopApp app)
         pill.PillGlyph.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, what.On ? "OnAccent" : "Text");
         Place(pill); if (fresh) Arrive(pill); else { pill.Body.BeginAnimation(UIElement.OpacityProperty, null); pill.Body.Opacity = 1; }
         pillTimer.Stop(); pillTimer.Start();
-        Announce(pill.PillTitle, what.Detail.Length > 0 ? $"{what.Title}. {what.Detail}" : what.Title);
+        Announce(pill.PillTitle, what.Detail.Length > 0 ? T.F("Hud.Announce.Confirmation", what.Title, what.Detail) : what.Title);
         Log.Write("confirmed on screen: " + what.Title);
     }
     internal void EndConfirmation() { pillTimer.Stop(); pill?.Hide(); }
@@ -124,9 +124,9 @@ public sealed class Hud(DesktopApp app)
         Wire();
         if (count == null) { count = new HudWindow(HudWindow.Kind.Countdown); count.CountCancel.Click += (_, _) => cancelCountdown?.Invoke(); }
         cancelCountdown = cancel; bool fresh = !count.IsVisible;
-        count.CountTitle.Text = title; count.CountDetail.Text = detail; count.CountNumber.Text = left.ToString();
+        count.CountTitle.Text = title; count.CountDetail.Text = detail; count.CountNumber.Text = left.ToString(T.Culture);
         Place(count); if (fresh) Arrive(count);
-        Announce(count.CountTitle, fresh ? $"{title} in {left}. {detail}" : left.ToString(), important: fresh);
+        Announce(count.CountTitle, fresh ? T.F("Hud.Announce.Countdown", title, left, detail) : left.ToString(T.Culture), important: fresh);
     }
     public void EndCountdown() { cancelCountdown = null; Leave(count); }
 
@@ -145,11 +145,11 @@ public sealed class Hud(DesktopApp app)
         this.retry = retry; this.details = details; bool fresh = !problem.IsVisible;
         problem.ProblemTitle.Text = title; problem.ProblemText.Text = text;
         problem.ProblemRetry.Visibility = retry != null ? Visibility.Visible : Visibility.Collapsed;
-        problem.ProblemDetails.Content = retry != null ? "Details" : "Open Poise";
-        AutomationProperties.SetName(problem.ProblemDetails, retry != null ? "Details, in Settings" : "Open Poise");
+        problem.ProblemDetails.Content = retry != null ? T.S("Hud.Problem.Details") : T.S("Hud.Problem.Open");
+        AutomationProperties.SetName(problem.ProblemDetails, retry != null ? T.S("Hud.Problem.Details.Name") : T.S("Hud.Problem.Open"));
         Place(problem, corner: true); if (fresh) Arrive(problem);
         problemTimer.Stop(); if (lifetime is TimeSpan life) { problemTimer.Interval = life; problemTimer.Start(); }
-        Announce(problem.ProblemTitle, $"{title}. {text}", important: true);
+        Announce(problem.ProblemTitle, T.F("Hud.Announce.Problem", title, text), important: true);
     }
     // Whether the card showing now is one that waits for a decision.
     internal bool ProblemWaits => problem is { IsVisible: true } && retry != null;
@@ -186,7 +186,7 @@ public sealed class Hud(DesktopApp app)
         // If the keyboard was moved here for an earlier question, the card goes back to never taking focus.
         if (new WindowInteropHelper(consent).Handle is nint shown && shown != 0) Native.SetWindowLongPtr(shown, -20, Native.GetWindowLongPtr(shown, -20) | 0x08000000);
         Place(consent); Arrive(consent);
-        Announce(consent.ConsentTitle, $"{ask.Title}. {ask.Detail} {LinkText.Source}", important: true);
+        Announce(consent.ConsentTitle, T.F("Hud.Announce.Consent", ask.Title, ask.Detail, LinkText.Source), important: true);
         Log.Write("asked on screen: " + ask.Title);
     }
     internal HudWindow? ConsentCard => consent is { IsVisible: true } ? consent : null;

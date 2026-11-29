@@ -29,11 +29,11 @@ public partial class KeyboardLockWindow : Window
             else { dot.Fill = null; dot.SetResourceReference(Shape.StrokeProperty, "Ctl"); }
         }
         Progress.Text = Confirmations.EscProgress(Pressed);
-        if (announce) Hud.Announce(Progress, Confirmations.EscProgressName(Pressed) + ". " + Progress.Text);
+        if (announce) Hud.Announce(Progress, T.F("KeyboardLock.Announce.Progress", Confirmations.EscProgressName(Pressed), Progress.Text));
     }
     public void Place()
     {
         Hud.Place(this);
-        Hud.Announce(Progress, "Keyboard locked. " + Progress.Text + ", or use the Unlock button with the mouse.", important: true);
+        Hud.Announce(Progress, T.F("KeyboardLock.Announce.Locked", Progress.Text), important: true);
     }
 }
