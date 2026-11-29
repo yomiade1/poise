@@ -66,7 +66,7 @@ if ($l.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $localeData 'l
     if (Test-Path -LiteralPath $localeLog) { Get-Content -LiteralPath $localeLog -Tail 30 }
     throw "The locale walk failed with exit code $($l.ExitCode). Its findings are above."
 }
-$locale = Get-Content -LiteralPath (Join-Path $localeData 'locale-result.json') -Raw | ConvertFrom-Json
+$localeResult = Get-Content -LiteralPath (Join-Path $localeData 'locale-result.json') -Raw | ConvertFrom-Json
 foreach ($name in @('pseudo/flyout-list.png', 'pseudo/settings-general-900.png', 'pseudo/settings-scenes-480.png', 'pseudo/feedback-consent.png', 'rtl/flyout-list.png', 'rtl/settings-general-900.png', 'rtl/feedback-consent.png')) {
     if (-not (Test-Path -LiteralPath (Join-Path $localeShots $name))) { throw "Missing locale screenshot: $name" }
 }
@@ -82,7 +82,7 @@ foreach ($pass in @(@('setup-pseudo', '--pseudo'), @('setup-rtl', '--pseudo', '-
     $passed = Get-Content -LiteralPath $passResult -Raw | ConvertFrom-Json
     if (-not $passed.ok -or $q.ExitCode -ne 0) { throw ("The installer window ($($pass[0])) failed: " + ($passed.problems -join '; ')) }
 }
-"PASS locale walk: $($locale.views) views pseudo-localized and right to left; installer window likewise"
+"PASS locale walk: $($localeResult.views) views pseudo-localized and right to left; installer window likewise"
 }
 "PASS installer window: $($setup.windows) windows, $($setup.controls) controls checked, $($setup.architecture)"
 "PASS UI smoke walk ($($result.architecture)): $($result.switches) switches; link guard on the real keyboard lock: $($result.linkGuard); tray menu keyboard: $($result.trayMenuKeyboard); consent card keyboard: $($result.consentKeyboard); kept apps: $($result.keptApps)"
