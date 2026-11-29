@@ -271,6 +271,8 @@ public sealed class DesktopApp : Application
         }
         // The backdrop takes clicks itself; only the spotlight lets them through. Uses the real overlays for a moment.
         var overlays = resources.OfType<OverlayAdapter>().ToDictionary(o => o.Id);
+        Panel.ShowAtTray(); await Pause();
+        Expect(Panel.HidesWhenDeactivated && Panel.Modal(() => !Panel.HidesWhenDeactivated) && Panel.HidesWhenDeactivated, "the flyout stays open under a dialog it opened, and closes on a click away as before");
         Expect(ForegroundHooks == 2, "Windows reports foreground changes to Poise as they happen");
         Expect(Coordinator.Set("backdrop", true) == null && overlays["backdrop"].Shown && !overlays["backdrop"].ClickThrough, "a click on the backdrop does not reach the window underneath");
         Expect(Coordinator.Set("spotlight", true) == null && overlays["spotlight"].Shown && overlays["spotlight"].ClickThrough, "the spotlight still lets clicks through");

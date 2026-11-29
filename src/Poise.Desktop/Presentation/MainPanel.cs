@@ -44,12 +44,18 @@ public sealed class MainPanel : Window
         // A notice goes away by itself after a while; clicking it dismisses it at once.
         notice.Cursor = Cursors.Hand; notice.ToolTip = "Click to dismiss"; notice.MouseLeftButtonUp += (_, _) => app.DismissNotice();
         app.Updated += Refresh;
-        Deactivated += (_, _) => { if (!OwnedWindows.Cast<Window>().Any(w => w.IsVisible)) Hide(); };
+        Deactivated += (_, _) => { if (HidesWhenDeactivated) Hide(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { if (detail != null) ShowHome(); else Hide(); e.Handled = true; } };
         Closing += (_, e) => { if (Application.Current.ShutdownMode != ShutdownMode.OnLastWindowClose) { e.Cancel = true; Hide(); } };
         ShowHome();
     }
     public void Capture(string path) => Ui.Capture(this, path);
+    // The flyout closes when the user clicks away from it. A dialog it opened itself is not "away": a file
+    // picker or a confirmation is a system window, not one of OwnedWindows, and taking focus for it used to
+    // close the flyout underneath the dialog.
+    int modal;
+    internal bool HidesWhenDeactivated => modal == 0 && !OwnedWindows.Cast<Window>().Any(w => w.IsVisible);
+    internal T Modal<T>(Func<T> dialog) { modal++; try { return dialog(); } finally { modal--; if (IsVisible) Activate(); } }
     public void ShowAtTray()
     {
         // Ask for the PC's current state before showing it, but never wait long for Windows on this thread.
@@ -178,7 +184,7 @@ public sealed class MainPanel : Window
             actions.Children.Add(Ui.Button("Try again", () => { app.Report(app.Coordinator.Set(id, false), "Restored."); ShowDetail(id); }));
             actions.Children.Add(Ui.Button("Forget this change", () =>
             {
-                if (MessageBox.Show("Poise will stop trying to restore this change. Nothing on your PC is changed. Check the setting yourself first.\n\nForget it?", "Forget change", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (Modal(() => MessageBox.Show(this, "Poise will stop trying to restore this change. Nothing on your PC is changed. Check the setting yourself first.\n\nForget it?", "Forget change", MessageBoxButton.YesNo, MessageBoxImage.Question)) != MessageBoxResult.Yes) return;
                 app.Report(app.Coordinator.Forget(id), "Forgotten. Poise no longer tracks this change."); ShowDetail(id);
             }));
             card.Children.Add(actions); body.Children.Add(Ui.Card(card));
@@ -241,7 +247,7 @@ public sealed class MainPanel : Window
         body.Children.Add(swatches);
         var edits = new WrapPanel(); var first = new TextBox { Text = app.Preferences.Color, Width = 120 }; var second = new TextBox { Text = app.Preferences.Color2, Width = 120 }; edits.Children.Add(first); edits.Children.Add(second);
         edits.Children.Add(Ui.Button("Set", () => { try { ColorConverter.ConvertFromString(first.Text); ColorConverter.ConvertFromString(second.Text); app.Preferences.Color = first.Text; app.Preferences.Color2 = second.Text; app.SavePreferences(); RefreshBackdrop(); } catch { app.Say(NoticeKind.Warning, "Enter colors such as #5145AC."); } })); body.Children.Add(edits);
-        body.Children.Add(Ui.Button("Choose picture…", () => { var dialog = new OpenFileDialog { Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*" }; if (dialog.ShowDialog(this) == true) { app.Preferences.Picture = dialog.FileName; app.Preferences.Look = "Picture"; app.SavePreferences(); RefreshBackdrop(); } }));
+        body.Children.Add(Ui.Button("Choose picture…", () => { var dialog = new OpenFileDialog { Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.webp|All files|*.*" }; if (Modal(() => dialog.ShowDialog(this)) == true) { app.Preferences.Picture = dialog.FileName; app.Preferences.Look = "Picture"; app.SavePreferences(); RefreshBackdrop(); } }));
         AddSlider("Direction", 0, 360, app.Preferences.Angle, v => app.Preferences.Angle = v);
         AddSlider("Picture blur", 0, 50, app.Preferences.Blur, v => app.Preferences.Blur = v);
     }
