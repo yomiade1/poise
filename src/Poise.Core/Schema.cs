@@ -57,8 +57,8 @@ public static class Schema
         string kept = Backup(store, name, found);
         if (found > Current)
         {
-            string newer = $"Your settings were last saved by a newer version of Poise. Settings this version does not know may be lost; a copy was kept as {kept}.";
-            notice = notice == null ? newer : notice + " " + newer;
+            string newer = T.F("Notice.NewerSettings", kept);
+            notice = notice == null ? newer : LinkText.Sentences(notice, newer);
         }
         preferences.Version = Current;
         store.Save(name, preferences);
@@ -74,8 +74,8 @@ public static class Schema
         const string name = "journal.json";
         if (!File.Exists(store.PathOf(name))) return new Journal();
         string text = File.ReadAllText(store.PathOf(name));
-        var journal = JsonSerializer.Deserialize<Journal>(text, FileStore.Json) ?? throw new InvalidDataException($"{name} is empty.");
-        if (journal.Version != 1) throw new InvalidDataException("Unknown restoration journal version. Existing data was preserved.");
+        var journal = JsonSerializer.Deserialize<Journal>(text, FileStore.Json) ?? throw new InvalidDataException(T.F("Error.FileEmpty", name));
+        if (journal.Version != 1) throw new InvalidDataException(T.S("Error.JournalVersion"));
         int found = Peek(text, nameof(Journal.Identifiers)) ?? 1;
         journal.Validate();
         bool renamed = false;

@@ -17,9 +17,9 @@ public static class DataMigration
             {
                 Journal? journal;
                 try { journal = JsonSerializer.Deserialize<Journal>(File.ReadAllText(journalPath), FileStore.Json); }
-                catch (JsonException) { return Result<bool>.Fail(FailureKind.Invalid, "The previous restoration journal could not be read. Its data was preserved. Repair it in the previous installation before importing settings."); }
-                if (journal is null || journal.Version != 1 || journal.Entries is null) return Result<bool>.Fail(FailureKind.Invalid, "The previous restoration journal format is not recognized. Its data was preserved.");
-                if (journal.Recording || journal.Entries.Count > 0) return Result<bool>.Fail(FailureKind.Conflict, "The previous installation has changes awaiting restoration. Open it, choose Restore Everything, then quit before starting Poise.");
+                catch (JsonException) { return Result<bool>.Fail(FailureKind.Invalid, T.S("Error.Import.Unreadable")); }
+                if (journal is null || journal.Version != 1 || journal.Entries is null) return Result<bool>.Fail(FailureKind.Invalid, T.S("Error.Import.Format"));
+                if (journal.Recording || journal.Entries.Count > 0) return Result<bool>.Fail(FailureKind.Conflict, T.S("Error.Import.Pending"));
             }
             Directory.CreateDirectory(stage);
             foreach (string name in new[] { "preferences.json", "journal.json", "startup-backup.json" })
@@ -36,7 +36,7 @@ public static class DataMigration
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Result<bool>.Fail(FailureKind.Io, $"Settings could not be imported. Previous data is unchanged; the import snapshot is at {stage}. {ex.Message}");
+            return Result<bool>.Fail(FailureKind.Io, T.F("Error.Import.Failed", stage, ex.Message));
         }
     }
 }
