@@ -235,7 +235,7 @@ public sealed class DetailViewModel : Observable
     public ICommand Extend240 { get; }
     void Extend(int minutes) => app.Report(app.Coordinator.Extend(Row.Id, minutes), SwitchCaption.Span(TimeSpan.FromMinutes(minutes)) + " more.");
 
-    // --- Where the switch is listed, and whether Recording Mode turns it on ---
+    // --- Where the switch is listed, and which scenes turn it on ---
     public bool ShelfShown { get => Row.OnShelfShown; set { if (value) app.SetShelf(Row.Id, "Shown"); } }
     public bool ShelfMore { get => Row.OnShelfMore; set { if (value) app.SetShelf(Row.Id, "Under Show all"); } }
     public bool ShelfHidden { get => Row.OnShelfHidden; set { if (value) app.SetShelf(Row.Id, "Hidden"); } }
