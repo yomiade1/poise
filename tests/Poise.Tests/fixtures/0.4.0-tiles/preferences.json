@@ -1,0 +1,61 @@
+{
+  "Version": 2,
+  "Layout": "Tiles",
+  "Theme": "System",
+  "UsageOrder": true,
+  "Countdown": false,
+  "RecordingMinutes": 15,
+  "Recording": [
+    "desktopIcons",
+    "backdrop",
+    "keepAwake",
+    "alertSounds"
+  ],
+  "Order": [
+    "darkMode",
+    "keepAwake",
+    "desktopIcons",
+    "doNotDisturb",
+    "otherApps",
+    "taskbar",
+    "alertSounds",
+    "microphone",
+    "backdrop",
+    "spotlight",
+    "keyboardLock",
+    "screenSaver",
+    "headphones",
+    "trayIcons",
+    "nightLight",
+    "adaptiveColor"
+  ],
+  "Shelves": {
+    "taskbar": "Hidden"
+  },
+  "Uses": {
+    "keepAwake": 3
+  },
+  "Minutes": {
+    "keepAwake": 45
+  },
+  "Hotkeys": {
+    "recording": "Ctrl\u002BAlt\u002BR",
+    "panel": "Ctrl\u002BAlt\u002BL",
+    "keepAwake": "Ctrl\u002BAlt\u002BK"
+  },
+  "KeptApps": [
+    "obs64",
+    "Zoom"
+  ],
+  "Look": "Gradient",
+  "Color": "#8E5AA7",
+  "Color2": "#1CB8A8",
+  "Picture": "",
+  "Blur": 12,
+  "Angle": 45,
+  "SpotlightShape": "Circle",
+  "SpotlightSize": 170,
+  "Dim": 0.5,
+  "WelcomeDone": true,
+  "RecordingResolution": "As it is"
+}

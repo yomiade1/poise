@@ -218,7 +218,7 @@ try
     // settings and in pending journal entries; the files as they were are kept beside the rewritten ones.
     string fixtures = Path.Combine(AppContext.BaseDirectory, "fixtures"); string[] oldNames = [.. Schema.Renamed.Keys];
     bool Quoted(string text, IEnumerable<string> names) => names.Any(n => text.Contains("\"" + n + "\""));
-    foreach (var (version, layout, pendingCount) in new[] { ("0.1.2", "Tiles", 3), ("0.2.0", "Compact", 2), ("0.2.1", "List", 3) })
+    foreach (var (version, layout, pendingCount) in new[] { ("0.1.2", "List", 3), ("0.2.0", "Compact", 2), ("0.2.1", "List", 3) })
     {
         var fs = new FileStore(Path.Combine(root, "fixture-" + version));
         foreach (string file in new[] { "preferences.json", "journal.json" }) File.Copy(Path.Combine(fixtures, version, file), fs.PathOf(file));
@@ -273,7 +273,7 @@ try
     var checks = new FileStore(Path.Combine(root, "prefs-checks"));
     File.WriteAllText(checks.PathOf("preferences.json"), "{\"Layout\":\"Tiles\",\"Order\":[\"dock\",\"darkMode\"],\"Uses\":{\"dock\":2,\"taskbar\":3},\"Shelves\":{\"dock\":\"Hidden\",\"taskbar\":\"Shown\"}}");
     var legacy = Schema.LoadPreferences(checks, out _);
-    Check(legacy.Layout == "Tiles" && legacy.Order.SequenceEqual(["taskbar", "darkMode"]) && legacy.Uses["taskbar"] == 5 && legacy.Shelves["taskbar"] == "Shown" && legacy.Shelves.Count == 1 && Directory.GetFiles(checks.Root, "preferences.json.v1-*").Length == 1, "a settings file with no version is treated as the first scheme, and a new name wins over a leftover old one");
+    Check(legacy.Layout == "List" && legacy.Order.SequenceEqual(["taskbar", "darkMode"]) && legacy.Uses["taskbar"] == 5 && legacy.Shelves["taskbar"] == "Shown" && legacy.Shelves.Count == 1 && Directory.GetFiles(checks.Root, "preferences.json.v1-*").Length == 1, "a settings file with no version is treated as the first scheme, and a new name wins over a leftover old one");
     File.WriteAllText(checks.PathOf("preferences.json"), "{\"Version\":2,\"Layout\":\"Sideways\",\"Theme\":null,\"Look\":\"Plaid\",\"RecordingMinutes\":-5,\"Dim\":7,\"SpotlightSize\":1,\"Minutes\":{\"keepAwake\":999999},\"Uses\":{\"darkMode\":-4},\"Shelves\":{\"taskbar\":\"Nowhere\",\"microphone\":\"Hidden\"},\"Hotkeys\":{\"panel\":null,\"recording\":\"Ctrl+Alt+R\"}}");
     var ranged = Schema.LoadPreferences(checks, out string? rangedNotice);
     Check(rangedNotice == null && ranged.Layout == "List" && ranged.Theme == "Dark" && ranged.Look == "Mesh" && ranged.RecordingMinutes == 0 && ranged.Dim == 0.95 && ranged.SpotlightSize == 40 && ranged.Minutes["keepAwake"] == Commands.MaxMinutes && ranged.Uses["darkMode"] == 0, "out-of-range settings are put back in range");
@@ -494,7 +494,7 @@ try
     byte[] p3 = File.ReadAllBytes(f3.PathOf("preferences.json")), j3 = File.ReadAllBytes(f3.PathOf("journal.json"));
     var pref3 = Schema.LoadPreferences(f3, out string? notice3);
     Check(notice3 == null && File.ReadAllBytes(f3.PathOf("preferences.json")).SequenceEqual(p3) && Directory.GetFiles(f3.Root).Length == 2, "0.3.0 settings load without being rewritten or backed up");
-    Check(pref3.Version == Schema.Current && pref3.Layout == "Tiles" && pref3.Theme == "System" && pref3.UsageOrder && !pref3.Countdown && pref3.RecordingMinutes == 90 && pref3.WelcomeDone && pref3.Look == "Gradient" && pref3.Color == "#264C7E" && pref3.Color2 == "#6EC9EF" && pref3.SpotlightShape == "Band" && pref3.SpotlightSize == 220 && pref3.Dim == 0.5 && pref3.Blur == 20 && pref3.Angle == 135 && pref3.RecordingResolution == "1920 × 1080", "0.3.0 settings keep every value");
+    Check(pref3.Version == Schema.Current && pref3.Layout == "List" && pref3.Theme == "System" && pref3.UsageOrder && !pref3.Countdown && pref3.RecordingMinutes == 90 && pref3.WelcomeDone && pref3.Look == "Gradient" && pref3.Color == "#264C7E" && pref3.Color2 == "#6EC9EF" && pref3.SpotlightShape == "Band" && pref3.SpotlightSize == 220 && pref3.Dim == 0.5 && pref3.Blur == 20 && pref3.Angle == 135 && pref3.RecordingResolution == "1920 × 1080", "0.3.0 settings keep every value");
     Check(pref3.Order.Count == 16 && pref3.Order[0] == "keepAwake" && pref3.Order.Contains("trayIcons") && pref3.Recording.SequenceEqual(["desktopIcons", "backdrop", "keepAwake", "microphone", "doNotDisturb"]) && pref3.KeptApps.SequenceEqual(["obs64", "Teams", "POWERPNT"]) && pref3.Uses["keepAwake"] == 12 && pref3.Minutes["microphone"] == 30, "0.3.0 order, Recording Mode members, kept apps, use counts and durations are kept, including entries for what Windows manages");
     Check(pref3.Shelves["keyboardLock"] == "Under Show all" && pref3.Shelves["spotlight"] == "Hidden" && pref3.Shelves["nightLight"] == "Hidden" && pref3.Shelves.Count == 4 && Preferences.ShelfNames.SequenceEqual(["Shown", "Under Show all", "Hidden"]), "0.3.0 shelves keep their stored names; only what the screen calls them changed");
     Check(pref3.Hotkeys.Count == 5 && pref3.Hotkeys["taskbar"] == "Alt+T" && pref3.Hotkeys["trayIcons"] == "Ctrl+Alt+I" && Commands.HotkeyProblem(pref3.Hotkeys["taskbar"])!.Contains("menus") && Commands.HotkeyProblem(pref3.Hotkeys["microphone"]) == null && Commands.HotkeyAction("taskbar") == "Hide Taskbar", "a 0.3.0 shortcut the new rule refuses stays in the file and is reported by name, not dropped");
@@ -696,6 +696,18 @@ try
     var appBack = Schema.LoadPreferences(appStore, out _);
     Check(appBack.KeptApps.SequenceEqual(["obs64", "ms-teams", "Teams", "Zoom", "ScreenClippingHost", "POWERPNT"]) && appBack.AppNames.Single() is { Key: "POWERPNT", Value: "PowerPoint" } && new Preferences().AppNames.Count == 0, "kept apps are saved by process name, with the name they are shown by beside them");
     Check(JsonSerializer.Deserialize<Preferences>("{\"AppNames\":null}", FileStore.Json)!.Normalize().AppNames.Count == 0 && JsonSerializer.Deserialize<Preferences>("{\"AppNames\":{\"obs64\":\"OBS Studio\",\"x\":\"\",\"y\":null}}", FileStore.Json)!.Normalize().AppNames.Single().Value == "OBS Studio" && pref4.AppNames.Count == 0 && pref4.KeptApps.Count == 3, "a file without the names, or with empty ones, loads; the list of process names is untouched");
+
+    // Decision 8: the Tiles layout is gone. Settings that chose it, from any earlier version, load as List,
+    // without an error, without a notice and with everything else as it was.
+    var tiles = new FileStore(Path.Combine(root, "fixture-0.4.0-tiles")); File.Copy(Path.Combine(fixtures, "0.4.0-tiles", "preferences.json"), tiles.PathOf("preferences.json"));
+    byte[] tilesBefore = File.ReadAllBytes(tiles.PathOf("preferences.json"));
+    var tp = Schema.LoadPreferences(tiles, out string? tilesNotice);
+    Check(System.Text.Encoding.UTF8.GetString(tilesBefore).Contains("\"Layout\": \"Tiles\"") && tp.Layout == "List" && tilesNotice == null && Preferences.Layouts.SequenceEqual(["List", "Compact"]), "settings saved by 0.4.0 with the Tiles layout load as List, without an error or a notice");
+    Check(tp.Theme == "System" && tp.UsageOrder && !tp.Countdown && tp.RecordingMinutes == 15 && tp.WelcomeDone && tp.Look == "Gradient" && tp.Color == "#8E5AA7" && tp.Dim == 0.5 && tp.KeptApps.SequenceEqual(["obs64", "Zoom"]) && tp.Shelves["taskbar"] == "Hidden" && tp.Hotkeys["keepAwake"] == "Ctrl+Alt+K" && tp.Minutes["keepAwake"] == 45 && tp.Uses["keepAwake"] == 3 && tp.Record.Minutes == 15, "and every other setting in that file is as it was");
+    Check(File.ReadAllBytes(tiles.PathOf("preferences.json")).SequenceEqual(tilesBefore) && Directory.GetFiles(tiles.Root).Length == 1, "the file itself is left alone until settings are next saved");
+    tiles.Save("preferences.json", tp);
+    Check(Schema.LoadPreferences(tiles, out _).Layout == "List" && File.ReadAllText(tiles.PathOf("preferences.json")).Contains("\"Layout\": \"List\""), "the next save writes List");
+    Check(JsonSerializer.Deserialize<Preferences>("{\"Layout\":\"Compact\"}", FileStore.Json)!.Normalize().Layout == "Compact" && JsonSerializer.Deserialize<Preferences>("{\"Layout\":\"tiles\"}", FileStore.Json)!.Normalize().Layout == "List", "Compact is kept, and any other spelling of a layout that is not offered is List");
 
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling, link safety, data migration and validation, a changed default microphone, until times, shortcuts, notices, the state cache, placement, sign-in recovery, flyout captions, theme contrast, scenes and their migration, links with scenes, display choice, on-screen feedback, plain error sentences, the tray and the recovery centre.");
 }

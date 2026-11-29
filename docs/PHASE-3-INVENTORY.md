@@ -2,7 +2,7 @@
 
 Everything Recording Mode can do in 0.4.0, and the other parts of 0.4.0 that phase 3 replaces (the tray menu, the tray notification, the keyboard-lock window, the list of changes waiting to be restored, kept apps), written down from the source at `981edf1` before any of it was changed. It continues `docs/PHASE-2-INVENTORY.md`, whose 78 lines still apply to everything not listed here. Each line is ticked when 0.5.0 offers the same thing, with where it is now. Lines marked **renamed**, **moved** or **changed** are intentional differences.
 
-**Result, 0.5.0:** all 49 lines are ticked. Nothing was dropped. Two behaviours changed on purpose and are worth a look: `recording-stop` no longer stops a scene that is not Record (R24), and Alt-click starts the scene picked in the flyout rather than always Record (R20).
+**Result, 0.5.0:** all 49 lines are ticked. One thing from the phase 2 inventory was removed on the owner's decision (decision 8, 2026-11-29): the **Tiles** layout (F17, S4 there). List and Compact remain; settings that chose Tiles load as List with everything else unchanged (fixture and checks). Nothing else was dropped. Two behaviours changed on purpose and are worth a look: `recording-stop` no longer stops a scene that is not Record (R24), and Alt-click starts the scene picked in the flyout rather than always Record (R20).
 
 ## Recording Mode: settings and data
 

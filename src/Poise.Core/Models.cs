@@ -192,7 +192,8 @@ public sealed class Preferences
     public string SpotlightDisplay { get; set; } = "All";
     public string SpotlightDisplayName { get; set; } = "";
     public static readonly string[] DisplayTargets = ["All", "Primary", "Pointer", "Chosen"];
-    public static readonly string[] Layouts = ["List", "Compact", "Tiles"], Themes = ["System", "Light", "Dark"], Looks = ["Color", "Gradient", "Mesh", "Picture", "Wallpaper"],
+    // "Tiles" was a third layout until 0.5.0. A file that still says it loads as List (Normalize, below).
+    public static readonly string[] Layouts = ["List", "Compact"], Themes = ["System", "Light", "Dark"], Looks = ["Color", "Gradient", "Mesh", "Picture", "Wallpaper"],
         SpotlightShapes = ["Circle", "Square", "Rectangle", "Band"], ShelfNames = ["Shown", "Under Show all", "Hidden"];
     // Replaces switch names from before 0.3.0 wherever settings refer to a switch. Safe to run again.
     public bool RenameIdentifiers()

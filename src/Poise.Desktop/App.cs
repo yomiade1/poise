@@ -323,7 +323,9 @@ public sealed class DesktopApp : Application
         SetShelf("keepAwake", "Shown"); SetShelf("spotlight", "Shown"); await Pause(); Expect(Flyout.RowCount == listed && !Flyout.HasButton("More switches"), "with nothing kept under More, the button is not offered");
         foreach (var d in Catalog.All) for (int pass = 0; pass < 2; pass++) { Flyout.ShowDetail(d.Id); await Pause(); Flyout.ShowHome(); await Pause(); }
         string layout = Preferences.Layout;
-        foreach (string choice in new[] { "Tiles", "Compact", "List", layout })
+        // Decision 8: there are two layouts. A setting that still says Tiles is shown as List, here and in Settings.
+        Expect(Preferences.Layouts.SequenceEqual(["List", "Compact"]) && new Preferences { Layout = "Tiles" }.Normalize().Layout == "List", "the layouts offered are List and Compact, and Tiles loads as List");
+        foreach (string choice in new[] { "Compact", "List", layout })
             for (int pass = 0; pass < 2; pass++)
             {
                 Preferences.Layout = choice; Flyout.ShowHome(); await Pause();
@@ -659,7 +661,7 @@ public sealed class DesktopApp : Application
         {
             ThemeOverride = theme; ApplyTheme(); Expect(Skin.Current == theme, theme + " theme is applied");
             // The flyout: each layout, a change that needs restoring, and every options page.
-            foreach (string choice in new[] { "Tiles", "Compact", "List" })
+            foreach (string choice in new[] { "Compact", "List" })
             {
                 Preferences.Layout = choice; Flyout.ShowHome(); Flyout.ShowAtTray(); await Task.Delay(150);
                 Flyout.CaptureAll(Path.Combine(output, theme, $"flyout-{choice.ToLowerInvariant()}.png")); themeProblems.AddRange(Inspect.All(Flyout, $"flyout, {choice}, {theme}", out int n)); controls += n;

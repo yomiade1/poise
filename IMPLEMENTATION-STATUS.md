@@ -10,7 +10,7 @@
 | Tray icon drawn per state (idle, scene, microphone muted, needs attention), taskbar colour and size; themed, keyboard-operable tray menu | Implemented; drawings and the menu's automation tree exercised on Windows CI; not yet seen in a real notification area |
 | Recovery list (Settings › General): every pending change with who, when, error; Try again, Forget, Restore now, Windows Settings, Options | Implemented; lines have regression tests; exercised on Windows CI |
 | Backdrop and spotlight on all displays, the primary one, the pointer's, or a chosen one, with fallback to the primary | Implemented; the choice has regression tests; exercised on Windows CI with one display only |
-| List / Compact / Tiles; where each switch is listed (always, under More switches, hidden); order within groups by buttons or dragging, or by use | Implemented |
+| List / Compact (Tiles was removed in 0.5.0 and loads as List); where each switch is listed (always, under More switches, hidden); order within groups by buttons or dragging, or by use | Implemented |
 | Appearance, start with Windows, shortcuts (Ctrl or Win, or Alt with another modifier; letters, digits, F1 to F24; entered by pressing them; conflicts reported on the row and at startup), kept apps shown by app name and icon with a picker of running apps | Implemented; the shortcut rule has regression tests |
 | Journaling, reverse restoration, restart and sign-out recovery, partial failure retention, timers, reconciliation of changes undone outside Poise, Try again and Forget for any pending change, until times that apply to the current change only | Implemented with regression tests |
 | Data files: version check, validation and repair on load, migration of the five renamed identifiers with the original files kept, scenes added without changing either file's version, fixtures from 0.1.2, 0.2.0, 0.2.1, 0.3.0 and 0.4.0 | Implemented with regression tests |
@@ -50,7 +50,7 @@ Done differently from the brief or the prototype, or left for later:
 - The recovery list is the "Waiting to be restored" card on Settings › General, extended, not a page of its own.
 - Built-in scenes keep their names (scripts and links use them). Present and Focus start without a countdown; Record keeps the one Recording Mode had.
 - Kept apps show an icon only while the app is running; otherwise a generic mark. The name an app was added under is remembered.
-- Switch order still applies within fixed groups, and List, Compact and Tiles all remain, pending the owner's answer to the two layout questions.
+- Decisions 7 and 8 (2026-11-29): switch order stays within fixed groups; the Tiles layout is removed. `Preferences.Layouts` is `List`, `Compact`; a file that says `Tiles` loads as List and is written as List the next time settings are saved (it is not rewritten just by being opened).
 - Still message boxes: Poise cannot start; Poise has to close after an unexpected failure; quitting while some changes could not be restored.
 - Not in this phase: link consent, policy keys, signing, SBOM, installer changes, winget, ARM64, the update check, localization (phase 4). R3 (spotlight rendering cost) and the event subscriptions of R1 are still open.
 

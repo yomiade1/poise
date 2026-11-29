@@ -79,8 +79,6 @@ public sealed class SwitchGroup(string name) : Observable
 {
     public string Name { get; } = name;
     public ObservableCollection<SwitchRow> Items { get; } = [];
-    bool tiles;
-    public bool Tiles { get => tiles; set => Set(ref tiles, value); }
 }
 // Something Windows manages itself: a shortcut to the page in Windows Settings that does.
 public sealed class ManagedShortcut(DesktopApp app, SwitchDefinition definition, string reason)
@@ -450,7 +448,6 @@ public sealed class FlyoutViewModel : Observable
                 wanted.Add(row);
             }
             if (!group.Items.SequenceEqual(wanted)) { group.Items.Clear(); foreach (var row in wanted) group.Items.Add(row); }
-            group.Tiles = P.Layout == "Tiles";
         }
         HasMore = more; MoreText = all ? "Fewer switches" : "More switches";
         Raise(nameof(RowCount)); Raise(nameof(All));
