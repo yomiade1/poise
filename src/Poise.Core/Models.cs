@@ -31,6 +31,15 @@ public interface ITargetedRead
     // Returns FailureKind.Gone only when the original target provably no longer exists and needs no restoration.
     Result<Snapshot> ReadTarget(Snapshot before);
 }
+// A switch whose target can change while its change is in effect (the default microphone). Asked to turn on
+// again after the target has moved, it adds the new target to what Poise holds instead of refusing, and never
+// touches a target Poise already holds.
+public interface IMovingTarget
+{
+    // The change that turns on whatever the switch points at now, leaving out every target in held.
+    // Before equals After when there is nothing new to change.
+    Result<Change> PrepareAdditional(IReadOnlyList<Snapshot> held);
+}
 public sealed record SwitchDefinition(string Id, string Name, string Description, string Glyph, string Color);
 public static class Catalog
 {

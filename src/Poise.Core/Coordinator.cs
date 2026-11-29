@@ -36,9 +36,12 @@ public sealed class Coordinator
         bool guarded = fromLink && LinkGuarded.Contains(id);
         if (guarded && !on) return LinkRefusal;
         var existing = Journal.Entries.Where(e => e.Switch == id).ToArray();
+        IMovingTarget? moved = null;
         if (existing.Length > 0)
         {
-            if (existing.All(e => e.Phase == "applied" && e.After.On == on) && Read(id).Value == existing.Last().After)
+            bool sameWay = existing.All(e => e.Phase == "applied" && e.After.On == on);
+            // For a switch whose target can move, "already on" is asked of what it points at now.
+            if (sameWay && (adapter is IMovingTarget ? Read(id).Value?.On == on : Read(id).Value == existing.Last().After))
             {
                 // An explicit manual request takes ownership without losing the original restore state.
                 // A link must not do this to the microphone or keyboard lock: replacing the timer would end the change early.
@@ -48,13 +51,22 @@ public sealed class Coordinator
             if (!on || existing.All(e => e.Before.On == on)) return RestoreEntries(existing.Reverse());
             // The user may have undone the change outside Poise. Drop records the PC no longer matches, then carry on.
             Reconcile(existing);
-            if (Owns(id)) return "A previous change needs restoration first. Use Restore Everything, or Forget it in the switch's options.";
+            existing = Journal.Entries.Where(e => e.Switch == id).ToArray();
+            // The default microphone changed after Poise muted one. Mute the new one as well and remember both.
+            // Nothing already held is written to, so a mute request can never unmute anything. Records Poise
+            // cannot explain (an interrupted change) still block.
+            if (existing.Length > 0 && adapter is IMovingTarget moving && existing.All(e => e.Phase == "applied" && e.After.On == on)) moved = moving;
+            else if (existing.Length > 0) return "A previous change needs restoration first. Use Restore Everything, or Forget it in the switch's options.";
         }
-        var prepared = adapter.Prepare(on);
+        var prepared = moved != null ? moved.PrepareAdditional(existing.Select(e => e.After).ToArray()) : adapter.Prepare(on);
         if (!prepared.Ok) return prepared.Error!.Message;
         var change = prepared.Value!;
         if (change.Before == change.After) return null;
+        // Everything held for one switch ends together: by default the added record joins the owner and timer
+        // already in place. Only the user's own request replaces them, as it does for a single record.
+        bool takeOver = owner == "manual" && !guarded;
         var entry = new JournalEntry { Switch = id, Owner = owner, Before = change.Before, After = change.After, Deadline = DeadlineFor(minutes) };
+        if (moved != null && !takeOver) { entry.Owner = existing[0].Owner; entry.Deadline = existing[0].Deadline; }
         Journal.Entries.Add(entry);
         Save(); // Never mutate before a durable intent exists.
         var applied = adapter.Write(entry.After);
@@ -64,6 +76,7 @@ public sealed class Coordinator
             if (applied.Value!.Identity == entry.Before.Identity) { entry.After = applied.Value; entry.Phase = "applied"; }
             entry.Error = "Windows did not confirm the requested state. Restore is still available."; Save(); return entry.Error;
         }
+        if (moved != null && takeOver) foreach (var e in existing) { e.Owner = entry.Owner; e.Deadline = entry.Deadline; }
         entry.Phase = "applied"; entry.Error = null;
         Preferences.Uses[id] = Preferences.Uses.GetValueOrDefault(id) + 1;
         store.Save("preferences.json", Preferences); Save(); return null;

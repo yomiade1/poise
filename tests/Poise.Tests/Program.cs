@@ -299,6 +299,57 @@ try
     var laterScheme = new FileStore(Path.Combine(root, "later-scheme")); File.WriteAllText(laterScheme.PathOf("journal.json"), "{\"Version\":1,\"Identifiers\":3,\"Entries\":[{\"Switch\":\"dock\",\"Phase\":\"applied\"}]}");
     var later = new Coordinator(laterScheme, new Preferences(), []);
     Check(later.Journal.Identifiers == 3 && later.Journal.Entries.Single().Switch == "taskbar" && later.RestoreAll() != null && later.Journal.Entries.Count == 1, "a journal from a later identifier scheme loads and keeps what it cannot name");
+
+    // Decision 6. The default microphone changed after Poise muted one: a later mute request mutes the new default
+    // as well, Poise remembers both, they are unmuted together, and a mute request never unmutes anything.
+    (Coordinator C, MicFake Mic, Fake Awake) Mics(string name, params string[] recording)
+    {
+        var mstore = new FileStore(Path.Combine(root, name)); var mic = new MicFake(); var awake = new Fake(mstore);
+        return (new Coordinator(mstore, new Preferences { Recording = [.. recording], Countdown = false }, [mic, awake]), mic, awake);
+    }
+    var m = Mics("mic-moved");
+    m.C.Set("microphone", true); m.Mic.Defaults = ["B"];
+    Check(m.C.Read("microphone").Value!.On == false && m.C.Set("microphone", true) == null && m.Mic.Muted["A"] && m.Mic.Muted["B"] && m.C.Journal.Entries.Count == 2, "a mute request after the default changed mutes the new default and remembers both");
+    Check(m.C.Journal.Entries.Select(e => e.Before.Identity).SequenceEqual(["A", "B"]) && m.Mic.Unmutes == 0 && m.C.Read("microphone").Value!.On, "each device is recorded once and nothing was unmuted on the way");
+    Check(m.C.Set("microphone", true) == null && m.C.Journal.Entries.Count == 2 && m.Mic.Writes == 2, "asking again while both are muted records and writes nothing more");
+    Check(m.C.Set("microphone", false) == null && !m.Mic.Muted["A"] && !m.Mic.Muted["B"] && m.C.Journal.Entries.Count == 0, "turning the switch off unmutes both together");
+    m.Mic.Defaults = ["A"]; m.C.Set("microphone", true); m.Mic.Defaults = ["A", "C"];
+    Check(m.C.Set("microphone", true) == null && m.Mic.Muted["C"] && m.C.Journal.Entries.Last().Before.Identity == "C" && m.C.Journal.Entries.Count == 2, "when only one of two defaults is new, only the new one is added");
+    m.Mic.Defaults = ["B"]; m.C.Set("microphone", true);
+    Check(m.C.Journal.Entries.Count == 3 && m.Mic.Muted.Values.All(v => v) && m.C.RestoreAll() == null && m.Mic.Muted.Values.All(v => !v) && m.C.Journal.Entries.Count == 0 && m.Mic.Unmutes == 5, "a second move adds a third device, and Restore Everything unmutes all of them");
+    m = Mics("mic-timer"); var micStart = DateTimeOffset.UtcNow;
+    m.C.Set("microphone", true, minutes: 5); m.Mic.Defaults = ["B"]; m.C.Set("microphone", true, minutes: 30);
+    Check(m.C.Journal.Entries.Count == 2 && m.C.Journal.Entries[0].Deadline == m.C.Journal.Entries[1].Deadline && m.C.Journal.Entries[0].Deadline > micStart.AddMinutes(29), "the user's new request sets one timer for both devices");
+    m.C.Tick(micStart.AddMinutes(6)); Check(m.Mic.Muted["A"] && m.Mic.Muted["B"], "the first device does not unmute on its old timer");
+    m.C.Tick(micStart.AddMinutes(31)); Check(!m.Mic.Muted["A"] && !m.Mic.Muted["B"] && m.C.Journal.Entries.Count == 0, "the timer unmutes both together");
+    m = Mics("mic-own-mute"); m.C.Set("microphone", true); m.Mic.Muted["B"] = true; m.Mic.Defaults = ["B"];
+    Check(m.C.Set("microphone", true) == null && m.C.Journal.Entries.Count == 1 && m.C.RestoreAll() == null && !m.Mic.Muted["A"] && m.Mic.Muted["B"], "a new default the user muted themselves is not taken over and stays muted after restore");
+    m = Mics("mic-unplugged"); m.C.Set("microphone", true); m.Mic.Unplugged.Add("A"); m.Mic.Defaults = ["B"];
+    Check(m.C.Set("microphone", true) == null && m.Mic.Muted["B"] && m.C.Journal.Entries.Count == 2, "an unplugged first microphone does not stop the new default from being muted");
+    Check(m.C.Set("microphone", false) != null && !m.Mic.Muted["B"] && m.Mic.Muted["A"] && m.C.Journal.Entries.Single().Before.Identity == "A", "turning off unmutes what it can reach and keeps the unplugged device pending");
+    m.Mic.Unplugged.Clear(); Check(m.C.RestoreAll() == null && !m.Mic.Muted["A"], "the unplugged device is unmuted once it is back");
+    // Links: a link may add the new default, but cannot bring the end of an existing mute forward or unmute anything.
+    m = Mics("mic-link"); m.C.Set("microphone", true); m.Mic.Defaults = ["B"];
+    Check(m.C.Set("microphone", true, minutes: 1, fromLink: true) == null && m.Mic.Muted["B"] && m.C.Journal.Entries.Count == 2 && m.C.Journal.Entries.All(e => e.Deadline == null && e.Owner == "manual"), "a link can mute the new default but it joins the existing mute, which has no end");
+    m.C.Tick(DateTimeOffset.UtcNow.AddMinutes(5)); Check(m.Mic.Muted["A"] && m.Mic.Muted["B"], "both stay muted after the link's minutes have passed");
+    Check(m.C.RestoreAll(fromLink: true) != null && m.Mic.Muted["A"] && m.Mic.Muted["B"] && m.C.Set("microphone", false, fromLink: true) != null && m.Mic.Unmutes == 0, "a link still cannot unmute either device");
+    m.C.RestoreAll();
+    // Recording Mode: both devices follow one owner, whichever came first.
+    m = Mics("mic-recording", "microphone"); m.C.StartRecording(); m.Mic.Defaults = ["B"];
+    Check(m.C.Set("microphone", true) == null && m.C.Journal.Entries.All(e => e.Owner == "manual") && m.C.StopRecording() == null && m.Mic.Muted["A"] && m.Mic.Muted["B"], "the user's own request takes both devices out of Recording Mode's hands");
+    m.C.RestoreAll(); m.Mic.Defaults = ["A"]; m.C.StartRecording(); m.Mic.Defaults = ["B"]; m.C.StopRecording(fromLink: true);
+    Check(m.Mic.Muted["A"] && m.C.Journal.Entries.Single().Owner == "manual", "a mute kept by a link's recording-stop is manual");
+    m.C.StartRecording();
+    Check(m.Mic.Muted["B"] && m.C.Journal.Entries.Count == 2 && m.C.Journal.Entries.All(e => e.Owner == "manual") && m.C.StopRecording() == null && m.Mic.Muted["A"] && m.Mic.Muted["B"], "Recording Mode adds the new default to a manual mute without taking it over, so its stop unmutes neither");
+    Check(m.C.Set("microphone", false) == null && !m.Mic.Muted["A"] && !m.Mic.Muted["B"] && m.Mic.Mutes == m.Mic.Unmutes, "the user's off then unmutes both");
+    m.C.StartRecording(); m.Mic.Defaults = ["C"]; m.C.Set("microphone", true, "recording");
+    Check(m.C.Journal.Entries.Count(e => e.Owner == "recording") == 2 && m.C.StopRecording() == null && m.Mic.Muted.Values.All(v => !v) && m.C.Journal.Entries.Count == 0, "two devices muted for Recording Mode are unmuted together when it stops");
+    // Adjacent behaviour that must not change: an interrupted change still blocks, and nothing is written.
+    m = Mics("mic-ambiguous"); m.C.Set("microphone", true); m.C.Journal.Entries.Single().Phase = "prepared"; m.Mic.Defaults = ["B"]; int micWrites = m.Mic.Writes;
+    Check(m.C.Set("microphone", true) != null && !m.Mic.Muted["B"] && m.Mic.Writes == micWrites && m.C.Journal.Entries.Count == 1, "an interrupted microphone change still blocks a new mute");
+    m = Mics("mic-undone"); m.C.Set("microphone", true); m.Mic.Muted["A"] = false; m.Mic.Defaults = ["B"];
+    Check(m.C.Set("microphone", true) == null && m.Mic.Muted["B"] && !m.Mic.Muted["A"] && m.C.Journal.Entries.Single().Before.Identity == "B", "a first mute the user undid is dropped, not re-applied, when the new default is muted");
+    m.C.RestoreAll();
     Console.WriteLine($"PASS: {passed} checks covering transactions, timers, partial mutation, cleanup, identities, restart, storage failures, recovery, reconciliation, forget, captions, failure handling and link safety.");
 }
 finally { Directory.Delete(root, true); }
@@ -342,4 +393,31 @@ sealed class CompositeFake : ISwitchAdapter, ICompositeRestore
     public Result<Change> Prepare(bool on) => Result<Change>.Success(new(State, State.On == on ? State : new(State.Identity, on ? "1" : "0", on)));
     public Result<Snapshot> Write(Snapshot state) { State = state; return Read(); }
     public Result<bool> Restore(Change change) { Restores++; State = change.Before; return Result<bool>.Success(true); }
+}
+
+// Three microphones, any of which can be a default device, be muted outside Poise, or be unplugged.
+sealed class MicFake : ISwitchAdapter, ITargetedRead, IMovingTarget
+{
+    public string Id => "microphone";
+    public Dictionary<string, bool> Muted = new() { ["A"] = false, ["B"] = false, ["C"] = false };
+    public HashSet<string> Unplugged = [];
+    public string[] Defaults = ["A"];
+    public int Writes, Mutes, Unmutes;
+    Snapshot Of(string[] ids) { string value = string.Concat(ids.Select(i => Muted[i] ? '1' : '0')); return new(string.Join('|', ids), value, value.All(c => c == '1')); }
+    public Result<Snapshot> Read() => Result<Snapshot>.Success(Of(Defaults));
+    public Result<Snapshot> ReadTarget(Snapshot before) => before.Identity.Split('|').Any(Unplugged.Contains) ? Result<Snapshot>.Fail(FailureKind.Native, "A microphone Poise muted is disconnected.") : Result<Snapshot>.Success(Of(before.Identity.Split('|')));
+    public Result<Change> Prepare(bool on) { var b = Of(Defaults); return Result<Change>.Success(new(b, b.On == on ? b : b with { Value = new string(on ? '1' : '0', b.Value.Length), On = on })); }
+    public Result<Change> PrepareAdditional(IReadOnlyList<Snapshot> held)
+    {
+        var mine = held.SelectMany(h => h.Identity.Split('|')).ToHashSet(); string[] added = Defaults.Where(id => !mine.Contains(id)).ToArray();
+        if (added.Length == 0) return Result<Change>.Success(new(Of(Defaults), Of(Defaults)));
+        var b = Of(added); return Result<Change>.Success(new(b, b.On ? b : b with { Value = new string('1', b.Value.Length), On = true }));
+    }
+    public Result<Snapshot> Write(Snapshot target)
+    {
+        string[] ids = target.Identity.Split('|'); Writes++;
+        if (ids.Any(Unplugged.Contains)) return Result<Snapshot>.Fail(FailureKind.Native, "A microphone Poise muted is disconnected.");
+        for (int i = 0; i < ids.Length; i++) { bool mute = target.Value[i] == '1'; if (Muted[ids[i]] && !mute) Unmutes++; if (!Muted[ids[i]] && mute) Mutes++; Muted[ids[i]] = mute; }
+        return Result<Snapshot>.Success(Of(ids));
+    }
 }
