@@ -27,7 +27,7 @@ public sealed class MainPanel : Window
     readonly ScrollViewer scroll;
     public MainPanel(DesktopApp app)
     {
-        this.app = app; Title = "Poise"; Width = 430; Height = 700; MinHeight = 320; MaxHeight = 900;
+        this.app = app; Title = "Poise"; Width = FlyoutWidth; Height = 700; MinHeight = 320; MaxHeight = 900;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true;
         var shell = new DockPanel { Margin = new Thickness(18) };
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
@@ -49,6 +49,9 @@ public sealed class MainPanel : Window
         Closing += (_, e) => { if (Application.Current.ShutdownMode != ShutdownMode.OnLastWindowClose) { e.Cancel = true; Hide(); } };
         ShowHome();
     }
+    // Fixed, in WPF units. Not read back from the window, whose width in units can be a fraction off after
+    // being set in whole pixels on a scaled monitor.
+    const double FlyoutWidth = 430;
     public void Capture(string path) => Ui.Capture(this, path);
     // The flyout closes when the user clicks away from it. A dialog it opened itself is not "away": a file
     // picker or a confirmation is a system window, not one of OwnedWindows, and taking focus for it used to
@@ -63,7 +66,7 @@ public sealed class MainPanel : Window
         // Size and position come from the monitor the flyout is going to (the one with the pointer), in that
         // monitor's pixels. Using this window's current scale would be the scale of wherever it was last shown.
         var (work, scale) = Native.MonitorAtCursor();
-        var (bounds, height) = Placement.Flyout(work, scale, Width, 730, MinHeight);
+        var (bounds, height) = Placement.Flyout(work, scale, FlyoutWidth, 730, MinHeight);
         nint handle = new WindowInteropHelper(this).EnsureHandle();
         // Move first, without resizing, so that Windows and WPF switch this window to the new monitor's scale
         // before any size is applied. Then set the final rectangle, which is now in the right pixels.
@@ -75,7 +78,7 @@ public sealed class MainPanel : Window
     // For the smoke walk: null when the flyout is where Placement says it belongs on the pointer's monitor.
     internal string? PlacementProblem()
     {
-        var (work, scale) = Native.MonitorAtCursor(); var want = Placement.Flyout(work, scale, 430, 730, MinHeight).Bounds; var got = Native.Bounds(new WindowInteropHelper(this).Handle);
+        var (work, scale) = Native.MonitorAtCursor(); var want = Placement.Flyout(work, scale, FlyoutWidth, 730, MinHeight).Bounds; var got = Native.Bounds(new WindowInteropHelper(this).Handle);
         bool close = Math.Abs(got.Left - want.Left) <= 2 && Math.Abs(got.Top - want.Top) <= 2 && Math.Abs(got.Width - want.Width) <= 2 && Math.Abs(got.Height - want.Height) <= 2;
         return close ? null : $"the flyout is at {got} but belongs at {want} (work area {work}, scale {scale})";
     }
