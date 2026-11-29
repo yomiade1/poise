@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Poise on-screen feedback</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.fb button{font:inherit;color:inherit;cursor:pointer}
+.fb button:focus-visible{outline:2px solid #c3f070;outline-offset:2px}
+.fb .ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.fb .mi:hover{background:#31323b}
+</style>
+</helmet>
+<div class="fb" style="width: 1040px; height: 470px; box-sizing: border-box; padding: 28px; background: #121317; color: #f4f4f7; font-family: 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.4; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px">
+
+<div style="display: flex; flex-direction: column; gap: 28px">
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #b4b6c4">Confirmation after a shortcut or timer</h2>
+<div role="status" style="align-self: flex-start; display: flex; align-items: center; gap: 12px; background: #26272e; border: 1px solid #3d3e49; border-radius: 999px; padding: 10px 18px 10px 12px; box-shadow: 0 12px 32px rgba(0,0,0,.45)">
+<span style="width: 32px; height: 32px; border-radius: 50%; background: #c3f070; color: #18210a; display: flex; align-items: center; justify-content: center"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3M4 4l16 16"></path></svg></span>
+<span style="display: flex; flex-direction: column"><strong style="font-weight: 600">Microphone muted</strong><span style="font-size: 12px; color: #b4b6c4">Ctrl+Alt+M to unmute</span></span>
+</div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #b4b6c4">Countdown, visible with the flyout closed</h2>
+<div role="status" style="display: flex; align-items: center; gap: 18px; background: #26272e; border: 1px solid #3d3e49; border-radius: 16px; padding: 18px 20px; box-shadow: 0 12px 32px rgba(0,0,0,.45)">
+<span style="width: 72px; height: 72px; border-radius: 50%; border: 3px solid #c3f070; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums">3</span>
+<span style="flex: 1 1 0; display: flex; flex-direction: column; gap: 6px"><strong style="font-weight: 600; font-size: 16px">Record scene starts</strong><span style="font-size: 13px; color: #b4b6c4">4 changes will be applied.</span>
+<button style="align-self: flex-start; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #8f91a0; background: transparent">Cancel (Esc)</button></span>
+</div>
+</section>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 28px">
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #b4b6c4">Keyboard lock, with unlock progress</h2>
+<div role="status" style="display: flex; flex-direction: column; gap: 12px; background: #26272e; border: 1px solid #3d3e49; border-radius: 16px; padding: 18px 20px; box-shadow: 0 12px 32px rgba(0,0,0,.45)">
+<div style="display: flex; align-items: center; gap: 10px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3zM7 11h1M11 11h1M15 11h1M8 14h8"></path></svg><strong style="font-weight: 600; font-size: 16px">Keyboard locked</strong></div>
+<div style="display: flex; align-items: center; gap: 12px">
+<span role="img" aria-label="2 of 5 Esc presses" style="display: flex; gap: 6px">
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #c3f070"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; background: #c3f070"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #8f91a0; box-sizing: border-box"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #8f91a0; box-sizing: border-box"></span>
+<span style="width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #8f91a0; box-sizing: border-box"></span>
+</span>
+<span style="font-size: 13px; color: #b4b6c4">Press Esc 3 more times</span>
+</div>
+<button style="align-self: flex-start; min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #c3f070; background: #c3f070; color: #18210a; font-weight: 600">Unlock with mouse</button>
+</div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #b4b6c4">Problem that needs a decision</h2>
+<div role="alert" style="display: flex; flex-direction: column; gap: 10px; background: #3a2c12; border: 1px solid #b98a2e; border-radius: 12px; padding: 14px 16px; box-shadow: 0 12px 32px rgba(0,0,0,.45)">
+<div style="display: flex; gap: 10px; color: #ffd98a"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"></path></svg><span style="display: flex; flex-direction: column"><strong style="font-weight: 600">Taskbar could not be restored</strong><span style="font-size: 13px">Explorer is restarting. Poise will retry in a minute.</span></span></div>
+<div style="display: flex; gap: 8px"><button style="min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #b98a2e; background: transparent; color: #ffd98a">Retry now</button><button style="min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: #ffd98a">Details</button></div>
+</div>
+</section>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 28px">
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #b4b6c4">Tray menu, themed, with live state</h2>
+<div style="display: flex; flex-direction: column; background: #26272e; border: 1px solid #3d3e49; border-radius: 10px; padding: 4px; box-shadow: 0 12px 32px rgba(0,0,0,.45)">
+<button class="mi" style="min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-weight: 600">Open Poise</button>
+<button class="mi" style="min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; display: flex; align-items: center; justify-content: space-between"><span>Stop Record scene</span><span style="font-size: 12px; color: #b4b6c4">12:40</span></button>
+<button class="mi" style="min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; display: flex; align-items: center; justify-content: space-between"><span>Restore everything</span><span style="font-size: 12px; color: #b4b6c4">4 changes</span></button>
+<span style="height: 1px; background: #3d3e49; margin: 4px 8px"></span>
+<button class="mi" style="min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; text-align: left">Settings</button>
+<button class="mi" style="min-height: 36px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; text-align: left">Quit Poise</button>
+</div>
+</section>
+<section style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #b4b6c4">Consent when a web link asks for a change</h2>
+<div role="dialog" aria-label="Link request" style="display: flex; flex-direction: column; gap: 10px; background: #26272e; border: 1px solid #3d3e49; border-radius: 12px; padding: 14px 16px; box-shadow: 0 12px 32px rgba(0,0,0,.45)">
+<span style="display: flex; flex-direction: column"><strong style="font-weight: 600">A link wants to hide other apps</strong><span style="font-size: 13px; color: #b4b6c4">Opened from your browser. You can undo it with Restore.</span></span>
+<div style="display: flex; gap: 8px"><button style="min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #c3f070; background: #c3f070; color: #18210a; font-weight: 600">Allow once</button><button style="min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #8f91a0; background: transparent">Don't allow</button></div>
+</div>
+</section>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1040,"height":470}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
