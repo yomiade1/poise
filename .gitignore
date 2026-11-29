@@ -5,3 +5,4 @@ artifacts/
 .packages/
 marketing/preview-*.png
 marketing/VALIDATION.txt
+.claude/
