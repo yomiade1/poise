@@ -14,7 +14,7 @@ using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace Poise;
-public sealed class DesktopApp : Application
+public sealed partial class DesktopApp : Application
 {
     public FileStore Store { get; private set; } = null!;
     public Preferences Preferences { get; private set; } = null!;
@@ -130,7 +130,7 @@ public sealed class DesktopApp : Application
     {
         // The language is Windows' display language when Poise has it, otherwise English. The smoke walk compares
         // what it sees with English. --pseudo and --rtl are for testing (docs/LOCALIZATION.md).
-        T.Use(args.Contains("--smoke") ? System.Globalization.CultureInfo.GetCultureInfo("en") : System.Globalization.CultureInfo.CurrentUICulture);
+        T.Use(args.Contains("--smoke") || args.Contains("--smoke-locale") ? System.Globalization.CultureInfo.GetCultureInfo("en") : System.Globalization.CultureInfo.CurrentUICulture);
         if (args.Contains("--pseudo")) T.Pseudo = true;
         if (args.Contains("--rtl")) T.RightToLeft = true;
         bool automation = args.Contains("--command");
@@ -181,7 +181,7 @@ public sealed class DesktopApp : Application
             start.ArgumentList.Add("--background"); start.ArgumentList.Add("--data-dir"); start.ArgumentList.Add(Store.Root);
             Process.Start(start)?.Dispose(); return Forward(args);
         }
-        smoke = args.Contains("--smoke"); unattended = smoke || args.Contains("--once"); Skin.Still = unattended;
+        smoke = args.Contains("--smoke") || args.Contains("--smoke-locale"); unattended = smoke || args.Contains("--once"); Skin.Still = unattended;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = Skin.ThemeUri });
         Preferences = Schema.LoadPreferences(Store, out string? recovered);
@@ -278,7 +278,8 @@ public sealed class DesktopApp : Application
         {
             Dispatcher.BeginInvoke(async () =>
             {
-                try { await SmokeWalk(Arg(args, "--smoke")!); }
+                // --smoke-locale is the second walk: every view again with pseudo-localized text and right to left (LocaleWalk.cs).
+                try { if (Arg(args, "--smoke-locale") is string localeOutput) await LocaleWalk(localeOutput); else await SmokeWalk(Arg(args, "--smoke")!); }
                 catch (Exception ex) { Unhandled(ex); }
             });
         }

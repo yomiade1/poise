@@ -40,6 +40,19 @@ public sealed record Choice<T>(T Value, string Name)
 {
     public override string ToString() => Name;
 }
+// What a stored choice is called on screen. Settings keep values such as "Compact" or "Under Show all" in
+// English, whatever the language; this gives the name to show for one: the string Choice.<parameter>.<value>
+// when there is one, otherwise the value itself (a display's name, a scene the user named).
+public sealed class ChoiceNameConverter : IValueConverter
+{
+    public static string Name(string? family, object? value)
+    {
+        string text = value?.ToString() ?? ""; string key = $"Choice.{family}.{text.Replace(" ", "")}";
+        return family != null && T.Has(key) ? T.S(key) : text;
+    }
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => Name(parameter as string, value);
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}
 // true, a non-empty string, a count above zero or a non-null object shows the element; with parameter "not", the opposite.
 public sealed class VisConverter : IValueConverter
 {

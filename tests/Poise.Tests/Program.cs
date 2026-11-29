@@ -866,7 +866,8 @@ try
     T.Culture = cultureBefore;
     // What the code asks for and what en.json holds are the same set of keys.
     var english = T.File("en"); var asked = new HashSet<string>(); var counted = new HashSet<string>();
-    string[] families = ["Switch.", "Link.Wants.On.", "Link.Wants.Off.", "Link.Remembered.On.", "Link.Remembered.Off."];
+    // Keys made from an identifier or a stored value at run time.
+    string[] families = ["Switch.", "Choice.", "Link.Wants.On.", "Link.Wants.Off.", "Link.Remembered.On.", "Link.Remembered.Off."];
     foreach (string file in Directory.EnumerateFiles(Path.Combine(repoRoot, "src"), "*.*", SearchOption.AllDirectories).Where(f => (f.EndsWith(".cs") || f.EndsWith(".xaml")) && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")))
     {
         string text = File.ReadAllText(file);

@@ -10,6 +10,7 @@
   </Style>
   <p:VisConverter x:Key="Vis"/>
   <p:NullIfEmptyConverter x:Key="Tip"/>
+  <p:ChoiceNameConverter x:Key="ChoiceName"/>
 
   <!-- Keyboard focus: a 2 px ring in the focus colour, 2 px clear of the control. WPF shows it for keyboard focus only. -->
   <Style x:Key="FocusRing">

@@ -205,6 +205,9 @@ public sealed class Preferences
     public const int MaxLinkAllowed = 64;
     public void AllowLink(string key) { if (string.IsNullOrWhiteSpace(key) || LinkAllowed.Contains(key)) return; LinkAllowed.Add(key); if (LinkAllowed.Count > MaxLinkAllowed) LinkAllowed.RemoveRange(0, LinkAllowed.Count - MaxLinkAllowed); }
     public bool ForgetLink(string key) => LinkAllowed.Remove(key);
+    // Whether Poise may look for a newer version. Off unless the user turns it on, and nothing in 0.6.0 offers
+    // that yet: Poise makes no network request by default. See UpdateCheck.
+    public bool UpdateCheck { get; set; }
     public static readonly string[] DisplayTargets = ["All", "Primary", "Pointer", "Chosen"];
     // "Tiles" was a third layout until 0.5.0. A file that still says it loads as List (Normalize, below).
     public static readonly string[] Layouts = ["List", "Compact"], Themes = ["System", "Light", "Dark"], Looks = ["Color", "Gradient", "Mesh", "Picture", "Wallpaper"],
