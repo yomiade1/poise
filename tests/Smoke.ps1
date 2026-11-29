@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Exe, [string]$Output, [string]$Installer, [string]$Architecture)
+param([string]$Exe, [string]$Output, [string]$Installer, [string]$Architecture, [switch]$Locale)
 # Runs the published app's UI smoke walk (every view of the flyout and Settings, in each theme and layout,
 # with the checks listed in VALIDATION.md) and fails unless it exits 0 and writes smoke-result.json. Needs a desktop session.
 $ErrorActionPreference = 'Stop'
@@ -48,6 +48,41 @@ foreach ($theme in @('Dark', 'Light', 'Contrast')) {
     foreach ($name in @('setup-install-ready.png', 'setup-install-running.png', 'setup-install-working.png', 'setup-install-done.png', 'setup-install-failed.png', 'setup-uninstall-ready.png', 'setup-uninstall-done.png')) {
         if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $setupShots $theme) $name))) { throw "Missing installer screenshot: $theme/$name" }
     }
+}
+if ($Locale) {
+# The locale walk: every view again with pseudo-localized text (longer, accented, bracketed), then right to
+# left. It fails on text that is not from the string resources and on text that is cut off (docs/LOCALIZATION.md).
+$localeData = Join-Path $Output 'locale-data'
+$localeShots = Join-Path $shots 'locale'
+$l = Start-Process -FilePath $Exe -ArgumentList @('--data-dir', ('"' + $localeData + '"'), '--smoke-locale', ('"' + $localeShots + '"')) -PassThru
+$null = $l.Handle
+$localeFinished = $l.WaitForExit(420000)
+if (-not $localeFinished) { $l.Kill(); [void]$l.WaitForExit(10000) }
+$localeProblems = Join-Path $localeShots 'locale-problems.txt'
+if (Test-Path -LiteralPath $localeProblems) { '--- locale-problems.txt ---'; Get-Content -LiteralPath $localeProblems; '--- end ---' }
+if (-not $localeFinished) { throw 'The locale walk did not finish within seven minutes.' }
+if ($l.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $localeData 'locale-result.json'))) {
+    $localeLog = Join-Path $localeData 'logs/poise.log'
+    if (Test-Path -LiteralPath $localeLog) { Get-Content -LiteralPath $localeLog -Tail 30 }
+    throw "The locale walk failed with exit code $($l.ExitCode). Its findings are above."
+}
+$locale = Get-Content -LiteralPath (Join-Path $localeData 'locale-result.json') -Raw | ConvertFrom-Json
+foreach ($name in @('pseudo/flyout-list.png', 'pseudo/settings-general-900.png', 'pseudo/settings-scenes-480.png', 'pseudo/feedback-consent.png', 'rtl/flyout-list.png', 'rtl/settings-general-900.png', 'rtl/feedback-consent.png')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $localeShots $name))) { throw "Missing locale screenshot: $name" }
+}
+# The installer's window the same way: pseudo-localized, then right to left as well.
+foreach ($pass in @(@('setup-pseudo', '--pseudo'), @('setup-rtl', '--pseudo', '--rtl'))) {
+    $passShots = Join-Path $shots $pass[0]
+    $passArgs = @('--smoke', ('"' + $passShots + '"'), '--error-file', ('"' + (Join-Path $Output ($pass[0] + '-error.txt')) + '"')) + $pass[1..($pass.Length - 1)]
+    $q = Start-Process -FilePath $Installer -ArgumentList $passArgs -PassThru
+    $null = $q.Handle
+    if (-not $q.WaitForExit(120000)) { $q.Kill(); throw "The installer window check ($($pass[0])) did not finish." }
+    $passResult = Join-Path $passShots 'setup-smoke.json'
+    if (-not (Test-Path -LiteralPath $passResult)) { throw "The installer window check ($($pass[0])) wrote no result." }
+    $passed = Get-Content -LiteralPath $passResult -Raw | ConvertFrom-Json
+    if (-not $passed.ok -or $q.ExitCode -ne 0) { throw ("The installer window ($($pass[0])) failed: " + ($passed.problems -join '; ')) }
+}
+"PASS locale walk: $($locale.views) views pseudo-localized and right to left; installer window likewise"
 }
 "PASS installer window: $($setup.windows) windows, $($setup.controls) controls checked, $($setup.architecture)"
 "PASS UI smoke walk ($($result.architecture)): $($result.switches) switches; link guard on the real keyboard lock: $($result.linkGuard); tray menu keyboard: $($result.trayMenuKeyboard); consent card keyboard: $($result.consentKeyboard); kept apps: $($result.keptApps)"

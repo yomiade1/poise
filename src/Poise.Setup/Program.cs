@@ -192,6 +192,13 @@ static class Program
                     string where = $"setup {(remove ? "uninstall" : "install")} {stage.Stage}, {theme}";
                     problems.AddRange(Inspect.All(window, where, out int interactive)); controls += interactive;
                     problems.AddRange(Inspect.Overflow(window.Body).Select(p => where + ": " + p));
+                    // With --pseudo: nothing shown may be a sentence that is not from the string resources, and nothing may be cut off.
+                    if (T.Pseudo)
+                    {
+                        string Data(string text) { foreach (string known in new[] { options.Target, AppVersion, Architecture, "Poise.exe", "README.md", "Poise" }) text = text.Replace(known, " ", StringComparison.OrdinalIgnoreCase); return text; }
+                        problems.AddRange(Inspect.Untranslated(window, Data).Select(p => where + ": " + p));
+                        problems.AddRange(Inspect.Clipped(window, Data).Select(p => where + ": " + p));
+                    }
                     if (window.Showing != stage.Stage) problems.Add(where + ": the window is showing " + window.Showing);
                     // The keyboard starts on the right button, and nothing is the default for Enter while a question is asked.
                     string focused = (System.Windows.Input.Keyboard.FocusedElement as System.Windows.Controls.Button)?.Content as string ?? "";
